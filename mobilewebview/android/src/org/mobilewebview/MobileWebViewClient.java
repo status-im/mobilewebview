@@ -3,6 +3,7 @@ package org.mobilewebview;
 import android.net.Uri;
 import android.os.Build;
 import android.util.Log;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -54,6 +55,11 @@ final class MobileWebViewClient extends WebViewClient {
             return null;
         }
         return mHost.interceptRequest(request.getUrl().toString(), request.isForMainFrame());
+    }
+
+    @Override
+    public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+        return mHost.onRenderProcessGone(view, detail != null && detail.didCrash());
     }
 
     @SuppressWarnings("deprecation")
