@@ -366,6 +366,9 @@ private slots:
     void restoreStateBeforeSetupReplacesInitialLoad();
     void restoreStateOnLiveViewAppliesNow();
     void saveStateReturnsNewestState();
+    void restoreStateOnLiveViewWaitsForPlatform();
+    void clearHistoryDropsSavedState();
+    void loadAfterPendingRestoreWins();
     void renderProcessGoneEmitsAndEndsPageActivity();
     void playingAudioNotifiesOnChangeOnly();
     void terminateRendererReachesThePlatform();
@@ -2037,6 +2040,56 @@ void MobileWebViewBackendCommonTest::saveStateReturnsNewestState()
     // Handed on before the platform captured anything of its own.
     backend.restoreState(QByteArrayLiteral("restored"));
     QCOMPARE(backend.saveState(), QByteArrayLiteral("restored"));
+}
+
+void MobileWebViewBackendCommonTest::restoreStateOnLiveViewWaitsForPlatform()
+{
+    g_lastCreatedPrivate = nullptr;
+    MobileWebViewBackend backend;
+    auto *d = g_lastCreatedPrivate;
+    QVERIFY(d != nullptr);
+    d->m_nativeViewSetup = true;
+    d->setSavedState(QByteArrayLiteral("own"));
+
+    // The platform may ignore it (the view has history of its own).
+    backend.restoreState(QByteArrayLiteral("handed"));
+    QCOMPARE(backend.saveState(), QByteArrayLiteral("own"));
+
+    d->setSavedState(QByteArrayLiteral("handed"));
+    QCOMPARE(backend.saveState(), QByteArrayLiteral("handed"));
+}
+
+void MobileWebViewBackendCommonTest::clearHistoryDropsSavedState()
+{
+    g_lastCreatedPrivate = nullptr;
+    MobileWebViewBackend backend;
+    auto *d = g_lastCreatedPrivate;
+    QVERIFY(d != nullptr);
+
+    d->setSavedState(QByteArrayLiteral("captured"));
+    backend.clearHistory();
+    QVERIFY(backend.saveState().isEmpty());
+
+    backend.restoreState(QByteArrayLiteral("pending"));
+    backend.clearHistory();
+    QVERIFY(backend.saveState().isEmpty());
+    d->loadInitialContent();
+    QCOMPARE(d->restoreStateCalls, 0);
+}
+
+void MobileWebViewBackendCommonTest::loadAfterPendingRestoreWins()
+{
+    g_lastCreatedPrivate = nullptr;
+    MobileWebViewBackend backend;
+    auto *d = g_lastCreatedPrivate;
+    QVERIFY(d != nullptr);
+
+    backend.restoreState(QByteArrayLiteral("history"));
+    backend.loadHtml(QStringLiteral("<p>hi</p>"), QUrl(QStringLiteral("https://example.com/")));
+    const int htmlBefore = d->loadHtmlCalls;
+    d->loadInitialContent();
+    QCOMPARE(d->restoreStateCalls, 0);
+    QCOMPARE(d->loadHtmlCalls, htmlBefore + 1);
 }
 
 void MobileWebViewBackendCommonTest::renderProcessGoneEmitsAndEndsPageActivity()

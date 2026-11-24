@@ -22,8 +22,9 @@ Cross-platform native WebView component for Qt/QML applications with WebChannel 
   `MobileWebViewBackend`
 - Renderer loss survives the app (Android): a dead renderer drops only its WebView, and
   `renderProcessGone(crashed, willRevive)` tells the host. The view comes back with its history when shown
-  again; a system kill under a shown view comes back at once, once per user action; a crash on screen waits
-  for the host's reload. Hidden WebViews leave their renderer's priority to the system
+  or reloaded; a load into a dead view starts it fresh, without the old history. A system kill under a shown
+  view comes back at once, once per load or reload; a crash on screen waits for the host's reload. Hidden
+  WebViews that are not playing audio leave their renderer's priority to the system
 - `terminateRenderer()` ends the renderer shared by every WebView of the same storage profile in the process
   (all of them where WebView runs a single renderer), API 29+
 - Back/forward history hand-over between views of one app process: `saveState()` / `restoreState()` (Android).

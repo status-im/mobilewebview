@@ -5,9 +5,9 @@ package org.mobilewebview;
  *
  * Content: the saved back/forward history while it is at least as new as the
  * last navigation, else the last loadHtml() content or URL. Timing: a kill
- * under a shown view revives on its own once per user action (show, load,
- * reload), so a renderer the system keeps killing never loops; a crash, or a
- * hidden view, waits for the next show, load or reload.
+ * under a shown view revives on its own once per user action (load, reload),
+ * so a renderer the system keeps killing never loops; a crash, or a hidden
+ * view, waits for the next show, load or reload.
  */
 final class RendererRecovery {
     enum Revive { NOT_GONE, BLANK, RESTORE_STATE, LOAD_URL, LOAD_HTML }

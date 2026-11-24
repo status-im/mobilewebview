@@ -551,6 +551,8 @@ void MobileWebViewBackendPrivate::recreateNativeViewForStore()
     clearFreezeState();
     cancelAllDownloads();
     m_bridgeInstalled = false;
+    m_savedState.clear();
+    m_pendingRestoreState.clear();
 
     destroyNativeView();
     m_nativeViewSetup = false;
@@ -1154,6 +1156,8 @@ bool MobileWebViewBackend::playingAudio() const
 QByteArray MobileWebViewBackend::saveState() const
 {
     Q_D(const MobileWebViewBackend);
+    if (!d->m_pendingRestoreState.isEmpty())
+        return d->m_pendingRestoreState;
     return d->m_savedState;
 }
 
@@ -1163,7 +1167,6 @@ void MobileWebViewBackend::restoreState(const QByteArray &state)
     if (state.isEmpty())
         return;
 
-    d->m_savedState = state;
     if (!d->m_nativeViewSetup) {
         d->m_pendingRestoreState = state;
         return;
@@ -1260,6 +1263,7 @@ void MobileWebViewBackend::loadUrl(const QUrl &url)
 
     d->m_hasLastHtml = false;
     d->m_hasLastFileUrl = false;
+    d->m_pendingRestoreState.clear();
     // Record the requested URL so it survives an internal store recreate (and a
     // deferred native-view setup), matching setUrl() and loadHtml() replay semantics.
     if (d->m_url != url) {
@@ -1317,6 +1321,7 @@ void MobileWebViewBackend::loadFileUrl(const QString &fileUrlText, const QString
     // iOS, where -loadRequest: ignores file:// URLs.
     d->m_hasLastHtml = false;
     d->m_hasLastFileUrl = true;
+    d->m_pendingRestoreState.clear();
     d->m_lastFileUrl = fileUrlText;
     d->m_lastFileReadAccessUrl = readAccessDirUrl;
     if (d->m_url != fileUrl) {
@@ -1338,6 +1343,7 @@ void MobileWebViewBackend::loadHtml(const QString &html, const QUrl &baseUrl)
     }
 
     d->m_hasLastHtml = true;
+    d->m_pendingRestoreState.clear();
     d->m_lastHtml = html;
     d->m_lastHtmlBaseUrl = baseUrl;
     d->ensureBridgeInstalled();
@@ -1377,6 +1383,8 @@ void MobileWebViewBackend::stop()
 void MobileWebViewBackend::clearHistory()
 {
     Q_D(MobileWebViewBackend);
+    d->m_savedState.clear();
+    d->m_pendingRestoreState.clear();
     d->clearHistoryImpl();
 }
 

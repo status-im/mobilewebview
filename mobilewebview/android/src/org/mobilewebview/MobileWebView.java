@@ -63,6 +63,7 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
     private String mMediaPlaybackScript = "";
     private volatile String mCurrentMainFrameOrigin = "";
     private volatile String mActiveNavigationUrl = "";
+    private boolean mLoadIssued = false;
 
     // Navigation state
     private boolean mBridgeInstalled = false;
@@ -222,6 +223,7 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
         stopReviveOnFocus();
         Log.i(TAG, "Reviving WebView after renderer loss: " + revive);
         if (!createWebView(mContext)) {
+            mRendererRecovery.onGone();
             return true;
         }
         if (!mHttpUserAgent.isEmpty()) {
@@ -245,11 +247,13 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
         }
         if (revive == RendererRecovery.Revive.LOAD_HTML) {
             final String baseUrl = mRendererRecovery.htmlBaseUrl();
+            mLoadIssued = true;
             mWebView.loadDataWithBaseURL(baseUrl.isEmpty() ? null : baseUrl,
                     mRendererRecovery.html(), "text/html", "UTF-8", null);
             return true;
         }
         if (!mRendererRecovery.url().isEmpty()) {
+            mLoadIssued = true;
             mWebView.loadUrl(mRendererRecovery.url());
         }
         return true;
@@ -311,11 +315,8 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
             WebView.setWebContentsDebuggingEnabled(true);
         }
 
-        // Hidden WebViews leave the renderer to the system; its loss is handled
-        // in onRenderProcessGone.
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-            mWebView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true);
-        }
+        mLoadIssued = false;
+        applyRendererPriority();
 
         mWebView.setWebViewClient(new MobileWebViewClient(this));
         mWebView.setWebChromeClient(new MobileWebChromeClient(this));
@@ -424,6 +425,7 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
             mRendererRecovery.onLoadUrl();
             reviveIfRendererGone(false);
             if (mWebView == null) return;
+            mLoadIssued = true;
             mWebView.loadUrl(url);
         });
     }
@@ -505,6 +507,7 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
             mRendererRecovery.onHtml(html, baseUrl);
             reviveIfRendererGone(false);
             if (mWebView == null) return;
+            mLoadIssued = true;
             mWebView.loadDataWithBaseURL(baseUrl, html, "text/html", "UTF-8", null);
         });
     }
@@ -771,9 +774,6 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
      */
     public void setVisible(boolean visible, boolean grabFocus) {
         runOnMainThread(() -> {
-            if (visible != mShown) {
-                mRendererRecovery.onUserAction();
-            }
             mShown = visible;
             if (visible) {
                 reviveIfRendererGone(true);
@@ -963,22 +963,24 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
         runOnMainThread(() -> {
             if (mWebView == null) {
                 // Gone: the revive restores it.
-                mRendererRecovery.onStateSaved(state);
+                acceptRestoredState(state);
                 return;
             }
             final WebBackForwardList history = mWebView.copyBackForwardList();
-            if (history != null && history.getSize() > 0) {
-                // WebView documents undefined results on a view with history of its own.
+            if (mLoadIssued || (history != null && history.getSize() > 0)) {
+                // WebView documents undefined results on a view with history or a load of its own.
                 Log.w(TAG, "restoreState ignored: the WebView already has history");
                 return;
             }
             if (restoreHistoryState(state)) {
-                mRendererRecovery.onStateSaved(state);
+                mLoadIssued = true;
+                acceptRestoredState(state);
                 return;
             }
             final String url = fallbackUrl != null && !fallbackUrl.isEmpty()
                     ? fallbackUrl : mRendererRecovery.url();
             if (!url.isEmpty()) {
+                mLoadIssued = true;
                 mWebView.loadUrl(url);
             }
         });
@@ -1024,6 +1026,20 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
         }
         mRendererRecovery.onStateSaved(bytes);
         withNativePtr(ptr -> nativeOnStateSaved(ptr, bytes));
+    }
+
+    private void acceptRestoredState(byte[] state) {
+        mRendererRecovery.onStateSaved(state);
+        withNativePtr(ptr -> nativeOnStateSaved(ptr, state));
+    }
+
+    /** Hidden WebViews leave the renderer to the system unless they play audio. */
+    private void applyRendererPriority() {
+        if (mWebView == null || android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O) {
+            return;
+        }
+        mWebView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT,
+                !mMediaPlayback.isPlaying());
     }
 
     private boolean restoreHistoryState(byte[] state) {
@@ -1135,6 +1151,7 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
         mActiveNavigationUrl = navUrl;
         mRendererRecovery.onUrl(navUrl);
         if (mMediaPlayback.reset()) {
+            applyRendererPriority();
             withNativePtr(ptr -> nativeOnMediaPlaybackChanged(ptr, false));
         }
         mBridgeInjector.resetForNavigation(sameUrlReload);
@@ -1290,6 +1307,7 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
         mMainHandler.post(() -> {
             if (mMediaPlayback.report(documentId, playing)) {
                 final boolean now = mMediaPlayback.isPlaying();
+                applyRendererPriority();
                 withNativePtr(ptr -> nativeOnMediaPlaybackChanged(ptr, now));
             }
         });

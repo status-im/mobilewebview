@@ -214,8 +214,12 @@ final class WebViewProfileManager {
             deleteProfile.invoke(store, profileName);
             return true;
         } catch (java.lang.reflect.InvocationTargetException e) {
-            Log.w(TAG, "deleteProfile deferred for " + profileName + ": " + e.getCause());
-            return false;
+            if (e.getCause() instanceof IllegalStateException) {
+                Log.w(TAG, "deleteProfile deferred for " + profileName + ": " + e.getCause());
+                return false;
+            }
+            Log.w(TAG, "deleteProfile failed for " + profileName, e.getCause());
+            return true;
         } catch (ReflectiveOperationException e) {
             Log.w(TAG, "deleteProfile failed for " + profileName, e);
             return true;
