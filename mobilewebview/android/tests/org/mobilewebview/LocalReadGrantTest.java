@@ -23,7 +23,7 @@ public final class LocalReadGrantTest {
         shouldAgreeWithTheSharedCases();
         shouldLetNoBrowsingViewCopyLocalContentOut();
         shouldLetAContentPreviewCopyOutOnlyItsOwnUri();
-        shouldLetAFilePreviewCopyOutOnlyItsOwnFile();
+        shouldLetNoFilePreviewCopyOut();
         System.out.println("LocalReadGrantTest passed");
     }
 
@@ -178,14 +178,12 @@ public final class LocalReadGrantTest {
         assertFalse(grant.permitsCopyOut("https://example.com/a.mp4"));
     }
 
-    // A directory grant lets the page read its siblings, never copy them out.
-    private static void shouldLetAFilePreviewCopyOutOnlyItsOwnFile() {
+    // Only a file another app handed over by content:// is copied out; a file:// one is the app's own.
+    private static void shouldLetNoFilePreviewCopyOut() {
         String clip = "file:///data/user/0/app.example/cache/opened/clip.mp4";
         for (String access : new String[] {"", clip, "file:///data/user/0/app.example/cache/opened"}) {
             LocalReadGrant grant = LocalReadGrant.forPreview(clip, access);
-            assertTrue(grant.permitsCopyOut(clip));
-            assertTrue(grant.permitsCopyOut("file:///data/user/0/app.example/cache/opened/./clip.mp4"));
-            assertTrue(grant.permitsCopyOut("file:///data/user/0/app.example/cache/opened/clip%2Emp4"));
+            assertFalse(grant.permitsCopyOut(clip));
             assertFalse(grant.permitsCopyOut("file:///data/user/0/app.example/cache/opened/other.mp4"));
             assertFalse(grant.permitsCopyOut("file:///data/user/0/app.example/cache/opened"));
             assertFalse(grant.permitsCopyOut(APP_FILES + "/opened-file-log.jsonl"));

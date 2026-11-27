@@ -58,7 +58,7 @@ two visible providers spell differently names neither. A refused
   (`allowFileAccessFromFileURLs` and `allowUniversalAccessFromFileURLs` stay
   off).
 - The rule lives in `LocalReadGrant`, pure Java, so the JVM tests state it.
-- A Download of local content (Android: the player's Download) copies only the
-  previewed file itself, never a sibling a directory grant lets the page read;
-  the check runs when the Download is detected and again when the copy opens
-  the file. Every other file:// or content:// Download is dropped.
+- A Download of local content (Android: the host's Save, through
+  `downloadUrl`) copies only the previewed content:// file itself; the check
+  runs when the copy opens the file. A file:// one is the app's own and is not
+  copied out; a Download the page starts from local content is dropped.

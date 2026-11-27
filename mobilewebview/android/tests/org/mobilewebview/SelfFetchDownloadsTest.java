@@ -34,7 +34,7 @@ public final class SelfFetchDownloadsTest {
         startSendsPlatformDefaultWhenHostSetsNone();
         startSendsHostUserAgent();
         resumeSendsPlatformDefaultWhenHostSetsNone();
-        copiesThePreviewedFile();
+        refusesThePreviewedFileUrl();
         copiesThePreviewedContentUri();
         refusesLocalContentWithoutAGrant();
         refusesLocalContentTheGrantDoesNotCover();
@@ -88,25 +88,17 @@ public final class SelfFetchDownloadsTest {
         }
     }
 
-    private static void copiesThePreviewedFile() throws Exception {
+    private static void refusesThePreviewedFileUrl() throws Exception {
         File source = File.createTempFile("mwv-clip-", ".mp4");
         Files.write(source.toPath(), PAYLOAD);
         String url = source.toURI().toString();
         FakeHost host = new FakeHost("");
         host.grant = LocalReadGrant.forPreview(url, "");
-        File dest = tempDestination();
-        Finishes finishes = new Finishes();
         try {
-            new SelfFetchDownloads(host, finishes).start(3L, url, dest.getPath());
-            check(finishes.finished.await(10, TimeUnit.SECONDS), "copy did not finish");
-            check(finishes.ok, "copy failed");
-            assertEquals(new String(PAYLOAD), new String(Files.readAllBytes(dest.toPath())));
-            assertEquals((long) PAYLOAD.length, finishes.lastTotal);
+            assertRefused(host, url);
         } finally {
             //noinspection ResultOfMethodCallIgnored
             source.delete();
-            //noinspection ResultOfMethodCallIgnored
-            dest.delete();
         }
     }
 

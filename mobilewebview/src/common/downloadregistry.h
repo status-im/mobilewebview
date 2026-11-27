@@ -62,8 +62,8 @@ public:
 
     void setInlinePublisher(PublishInline publish) { m_publishInline = std::move(publish); }
 
-    /// Accepts file:// and content:// downloads, which the platform transfer
-    /// copies only when its Read Grant covers them. Off by default.
+    /// Accepts content:// downloads, which the platform transfer copies only
+    /// when its Read Grant covers them. Off by default.
     void setLocalCopies(bool enabled) { m_localCopies = enabled; }
 
 private:

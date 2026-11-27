@@ -12,7 +12,7 @@ private slots:
     void isSupportedUrl_httpsAndHttp();
     void isSupportedUrl_rejectsBlobDataEmptyInvalid();
     void isInlineUrl_blobAndData();
-    void isLocalCopyUrl_fileAndContentOnly();
+    void isLocalCopyUrl_contentOnly();
     void suggestedFileName_fromContentDisposition();
     void suggestedFileName_fromUrlPath();
     void suggestedFileName_mimeFallback();
@@ -46,10 +46,10 @@ void DownloadPolicyTest::isInlineUrl_blobAndData()
     QVERIFY(!isInlineUrl(QUrl()));
 }
 
-void DownloadPolicyTest::isLocalCopyUrl_fileAndContentOnly()
+void DownloadPolicyTest::isLocalCopyUrl_contentOnly()
 {
     QVERIFY(isLocalCopyUrl(QUrl(QStringLiteral("content://media/external/video/media/12"))));
-    QVERIFY(isLocalCopyUrl(QUrl(QStringLiteral("file:///data/user/0/app/cache/clip.mp4"))));
+    QVERIFY(!isLocalCopyUrl(QUrl(QStringLiteral("file:///data/user/0/app/cache/clip.mp4"))));
     QVERIFY(isLocalCopyUrl(QUrl(QStringLiteral("CONTENT://media/external/video/media/12"))));
     QVERIFY(!isLocalCopyUrl(QUrl(QStringLiteral("content:///no-provider"))));
     QVERIFY(!isLocalCopyUrl(QUrl(QStringLiteral("https://example.com/a.mp4"))));

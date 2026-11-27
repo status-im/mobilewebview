@@ -88,7 +88,7 @@ void DownloadRegistryTest::createRejectsLocalUrlsUnlessLocalCopiesAreOn()
 
     registry.setLocalCopies(true);
     QVERIFY(registry.create(content, QString(), QString(), QStringLiteral("video/mp4"), 10));
-    QVERIFY(registry.create(file, QString(), QString(), QStringLiteral("video/mp4"), 10));
+    QVERIFY(registry.create(file, QString(), QString(), QStringLiteral("video/mp4"), 10) == nullptr);
     QVERIFY(registry.create(QUrl(QStringLiteral("intent://x#Intent;end")),
                             QString(), QString(), QString(), -1)
             == nullptr);
