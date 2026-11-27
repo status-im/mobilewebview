@@ -31,14 +31,11 @@ final class DownloadFetcher {
         void onFinished(long downloadId, boolean ok, String error);
     }
 
-    /** Where a file:// or content:// download reads from; throws for a URL it must not copy. */
-    interface LocalSource {
-        InputStream open(String url) throws IOException;
+    /** The view's local content: the grant checked when a copy opens the file, and the file. */
+    interface Local {
+        LocalReadGrant readGrant();
 
-        /** The size in bytes, or -1 when it is not known. */
-        long size(String url);
-
-        String mimeType(String url);
+        LocalPreview.Documents localDocuments();
     }
 
     private enum State {
@@ -74,13 +71,13 @@ final class DownloadFetcher {
     private final ExecutorService mExecutor = Executors.newCachedThreadPool();
     private final Map<Long, Session> mSessions = new ConcurrentHashMap<>();
     private final Callbacks mCallbacks;
-    private final LocalSource mLocal;
+    private final Local mLocal;
 
     DownloadFetcher(Callbacks callbacks) {
         this(callbacks, null);
     }
 
-    DownloadFetcher(Callbacks callbacks, LocalSource local) {
+    DownloadFetcher(Callbacks callbacks, Local local) {
         mCallbacks = callbacks;
         mLocal = local;
     }
@@ -259,19 +256,20 @@ final class DownloadFetcher {
         }
     }
 
-    // A file:// or content:// download: a copy of the one file the view's Read
-    // Grant lets it copy out, which the LocalSource checks before it opens it.
+    // A content:// download: a copy of the one file the view's Read Grant lets
+    // it copy out, checked right before the file opens.
     private void copyLocal(long downloadId, Session session, long generation, Context context) {
         try {
-            if (mLocal == null) {
-                throw new IOException("Local copies are not available");
+            if (mLocal == null || !mLocal.readGrant().permitsCopyOut(session.url)) {
+                throw new IOException("The Read Grant does not cover the file");
             }
-            try (InputStream in = mLocal.open(session.url)) {
+            LocalPreview.Documents files = mLocal.localDocuments();
+            try (InputStream in = files.open(session.url)) {
                 if (session.generation != generation || session.state != State.RUNNING) {
                     return;
                 }
                 skipFully(in, session.offset);
-                long total = mLocal.size(session.url);
+                long total = files.size(session.url);
                 try (OutputStream out =
                              DownloadIo.openDestination(session.destination, context, session.offset)) {
                     if (!copy(downloadId, session, generation, context, in, out, total)) {
@@ -279,7 +277,7 @@ final class DownloadFetcher {
                     }
                 }
             }
-            complete(downloadId, session, generation, context, mLocal.mimeType(session.url));
+            complete(downloadId, session, generation, context, files.mimeType(session.url));
         } catch (Exception e) {
             // The URL stays out of the log: a content:// URI can carry an account.
             fail(downloadId, session, generation, context, e, "Local copy failed");

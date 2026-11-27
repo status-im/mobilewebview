@@ -1696,18 +1696,17 @@ Java_org_mobilewebview_MobileWebView_nativeOnClearSiteDataCompleted(JNIEnv *, jo
 JNIEXPORT void JNICALL
 Java_org_mobilewebview_MobileWebView_nativeOnDownloadDetected(JNIEnv *env, jobject,
         jlong nativePtr, jstring url, jstring contentDisposition, jstring mimeType,
-        jlong contentLength, jstring /*userAgent*/, jstring token, jstring suggestedFileName)
+        jlong contentLength, jstring /*userAgent*/, jstring token)
 {
     const QString qUrl = toQString(env, url);
-    const QString qSuggestion = toQString(env, suggestedFileName);
     const QString qDisposition = toQString(env, contentDisposition);
     const QString qMime = toQString(env, mimeType);
     const QString qToken = toQString(env, token);
     const qint64 total = contentLength > 0 ? static_cast<qint64>(contentLength) : -1;
 
     dispatchToBackend(nativePtr,
-                      [qUrl, qSuggestion, qDisposition, qMime, total, qToken](AndroidWebViewPrivate *backend) {
-        backend->onDownloadDetected(QUrl(qUrl), qSuggestion, qDisposition, qMime, total, qToken);
+                      [qUrl, qDisposition, qMime, total, qToken](AndroidWebViewPrivate *backend) {
+        backend->onDownloadDetected(QUrl(qUrl), QString(), qDisposition, qMime, total, qToken);
     });
 }
 

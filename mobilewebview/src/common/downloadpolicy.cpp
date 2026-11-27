@@ -118,10 +118,7 @@ bool isLocalCopyUrl(const QUrl &url)
 {
     if (!url.isValid() || url.isEmpty())
         return false;
-    const QString scheme = url.scheme().toLower();
-    if (scheme == QLatin1String("file"))
-        return !url.path().isEmpty();
-    return scheme == QLatin1String("content") && !url.host().isEmpty();
+    return url.scheme().toLower() == QLatin1String("content") && !url.host().isEmpty();
 }
 
 QString suggestedFileName(const QUrl &url,

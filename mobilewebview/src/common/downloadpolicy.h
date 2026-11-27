@@ -17,7 +17,7 @@ bool isSupportedUrl(const QUrl &url);
 /// Inline (JS-bridge) path: blob: or data: with a payload held by the library.
 bool isInlineUrl(const QUrl &url);
 
-/// Local copy path (Android): the file:// or content:// URL of a previewed file.
+/// Local copy path (Android): the content:// URL of a previewed file.
 /// The platform alone decides whether its Read Grant lets the view copy it out.
 bool isLocalCopyUrl(const QUrl &url);
 

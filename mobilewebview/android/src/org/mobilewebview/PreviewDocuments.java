@@ -36,16 +36,11 @@ final class PreviewDocuments implements LocalPreview.Documents {
         if (path != null) {
             return new File(path).getName();
         }
-        Uri uri = Uri.parse(url);
-        try (Cursor c = context.getContentResolver().query(
-                uri, new String[] {OpenableColumns.DISPLAY_NAME}, null, null, null)) {
-            if (c != null && c.moveToFirst() && !c.isNull(0)) {
-                return c.getString(0);
-            }
-        } catch (RuntimeException ignored) {
-            // Fall back to the last path segment.
+        String name = openable(context, url, OpenableColumns.DISPLAY_NAME, c -> c.getString(0));
+        if (name != null) {
+            return name;
         }
-        String last = uri.getLastPathSegment();
+        String last = Uri.parse(url).getLastPathSegment();
         return last != null ? last : "file";
     }
 
@@ -74,15 +69,25 @@ final class PreviewDocuments implements LocalPreview.Documents {
             File file = new File(path);
             return file.isFile() ? file.length() : -1;
         }
-        try (Cursor c = mContext.getContentResolver().query(
-                Uri.parse(url), new String[] {OpenableColumns.SIZE}, null, null, null)) {
+        Long size = openable(mContext, url, OpenableColumns.SIZE, c -> c.getLong(0));
+        return size != null ? size : -1;
+    }
+
+    private interface Column<T> {
+        T read(Cursor c);
+    }
+
+    /** The provider's value of one OpenableColumns column, or null when it has none. */
+    private static <T> T openable(Context context, String url, String column, Column<T> read) {
+        try (Cursor c = context.getContentResolver().query(
+                Uri.parse(url), new String[] {column}, null, null, null)) {
             if (c != null && c.moveToFirst() && !c.isNull(0)) {
-                return c.getLong(0);
+                return read.read(c);
             }
         } catch (RuntimeException ignored) {
-            // Unknown size: progress shows without a total.
+            // Unknown: the caller falls back.
         }
-        return -1;
+        return null;
     }
 
     @Override

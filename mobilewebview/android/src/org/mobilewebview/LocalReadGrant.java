@@ -102,16 +102,12 @@ final class LocalReadGrant {
     }
 
     /**
-     * Whether url is the previewed file itself, the only local content a view
-     * may copy out (a download). Never a sibling a directory grant lets it read.
+     * Whether url is the previewed content:// file itself, the only local
+     * content a view may copy out (a download). A file:// one is the app's own.
      */
     boolean permitsCopyOut(String url) {
-        String scheme = schemeOf(url);
-        if (mTarget == null || !mScheme.equals(scheme)) {
-            return false;
-        }
-        String identity = CONTENT.equals(scheme) ? contentIdentity(url) : canonicalPath(url);
-        return mTarget.equals(identity);
+        return CONTENT.equals(mScheme) && CONTENT.equals(schemeOf(url))
+                && mTarget.equals(contentIdentity(url));
     }
 
     /** The decoded local path of a file:// URL, without query or fragment. */
