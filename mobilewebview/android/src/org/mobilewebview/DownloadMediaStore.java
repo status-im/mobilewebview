@@ -25,6 +25,14 @@ final class DownloadMediaStore {
 
     private DownloadMediaStore() {}
 
+    /**
+     * Whether a finished download goes to the system Downloads. Off the record only
+     * a copy of the previewed local file does: the user asked to save that one.
+     */
+    static boolean publishes(String url, boolean offTheRecord) {
+        return !offTheRecord || LocalReadGrant.isLocal(url);
+    }
+
     static void registerCompleted(String destination, Context context, String mime) {
         if (context == null || destination == null || destination.startsWith("content:")) {
             return;

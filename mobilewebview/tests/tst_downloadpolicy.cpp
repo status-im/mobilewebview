@@ -12,6 +12,7 @@ private slots:
     void isSupportedUrl_httpsAndHttp();
     void isSupportedUrl_rejectsBlobDataEmptyInvalid();
     void isInlineUrl_blobAndData();
+    void isLocalCopyUrl_fileAndContentOnly();
     void suggestedFileName_fromContentDisposition();
     void suggestedFileName_fromUrlPath();
     void suggestedFileName_mimeFallback();
@@ -43,6 +44,21 @@ void DownloadPolicyTest::isInlineUrl_blobAndData()
     QVERIFY(isInlineUrl(QUrl(QStringLiteral("data:text/plain,hi"))));
     QVERIFY(!isInlineUrl(QUrl(QStringLiteral("https://example.com/a.pdf"))));
     QVERIFY(!isInlineUrl(QUrl()));
+}
+
+void DownloadPolicyTest::isLocalCopyUrl_fileAndContentOnly()
+{
+    QVERIFY(isLocalCopyUrl(QUrl(QStringLiteral("content://media/external/video/media/12"))));
+    QVERIFY(isLocalCopyUrl(QUrl(QStringLiteral("file:///data/user/0/app/cache/clip.mp4"))));
+    QVERIFY(isLocalCopyUrl(QUrl(QStringLiteral("CONTENT://media/external/video/media/12"))));
+    QVERIFY(!isLocalCopyUrl(QUrl(QStringLiteral("content:///no-provider"))));
+    QVERIFY(!isLocalCopyUrl(QUrl(QStringLiteral("https://example.com/a.mp4"))));
+    QVERIFY(!isLocalCopyUrl(QUrl(QStringLiteral("blob:https://example.com/uuid"))));
+    QVERIFY(!isLocalCopyUrl(QUrl(QStringLiteral("data:text/plain,hi"))));
+    QVERIFY(!isLocalCopyUrl(QUrl(QStringLiteral("intent://scan/#Intent;end"))));
+    QVERIFY(!isLocalCopyUrl(QUrl()));
+    // Never a network fetch.
+    QVERIFY(!isSupportedUrl(QUrl(QStringLiteral("content://media/external/video/media/12"))));
 }
 
 void DownloadPolicyTest::suggestedFileName_fromContentDisposition()

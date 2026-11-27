@@ -33,8 +33,11 @@ final class LocalPreview {
         /** The content's MIME type, or "" when it is not known. */
         String mimeType(String url);
 
-        /** The content itself, for a preview's own page. */
+        /** The content itself, for a preview's own page or a copy of it. */
         InputStream open(String url) throws IOException;
+
+        /** The content's size in bytes, or -1 when it is not known. */
+        long size(String url);
 
     }
 
@@ -157,6 +160,11 @@ final class LocalPreview {
             mGrant = LocalReadGrant.NONE;
             mOwnPageUrl = null;
         }
+    }
+
+    /** The Read Grant of the applied preview; NONE for a browsing view. */
+    LocalReadGrant grant() {
+        return mGrant;
     }
 
     /** False for a local URL outside the Read Grant: the navigation is cancelled. */

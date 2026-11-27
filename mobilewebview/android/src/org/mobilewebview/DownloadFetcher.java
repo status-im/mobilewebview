@@ -5,6 +5,7 @@ import android.util.Log;
 import android.webkit.CookieManager;
 
 import java.io.File;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
@@ -17,7 +18,7 @@ import java.util.concurrent.Future;
 
 /**
  * Self-fetch download worker (ADR 0005). Reuses WebView cookies + User-Agent.
- * Registers completed files with the system Downloads UI in Standard mode only.
+ * Registers completed files with the system Downloads UI (DownloadMediaStore.publishes).
  * Pause keeps the partial file; resume uses HTTP Range + append.
  */
 final class DownloadFetcher {
@@ -28,6 +29,16 @@ final class DownloadFetcher {
     interface Callbacks {
         void onProgress(long downloadId, long receivedBytes, long totalBytes);
         void onFinished(long downloadId, boolean ok, String error);
+    }
+
+    /** Where a file:// or content:// download reads from; throws for a URL it must not copy. */
+    interface LocalSource {
+        InputStream open(String url) throws IOException;
+
+        /** The size in bytes, or -1 when it is not known. */
+        long size(String url);
+
+        String mimeType(String url);
     }
 
     private enum State {
@@ -63,9 +74,15 @@ final class DownloadFetcher {
     private final ExecutorService mExecutor = Executors.newCachedThreadPool();
     private final Map<Long, Session> mSessions = new ConcurrentHashMap<>();
     private final Callbacks mCallbacks;
+    private final LocalSource mLocal;
 
     DownloadFetcher(Callbacks callbacks) {
+        this(callbacks, null);
+    }
+
+    DownloadFetcher(Callbacks callbacks, LocalSource local) {
         mCallbacks = callbacks;
+        mLocal = local;
     }
 
     void start(long downloadId,
@@ -150,6 +167,10 @@ final class DownloadFetcher {
     }
 
     private void fetch(long downloadId, Session session, long generation, Context context) {
+        if (LocalReadGrant.isLocal(session.url)) {
+            copyLocal(downloadId, session, generation, context);
+            return;
+        }
         HttpURLConnection conn = null;
         OutputStream out = null;
         try {
@@ -218,62 +239,13 @@ final class DownloadFetcher {
 
             out = DownloadIo.openDestination(session.destination, context, session.offset);
             try (InputStream in = conn.getInputStream()) {
-                byte[] buf = new byte[BUFFER_SIZE];
-                long received = session.offset;
-                long lastNotify = 0;
-                int n;
-                while ((n = in.read(buf)) != -1) {
-                    if (session.generation != generation) {
-                        return; // superseded — hands off the session and the file
-                    }
-                    if (session.state != State.RUNNING || Thread.interrupted()) {
-                        if (session.shouldCleanupPartial()) {
-                            DownloadIo.cleanupPartial(session.destination, context);
-                        }
-                        return;
-                    }
-                    out.write(buf, 0, n);
-                    received += n;
-                    session.offset = received;
-                    long now = System.currentTimeMillis();
-                    if (now - lastNotify >= PROGRESS_THROTTLE_MS) {
-                        mCallbacks.onProgress(downloadId, received, total);
-                        lastNotify = now;
-                    }
+                if (!copy(downloadId, session, generation, context, in, out, total)) {
+                    return;
                 }
-                if (session.generation != generation) {
-                    return; // superseded on clean EOF — no stale progress or completion
-                }
-                mCallbacks.onProgress(downloadId, received, total >= 0 ? total : received);
             }
-
-            if (session.generation != generation) {
-                return; // superseded mid-write — the newer worker reports for this id
-            }
-            if (!session.offTheRecord) {
-                DownloadMediaStore.registerCompleted(
-                        session.destination, context, conn.getContentType());
-            }
-            mSessions.remove(downloadId);
-            mCallbacks.onFinished(downloadId, true, null);
+            complete(downloadId, session, generation, context, conn.getContentType());
         } catch (Exception e) {
-            if (session.generation != generation) {
-                // Pause→resume race: our interrupt exception must not delete the
-                // partial file or report failure for the download the new worker owns.
-                return;
-            }
-            if (session.state == State.PAUSING) {
-                return;
-            }
-            if (session.state == State.CANCELLING || Thread.interrupted()) {
-                DownloadIo.cleanupPartial(session.destination, context);
-                return;
-            }
-            Log.e(TAG, "Download failed: " + session.url, e);
-            DownloadIo.cleanupPartial(session.destination, context);
-            mSessions.remove(downloadId);
-            mCallbacks.onFinished(downloadId, false,
-                    e.getMessage() != null ? e.getMessage() : "Download failed");
+            fail(downloadId, session, generation, context, e, "Download failed: " + session.url);
         } finally {
             if (out != null) {
                 try {
@@ -284,6 +256,114 @@ final class DownloadFetcher {
             if (conn != null) {
                 conn.disconnect();
             }
+        }
+    }
+
+    // A file:// or content:// download: a copy of the one file the view's Read
+    // Grant lets it copy out, which the LocalSource checks before it opens it.
+    private void copyLocal(long downloadId, Session session, long generation, Context context) {
+        try {
+            if (mLocal == null) {
+                throw new IOException("Local copies are not available");
+            }
+            try (InputStream in = mLocal.open(session.url)) {
+                if (session.generation != generation || session.state != State.RUNNING) {
+                    return;
+                }
+                skipFully(in, session.offset);
+                long total = mLocal.size(session.url);
+                try (OutputStream out =
+                             DownloadIo.openDestination(session.destination, context, session.offset)) {
+                    if (!copy(downloadId, session, generation, context, in, out, total)) {
+                        return;
+                    }
+                }
+            }
+            complete(downloadId, session, generation, context, mLocal.mimeType(session.url));
+        } catch (Exception e) {
+            // The URL stays out of the log: a content:// URI can carry an account.
+            fail(downloadId, session, generation, context, e, "Local copy failed");
+        }
+    }
+
+    // Copies in to out from session.offset; false when the session stopped or
+    // was superseded, which then owns the file and the report.
+    private boolean copy(long downloadId, Session session, long generation, Context context,
+                         InputStream in, OutputStream out, long total) throws IOException {
+        byte[] buf = new byte[BUFFER_SIZE];
+        long received = session.offset;
+        long lastNotify = 0;
+        int n;
+        while ((n = in.read(buf)) != -1) {
+            if (session.generation != generation) {
+                return false; // superseded — hands off the session and the file
+            }
+            if (session.state != State.RUNNING || Thread.interrupted()) {
+                if (session.shouldCleanupPartial()) {
+                    DownloadIo.cleanupPartial(session.destination, context);
+                }
+                return false;
+            }
+            out.write(buf, 0, n);
+            received += n;
+            session.offset = received;
+            long now = System.currentTimeMillis();
+            if (now - lastNotify >= PROGRESS_THROTTLE_MS) {
+                mCallbacks.onProgress(downloadId, received, total);
+                lastNotify = now;
+            }
+        }
+        if (session.generation != generation) {
+            return false; // superseded on clean EOF — no stale progress or completion
+        }
+        mCallbacks.onProgress(downloadId, received, total >= 0 ? total : received);
+        return true;
+    }
+
+    private void complete(long downloadId, Session session, long generation, Context context,
+                          String mimeType) {
+        if (session.generation != generation) {
+            return; // superseded mid-write — the newer worker reports for this id
+        }
+        if (DownloadMediaStore.publishes(session.url, session.offTheRecord)) {
+            DownloadMediaStore.registerCompleted(session.destination, context, mimeType);
+        }
+        mSessions.remove(downloadId);
+        mCallbacks.onFinished(downloadId, true, null);
+    }
+
+    private void fail(long downloadId, Session session, long generation, Context context,
+                      Exception e, String logMessage) {
+        if (session.generation != generation) {
+            // Pause→resume race: our interrupt exception must not delete the
+            // partial file or report failure for the download the new worker owns.
+            return;
+        }
+        if (session.state == State.PAUSING) {
+            return;
+        }
+        if (session.state == State.CANCELLING || Thread.interrupted()) {
+            DownloadIo.cleanupPartial(session.destination, context);
+            return;
+        }
+        Log.e(TAG, logMessage, e);
+        DownloadIo.cleanupPartial(session.destination, context);
+        mSessions.remove(downloadId);
+        mCallbacks.onFinished(downloadId, false,
+                e.getMessage() != null ? e.getMessage() : "Download failed");
+    }
+
+    private static void skipFully(InputStream in, long count) throws IOException {
+        long left = count;
+        while (left > 0) {
+            long skipped = in.skip(left);
+            if (skipped <= 0) {
+                if (in.read() < 0) {
+                    throw new IOException("The file is shorter than the part already copied");
+                }
+                skipped = 1;
+            }
+            left -= skipped;
         }
     }
 }

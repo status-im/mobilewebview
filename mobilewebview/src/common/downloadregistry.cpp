@@ -66,7 +66,8 @@ MobileWebViewDownload *DownloadRegistry::create(const QUrl &url,
     if (inlineKind) {
         if (!MobileWebView::DownloadPolicy::isInlineUrl(url))
             return nullptr;
-    } else if (!MobileWebView::DownloadPolicy::isSupportedUrl(url)) {
+    } else if (!MobileWebView::DownloadPolicy::isSupportedUrl(url)
+               && !(m_localCopies && MobileWebView::DownloadPolicy::isLocalCopyUrl(url))) {
         return nullptr;
     }
 

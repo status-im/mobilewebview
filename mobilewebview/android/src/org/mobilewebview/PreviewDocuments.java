@@ -68,6 +68,24 @@ final class PreviewDocuments implements LocalPreview.Documents {
     }
 
     @Override
+    public long size(String url) {
+        String path = LocalReadGrant.filePath(url);
+        if (path != null) {
+            File file = new File(path);
+            return file.isFile() ? file.length() : -1;
+        }
+        try (Cursor c = mContext.getContentResolver().query(
+                Uri.parse(url), new String[] {OpenableColumns.SIZE}, null, null, null)) {
+            if (c != null && c.moveToFirst() && !c.isNull(0)) {
+                return c.getLong(0);
+            }
+        } catch (RuntimeException ignored) {
+            // Unknown size: progress shows without a total.
+        }
+        return -1;
+    }
+
+    @Override
     public InputStream open(String url) throws IOException {
         String path = LocalReadGrant.filePath(url);
         InputStream in = path != null ? new FileInputStream(path)

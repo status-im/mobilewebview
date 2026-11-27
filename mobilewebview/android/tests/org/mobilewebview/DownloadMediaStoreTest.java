@@ -5,6 +5,7 @@ public final class DownloadMediaStoreTest {
         shouldDropAMimeThatContradictsTheExtension();
         shouldKeepTheMimeWhenTheNameCarriesNoExtension();
         shouldHandleMissingInput();
+        shouldPublishASavedPreviewEvenOffTheRecord();
         System.out.println("DownloadMediaStoreTest passed");
     }
 
@@ -25,6 +26,20 @@ public final class DownloadMediaStoreTest {
         assertEquals(null, DownloadMediaStore.mimeForPublish("report", null));
         assertEquals(null, DownloadMediaStore.mimeForPublish("report", ""));
         assertEquals("image/png", DownloadMediaStore.mimeForPublish(null, "image/png"));
+    }
+
+    // Saving the previewed file is the user's own request; a page's download off the record is not published.
+    private static void shouldPublishASavedPreviewEvenOffTheRecord() {
+        assertTrue(DownloadMediaStore.publishes("https://example.com/a.pdf", false));
+        assertTrue(!DownloadMediaStore.publishes("https://example.com/a.pdf", true));
+        assertTrue(DownloadMediaStore.publishes("content://com.example.files/doc/1", true));
+        assertTrue(DownloadMediaStore.publishes("file:///storage/emulated/0/a.mp4", true));
+    }
+
+    private static void assertTrue(boolean condition) {
+        if (!condition) {
+            throw new AssertionError("Expected true");
+        }
     }
 
     private static void assertEquals(String expected, String actual) {

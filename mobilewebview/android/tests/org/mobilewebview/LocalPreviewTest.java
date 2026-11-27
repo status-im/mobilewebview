@@ -20,6 +20,8 @@ public final class LocalPreviewTest {
         shouldLoadContentThatIsNotAPdfAsItIs();
         shouldPlayAVideoInAPageWithItsControls();
         shouldPlayAudioInAPageWithItsControls();
+        shouldFitAVideoToTheViewWhateverItsSize();
+        shouldOfferNoDownloadInThePlayer();
         shouldShowABitmapTheWebViewCannotNameInAnImagePage();
         shouldServeAFilesOwnPageWithoutScript();
         shouldShowOnlyTypesThatRunNoScriptAsThemselves();
@@ -89,6 +91,30 @@ public final class LocalPreviewTest {
         assertFalse(prepared.html.contains("autoplay"));
         assertTrue(preview.apply(prepared));
         assertEquals(null, preview.interceptRequest(DOWNLOADS + "/clip.mp4", false));
+    }
+
+    // A video of any size or aspect fills the view, letterboxed; an image is never scaled up.
+    private static void shouldFitAVideoToTheViewWhateverItsSize() {
+        LocalPreview.Prepared video =
+                new LocalPreview(new FakeDocuments()).prepare(DOWNLOADS + "/clip.mp4", "");
+        assertTrue(video.html.contains("video{width:100%;height:100%;object-fit:contain}"));
+        assertFalse(video.html.contains("video,img{max-width"));
+
+        String bmp = DOWNLOADS + "/pic.bmp";
+        FakeDocuments documents = new FakeDocuments();
+        documents.types.put(bmp, "image/x-ms-bmp");
+        LocalPreview.Prepared image = new LocalPreview(documents).prepare(bmp, "");
+        assertTrue(image.html.contains("img{max-width:100%;max-height:100%}"));
+    }
+
+    // The WebView cannot download a content:// source; the host saves an Opened File instead.
+    private static void shouldOfferNoDownloadInThePlayer() {
+        LocalPreview.Prepared video =
+                new LocalPreview(new FakeDocuments()).prepare(DOWNLOADS + "/clip.mp4", "");
+        assertTrue(video.html.contains("controlslist=\"nodownload\""));
+        LocalPreview.Prepared audio =
+                new LocalPreview(new FakeDocuments()).prepare(DOWNLOADS + "/song.mp3", "");
+        assertTrue(audio.html.contains("controlslist=\"nodownload\""));
     }
 
     private static void shouldPlayAudioInAPageWithItsControls() {
@@ -289,6 +315,11 @@ public final class LocalPreviewTest {
                 throw new IOException("gone");
             }
             return new ByteArrayInputStream(content.getBytes(StandardCharsets.UTF_8));
+        }
+
+        @Override
+        public long size(String url) {
+            return -1;
         }
 
         @Override

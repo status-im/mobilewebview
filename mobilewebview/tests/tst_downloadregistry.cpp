@@ -41,6 +41,8 @@ class DownloadRegistryTest : public QObject
 
 private slots:
     void createRejectsUnsupportedSchemes();
+    void createRejectsLocalUrlsUnlessLocalCopiesAreOn();
+    void localCopyIsNamedByThePlatformAndRetried();
     void createAndEmit();
     void detectedTokenIsEchoedVerbatim();
     void progressUpdatesDownload();
@@ -71,6 +73,55 @@ void DownloadRegistryTest::createRejectsUnsupportedSchemes()
                             2)
             == nullptr);
     QVERIFY(registry.create(QUrl(), QString(), QString(), QString(), -1) == nullptr);
+}
+
+void DownloadRegistryTest::createRejectsLocalUrlsUnlessLocalCopiesAreOn()
+{
+    QObject parent;
+    RecordingTransfer transfer;
+    DownloadRegistry registry(&parent, {}, &transfer);
+    const QUrl content(QStringLiteral("content://media/external/video/media/12"));
+    const QUrl file(QStringLiteral("file:///data/user/0/app/cache/clip.mp4"));
+
+    QVERIFY(registry.create(content, QString(), QString(), QStringLiteral("video/mp4"), 10) == nullptr);
+    QVERIFY(registry.create(file, QString(), QString(), QStringLiteral("video/mp4"), 10) == nullptr);
+
+    registry.setLocalCopies(true);
+    QVERIFY(registry.create(content, QString(), QString(), QStringLiteral("video/mp4"), 10));
+    QVERIFY(registry.create(file, QString(), QString(), QStringLiteral("video/mp4"), 10));
+    QVERIFY(registry.create(QUrl(QStringLiteral("intent://x#Intent;end")),
+                            QString(), QString(), QString(), -1)
+            == nullptr);
+}
+
+void DownloadRegistryTest::localCopyIsNamedByThePlatformAndRetried()
+{
+    QObject parent;
+    RecordingTransfer transfer;
+    MobileWebViewDownload *emitted = nullptr;
+    DownloadRegistry registry(
+        &parent, [&](MobileWebViewDownload *d, const QString &) { emitted = d; }, &transfer);
+    registry.setLocalCopies(true);
+    const QUrl content(QStringLiteral("content://media/external/video/media/12"));
+
+    auto *unnamed = registry.onDetected(content, QString(), QString(),
+                                        QStringLiteral("video/mp4"), 10);
+    QVERIFY(unnamed);
+    QCOMPARE(unnamed->suggestedFileName(), QStringLiteral("12"));
+
+    auto *named = registry.onDetected(content, QStringLiteral("Clip: 1/2.mp4"), QString(),
+                                      QStringLiteral("video/mp4"), 10);
+    QVERIFY(named);
+    QCOMPARE(emitted, named);
+    QCOMPARE(named->suggestedFileName(), QStringLiteral("Clip_ 1_2.mp4"));
+
+    named->accept(QStringLiteral("/tmp/clip.mp4"));
+    QCOMPARE(transfer.lastUrl, content);
+    registry.onFinished(named->downloadId(), false, QStringLiteral("gone"));
+    named->retry();
+    QVERIFY(emitted != named);
+    QCOMPARE(emitted->url(), content);
+    QCOMPARE(emitted->suggestedFileName(), QStringLiteral("Clip_ 1_2.mp4"));
 }
 
 void DownloadRegistryTest::createAndEmit()
