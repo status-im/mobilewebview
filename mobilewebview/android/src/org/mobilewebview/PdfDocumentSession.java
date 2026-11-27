@@ -2,7 +2,6 @@ package org.mobilewebview;
 
 import android.annotation.TargetApi;
 import android.content.Context;
-import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.RectF;
@@ -13,7 +12,6 @@ import android.graphics.pdf.models.selection.SelectionBoundary;
 import android.net.Uri;
 import android.os.Build;
 import android.os.ParcelFileDescriptor;
-import android.provider.OpenableColumns;
 import android.system.Os;
 
 import java.io.ByteArrayOutputStream;
@@ -33,6 +31,7 @@ import java.util.List;
  * PdfRenderer opens one page at a time, so rendering is serialized.
  */
 final class PdfDocumentSession implements LocalPreview.PdfDocument {
+    private static final PreviewCopies COPIES = new PreviewCopies();
     private final String mToken = PdfViewer.newToken();
     private final String mTitle;
     private final PdfRenderer mRenderer;
@@ -95,7 +94,7 @@ final class PdfDocumentSession implements LocalPreview.PdfDocument {
             PdfRenderer renderer = new PdfRenderer(fd);
             fd = null; // the renderer owns it now and closes it
             try {
-                return new PdfDocumentSession(displayName(context, url), renderer, copy);
+                return new PdfDocumentSession(PreviewDocuments.displayName(context, url), renderer, copy);
             } catch (RuntimeException e) {
                 renderer.close();
                 throw e;
@@ -114,8 +113,8 @@ final class PdfDocumentSession implements LocalPreview.PdfDocument {
     }
 
     @Override
-    public String viewerHtml() {
-        return PdfViewer.html(mTitle, mWidths, mHeights, mToken, readsText());
+    public String viewerHtml(String script) {
+        return PdfViewer.html(mTitle, mWidths, mHeights, mToken, readsText(), script);
     }
 
     /** PdfRenderer reads page text from Android 15. */
@@ -199,24 +198,6 @@ final class PdfDocumentSession implements LocalPreview.PdfDocument {
         deleteCopy(mCopy);
     }
 
-    static String displayName(Context context, String url) {
-        String path = LocalReadGrant.filePath(url);
-        if (path != null) {
-            return new File(path).getName();
-        }
-        Uri uri = Uri.parse(url);
-        try (Cursor c = context.getContentResolver().query(
-                uri, new String[] {OpenableColumns.DISPLAY_NAME}, null, null, null)) {
-            if (c != null && c.moveToFirst() && !c.isNull(0)) {
-                return c.getString(0);
-            }
-        } catch (RuntimeException ignored) {
-            // Fall back to the last path segment.
-        }
-        String last = uri.getLastPathSegment();
-        return last != null ? last : "PDF";
-    }
-
     private static ParcelFileDescriptor openDescriptor(Context context, String url)
             throws IOException {
         String path = LocalReadGrant.filePath(url);
@@ -243,19 +224,10 @@ final class PdfDocumentSession implements LocalPreview.PdfDocument {
     // The head already read from the stream, then the rest of it.
     private static File copyToCache(Context context, byte[] head, int headLength,
                                     ParcelFileDescriptor fd) throws IOException {
-        File dir = new File(context.getCacheDir(), "mobilewebview-pdf");
-        if (!dir.isDirectory() && !dir.mkdirs()) {
-            throw new IOException("cannot create " + dir);
-        }
-        File copy = File.createTempFile("preview", ".pdf", dir);
+        File copy = COPIES.create(context.getCacheDir());
         try (InputStream in = new FileInputStream(fd.getFileDescriptor());
              OutputStream out = new FileOutputStream(copy)) {
-            out.write(head, 0, headLength);
-            byte[] buf = new byte[64 * 1024];
-            int n;
-            while ((n = in.read(buf)) > 0) {
-                out.write(buf, 0, n);
-            }
+            PreviewCopies.copy(head, headLength, in, out, PreviewCopies.LIMIT_BYTES);
         } catch (IOException e) {
             deleteCopy(copy);
             throw e;

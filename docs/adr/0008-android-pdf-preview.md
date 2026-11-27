@@ -22,19 +22,22 @@ out a seekable file descriptor, which is what `PdfRenderer` needs.
 
 `loadFileUrl()` on Android sniffs the content for a `%PDF-` signature. A PDF
 opens a `PdfRenderer` on the provider's (or the file's) own descriptor; only a
-descriptor that cannot seek is copied to the app cache first. Content that
+descriptor that cannot seek is copied to the app cache first, up to 200 MB. The
+first copy in a process clears the copies an earlier run left behind. Content that
 cannot be read before the signature (gone, a lapsed grant) is not a PDF: the
 WebView loads it and reports what it finds. The view then loads a viewer page
 with `loadDataWithBaseURL(url, html, …, historyUrl = url)`, so the Tab still
 shows the document's URL and title.
 
-Opening happens on one background thread, since the provider, a copy or a long
-document can take a while and `loadFileUrl` is called on the Qt thread. The
+Opening happens on a background thread of the view's own, since the provider,
+a copy or a long document can take a while and `loadFileUrl` is called on the
+Qt thread. The
 load is applied on the UI thread unless a later load came first; a superseded
 PDF is closed.
 
 The viewer page lists one lazily loaded image per page, sized to the page's
-shape. Images come from `https://pdf.mobilewebview.invalid/<token>/<page>?w=…`:
+shape. Its script is `src/js/pdf_viewer.js`, bundled with the other page
+scripts, handed to each view when it is created and tested under `tests/js`. Images come from `https://pdf.mobilewebview.invalid/<token>/<page>?w=…`:
 a host no network serves, which the WebView always offers to
 `shouldInterceptRequest`, under a random token per open document so no other
 page can request them. The view renders each page with `PdfRenderer` at the
@@ -69,3 +72,16 @@ Darwin (WKWebView renders PDF itself).
 - Find-in-page matches within a run: a phrase that wraps onto the next line, or
   crosses a gap, is not found, though each of its words is.
 - The session closes with the next `loadFileUrl` or the view.
+- pdfium parses files other apps hand over inside the app's own process: a
+  crash in it closes the app, not one Tab, and before Android 15 it is only
+  patched with the OS. Accepted for now; an `isolatedProcess` service (as
+  androidx.pdf does) would contain it.
+- Only the viewer page runs script: a provider can serve `text/html` under any
+  name. A file's own page is served from `shouldInterceptRequest` as its own
+  type only when that type runs no script (text other than HTML and XML,
+  JSON, raster images); anything else shows as `text/plain`. The WebView drops
+  a `content://` response's headers but keeps its type, so the type is the
+  guard; the page also carries `Content-Security-Policy: script-src 'none'`,
+  and the media and image pages carry it in a meta tag. The guard belongs to
+  the document, so it holds through history and the back-forward cache, and a
+  link out of a preview leads to a page that runs script as usual.
