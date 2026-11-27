@@ -209,6 +209,8 @@ AndroidWebViewPrivate::AndroidWebViewPrivate(MobileWebViewBackend *q)
     // Inline Downloads are written by Qt, so they miss the publish step the
     // Java fetcher runs for network transfers. Incognito is never published.
     if (m_downloadRegistry) {
+        // The Java side copies only the file the view's Read Grant lets it copy out.
+        m_downloadRegistry->setLocalCopies(true);
         m_downloadRegistry->setInlinePublisher(
             [this](const QString &path, const QString &mimeType) {
                 if (m_offTheRecord) {
@@ -1694,17 +1696,18 @@ Java_org_mobilewebview_MobileWebView_nativeOnClearSiteDataCompleted(JNIEnv *, jo
 JNIEXPORT void JNICALL
 Java_org_mobilewebview_MobileWebView_nativeOnDownloadDetected(JNIEnv *env, jobject,
         jlong nativePtr, jstring url, jstring contentDisposition, jstring mimeType,
-        jlong contentLength, jstring /*userAgent*/, jstring token)
+        jlong contentLength, jstring /*userAgent*/, jstring token, jstring suggestedFileName)
 {
     const QString qUrl = toQString(env, url);
+    const QString qSuggestion = toQString(env, suggestedFileName);
     const QString qDisposition = toQString(env, contentDisposition);
     const QString qMime = toQString(env, mimeType);
     const QString qToken = toQString(env, token);
     const qint64 total = contentLength > 0 ? static_cast<qint64>(contentLength) : -1;
 
     dispatchToBackend(nativePtr,
-                      [qUrl, qDisposition, qMime, total, qToken](AndroidWebViewPrivate *backend) {
-        backend->onDownloadDetected(QUrl(qUrl), QString(), qDisposition, qMime, total, qToken);
+                      [qUrl, qSuggestion, qDisposition, qMime, total, qToken](AndroidWebViewPrivate *backend) {
+        backend->onDownloadDetected(QUrl(qUrl), qSuggestion, qDisposition, qMime, total, qToken);
     });
 }
 

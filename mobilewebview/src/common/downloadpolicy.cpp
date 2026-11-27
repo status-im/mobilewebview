@@ -114,6 +114,16 @@ bool isInlineUrl(const QUrl &url)
     return scheme == QLatin1String("blob") || scheme == QLatin1String("data");
 }
 
+bool isLocalCopyUrl(const QUrl &url)
+{
+    if (!url.isValid() || url.isEmpty())
+        return false;
+    const QString scheme = url.scheme().toLower();
+    if (scheme == QLatin1String("file"))
+        return !url.path().isEmpty();
+    return scheme == QLatin1String("content") && !url.host().isEmpty();
+}
+
 QString suggestedFileName(const QUrl &url,
                           const QString &platformSuggestion,
                           const QString &contentDisposition,

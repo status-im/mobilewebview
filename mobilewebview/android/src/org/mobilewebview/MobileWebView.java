@@ -92,6 +92,16 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
         public Context context() {
             return mContext;
         }
+
+        @Override
+        public LocalReadGrant readGrant() {
+            return mPreview.grant();
+        }
+
+        @Override
+        public LocalPreview.Documents localDocuments() {
+            return mDocuments;
+        }
     }, new DownloadFetcher.Callbacks() {
         @Override
         public void onProgress(long downloadId, long receivedBytes, long totalBytes) {
@@ -118,6 +128,7 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
     });
 
     // Read Grant and PDF of this view (ADR 0007, 0008); a browsing view has neither.
+    private final PreviewDocuments mDocuments;
     private final LocalPreview mPreview;
     // Counts load requests, so a preview that finishes opening after a later
     // load does not replace it.
@@ -133,7 +144,8 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
     public MobileWebView(Context context, long nativePtr, View rootView,
                            String storageName, boolean offTheRecord) {
         mContext = context;
-        mPreview = new LocalPreview(new PreviewDocuments(context));
+        mDocuments = new PreviewDocuments(context);
+        mPreview = new LocalPreview(mDocuments);
         mNativePtr = nativePtr;
         mRootView = resolveRootView(rootView);
         mStorageName = storageName != null ? storageName : "";
@@ -237,6 +249,10 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
         mWebView.setWebViewClient(new MobileWebViewClient(this));
         mWebView.setWebChromeClient(new MobileWebChromeClient(this));
         mWebView.setDownloadListener((url, userAgent, contentDisposition, mimeType, contentLength) -> {
+            if (LocalReadGrant.isLocal(url)) {
+                detectLocalDownload(url, mimeType, contentLength, userAgent);
+                return;
+            }
             // Scheme filter + filename guessing live in C++ DownloadPolicy; pass raw inputs.
             withNativePtr(ptr -> nativeOnDownloadDetected(
                     ptr,
@@ -245,6 +261,7 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
                     mimeType != null ? mimeType : "",
                     contentLength,
                     userAgent,
+                    "",
                     ""));
         });
 
@@ -794,6 +811,35 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
     }
 
     /**
+     * A download of the previewed file itself (the player's Download) becomes a
+     * Download Request named by its provider; any other local URL is dropped.
+     */
+    private void detectLocalDownload(String url, String mimeType, long contentLength,
+                                     String userAgent) {
+        if (!mPreview.grant().permitsCopyOut(url)) {
+            Log.w(TAG, "Refused a local download outside the Read Grant");
+            return;
+        }
+        try {
+            // The provider answers off the UI thread.
+            mPreviewExecutor.execute(() -> {
+                try {
+                    final String name = mDocuments.displayName(url);
+                    final String type = mimeType != null && !mimeType.isEmpty()
+                            ? mimeType : mDocuments.mimeType(url);
+                    final long size = contentLength > 0 ? contentLength : mDocuments.size(url);
+                    withNativePtr(ptr -> nativeOnDownloadDetected(
+                            ptr, url, "", type, size, userAgent, "", name));
+                } catch (RuntimeException e) {
+                    Log.w(TAG, "A local download could not be named", e);
+                }
+            });
+        } catch (RejectedExecutionException e) {
+            Log.w(TAG, "A local download after the view was destroyed");
+        }
+    }
+
+    /**
      * HEAD-probe Content-Disposition/Type for unnamed downloadUrl, then the same
      * nativeOnDownloadDetected path as DownloadListener.
      */
@@ -814,7 +860,8 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
                     probed.mimeType,
                     probed.contentLength,
                     ua,
-                    token != null ? token : ""));
+                    token != null ? token : "",
+                    ""));
         }, "MwvDownloadProbe").start();
     }
 
@@ -1165,7 +1212,7 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
     private native void nativeOnClearSiteDataCompleted(long nativePtr, long requestId);
     private native void nativeOnDownloadDetected(long nativePtr, String url, String contentDisposition,
                                                  String mimeType, long contentLength, String userAgent,
-                                                 String token);
+                                                 String token, String suggestedFileName);
     private native void nativeOnDownloadProgress(long nativePtr, long downloadId,
                                                  long receivedBytes, long totalBytes);
     private native void nativeOnDownloadFinished(long nativePtr, long downloadId,

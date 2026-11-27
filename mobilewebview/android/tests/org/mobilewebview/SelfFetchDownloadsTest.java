@@ -6,10 +6,17 @@ import android.webkit.WebSettings;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 
+import java.io.ByteArrayInputStream;
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
+import java.nio.file.Files;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -27,13 +34,19 @@ public final class SelfFetchDownloadsTest {
         startSendsPlatformDefaultWhenHostSetsNone();
         startSendsHostUserAgent();
         resumeSendsPlatformDefaultWhenHostSetsNone();
+        copiesThePreviewedFile();
+        copiesThePreviewedContentUri();
+        refusesLocalContentWithoutAGrant();
+        refusesLocalContentTheGrantDoesNotCover();
         System.out.println("SelfFetchDownloadsTest passed");
         // DownloadFetcher pool threads idle for 60s before the JVM may exit.
         System.exit(0);
     }
 
-    private static final class FakeHost implements SelfFetchDownloads.Host {
+    private static class FakeHost implements SelfFetchDownloads.Host {
         final String userAgent;
+        LocalReadGrant grant = LocalReadGrant.NONE;
+        final LocalFiles local = new LocalFiles();
 
         FakeHost(String userAgent) {
             this.userAgent = userAgent;
@@ -43,14 +56,130 @@ public final class SelfFetchDownloadsTest {
         // Off the record: nothing is registered with the MediaStore.
         @Override public boolean offTheRecord() { return true; }
         @Override public Context context() { return new Context(); }
+        @Override public LocalReadGrant readGrant() { return grant; }
+        @Override public LocalPreview.Documents localDocuments() { return local; }
+    }
+
+    // Serves file:// from disk and content:// from a map; records every URL it opens.
+    private static final class LocalFiles implements LocalPreview.Documents {
+        final Map<String, byte[]> contents = new HashMap<>();
+        final List<String> opened = new CopyOnWriteArrayList<>();
+
+        @Override public LocalPreview.PdfDocument openIfPdf(String url) { return null; }
+        @Override public String displayName(String url) { return "name"; }
+        @Override public String mimeType(String url) { return "video/mp4"; }
+
+        @Override public long size(String url) {
+            String path = LocalReadGrant.filePath(url);
+            return path != null ? new File(path).length() : contents.get(url).length;
+        }
+
+        @Override public InputStream open(String url) throws IOException {
+            opened.add(url);
+            String path = LocalReadGrant.filePath(url);
+            if (path != null) {
+                return new FileInputStream(path);
+            }
+            byte[] bytes = contents.get(url);
+            if (bytes == null) {
+                throw new IOException("gone");
+            }
+            return new ByteArrayInputStream(bytes);
+        }
+    }
+
+    private static void copiesThePreviewedFile() throws Exception {
+        File source = File.createTempFile("mwv-clip-", ".mp4");
+        Files.write(source.toPath(), PAYLOAD);
+        String url = source.toURI().toString();
+        FakeHost host = new FakeHost("");
+        host.grant = LocalReadGrant.forPreview(url, "");
+        File dest = tempDestination();
+        Finishes finishes = new Finishes();
+        try {
+            new SelfFetchDownloads(host, finishes).start(3L, url, dest.getPath());
+            check(finishes.finished.await(10, TimeUnit.SECONDS), "copy did not finish");
+            check(finishes.ok, "copy failed");
+            assertEquals(new String(PAYLOAD), new String(Files.readAllBytes(dest.toPath())));
+            assertEquals((long) PAYLOAD.length, finishes.lastTotal);
+        } finally {
+            //noinspection ResultOfMethodCallIgnored
+            source.delete();
+            //noinspection ResultOfMethodCallIgnored
+            dest.delete();
+        }
+    }
+
+    private static void copiesThePreviewedContentUri() throws Exception {
+        String url = "content://media/external/video/media/12";
+        FakeHost host = new FakeHost("");
+        host.local.contents.put(url, PAYLOAD);
+        host.grant = LocalReadGrant.forPreview(url, "");
+        File dest = tempDestination();
+        Finishes finishes = new Finishes();
+        try {
+            new SelfFetchDownloads(host, finishes).start(4L, url, dest.getPath());
+            check(finishes.finished.await(10, TimeUnit.SECONDS), "copy did not finish");
+            check(finishes.ok, "copy failed");
+            assertEquals(new String(PAYLOAD), new String(Files.readAllBytes(dest.toPath())));
+        } finally {
+            //noinspection ResultOfMethodCallIgnored
+            dest.delete();
+        }
+    }
+
+    private static void refusesLocalContentWithoutAGrant() throws Exception {
+        String url = "content://app.example.fileprovider/files/keys.json";
+        FakeHost host = new FakeHost("");
+        host.local.contents.put(url, PAYLOAD);
+        assertRefused(host, url);
+    }
+
+    private static void refusesLocalContentTheGrantDoesNotCover() throws Exception {
+        String shown = "content://media/external/video/media/12";
+        String other = "content://media/external/video/media/13";
+        FakeHost host = new FakeHost("");
+        host.local.contents.put(shown, PAYLOAD);
+        host.local.contents.put(other, PAYLOAD);
+        host.grant = LocalReadGrant.forPreview(shown, "");
+        assertRefused(host, other);
+
+        File sibling = File.createTempFile("mwv-sibling-", ".bin");
+        File clip = new File(sibling.getParentFile(), "mwv-clip.mp4");
+        Files.write(sibling.toPath(), PAYLOAD);
+        try {
+            host.grant = LocalReadGrant.forPreview(clip.toURI().toString(),
+                    sibling.getParentFile().toURI().toString());
+            assertRefused(host, sibling.toURI().toString());
+        } finally {
+            //noinspection ResultOfMethodCallIgnored
+            sibling.delete();
+        }
+    }
+
+    private static void assertRefused(FakeHost host, String url) throws Exception {
+        File dest = tempDestination();
+        Finishes finishes = new Finishes();
+        try {
+            new SelfFetchDownloads(host, finishes).start(5L, url, dest.getPath());
+            check(finishes.finished.await(10, TimeUnit.SECONDS), "refusal did not finish");
+            check(!finishes.ok, "copied a file outside the grant");
+            check(!dest.exists() || dest.length() == 0, "bytes were written");
+            check(host.local.opened.isEmpty(), "opened a file outside the grant");
+        } finally {
+            //noinspection ResultOfMethodCallIgnored
+            dest.delete();
+        }
     }
 
     private static final class Finishes implements DownloadFetcher.Callbacks {
         final CountDownLatch firstProgress = new CountDownLatch(1);
         final CountDownLatch finished = new CountDownLatch(1);
         volatile boolean ok;
+        volatile long lastTotal = -1;
 
         @Override public void onProgress(long downloadId, long receivedBytes, long totalBytes) {
+            lastTotal = totalBytes;
             firstProgress.countDown();
         }
 

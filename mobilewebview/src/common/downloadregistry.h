@@ -62,6 +62,10 @@ public:
 
     void setInlinePublisher(PublishInline publish) { m_publishInline = std::move(publish); }
 
+    /// Accepts file:// and content:// downloads, which the platform transfer
+    /// copies only when its Read Grant covers them. Off by default.
+    void setLocalCopies(bool enabled) { m_localCopies = enabled; }
+
 private:
     void bindHooks(MobileWebViewDownload *download);
 
@@ -70,6 +74,7 @@ private:
     DownloadTransfer *m_transfer = nullptr;
     InlineDownloadWriter m_inlineWriter;
     PublishInline m_publishInline;
+    bool m_localCopies = false;
     quint64 m_nextDownloadId = 0;
     QHash<quint64, MobileWebViewDownload *> m_downloads;
 };

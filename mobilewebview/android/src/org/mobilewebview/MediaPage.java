@@ -30,7 +30,8 @@ final class MediaPage {
                 + "<title>" + PreviewHtml.escape(title) + "</title><style>"
                 + "html,body{margin:0;height:100%;background:#000}"
                 + "body{display:flex;align-items:center;justify-content:center}"
-                + "video,img{max-width:100%;max-height:100%}audio{width:90%}"
+                + "video{width:100%;height:100%;object-fit:contain}"
+                + "img{max-width:100%;max-height:100%}audio{width:90%}"
                 + "</style></head><body>" + tag(element, PreviewHtml.escape(url)) + "</body></html>";
     }
 
@@ -38,7 +39,7 @@ final class MediaPage {
         if (element.equals("img")) {
             return "<img src=\"" + src + "\" alt=\"\">";
         }
-        return "<" + element + " src=\"" + src + "\" controls playsinline preload=\"metadata\"></"
+        return "<" + element + " src=\"" + src + "\" controls controlslist=\"nodownload\" playsinline preload=\"metadata\"></"
                 + element + ">";
     }
 }

@@ -14,7 +14,7 @@ import java.util.Locale;
  * tests state the whole rule.
  */
 final class LocalReadGrant {
-    static final LocalReadGrant NONE = new LocalReadGrant(null, null);
+    static final LocalReadGrant NONE = new LocalReadGrant(null, null, null);
 
     private static final String FILE = "file";
     private static final String CONTENT = "content";
@@ -23,10 +23,13 @@ final class LocalReadGrant {
     // file: the granted canonical path (the file itself or a directory);
     // content: the decoded URI without its fragment.
     private final String mRoot;
+    // The previewed file itself, in the same form as mRoot.
+    private final String mTarget;
 
-    private LocalReadGrant(String scheme, String root) {
+    private LocalReadGrant(String scheme, String root, String target) {
         mScheme = scheme;
         mRoot = root;
+        mTarget = target;
     }
 
     static boolean isLocal(String url) {
@@ -47,8 +50,11 @@ final class LocalReadGrant {
         if (CONTENT.equals(scheme)) {
             boolean ownAccess = readAccessUrl == null || readAccessUrl.isEmpty()
                     || readAccessUrl.equals(url);
-            return ownAccess && hasAuthority(url) ? new LocalReadGrant(CONTENT, contentIdentity(url))
-                                                  : NONE;
+            if (!ownAccess || !hasAuthority(url)) {
+                return NONE;
+            }
+            String identity = contentIdentity(url);
+            return new LocalReadGrant(CONTENT, identity, identity);
         }
         if (!FILE.equals(scheme)) {
             return NONE;
@@ -68,7 +74,7 @@ final class LocalReadGrant {
         if (root == null || !within(path, root)) {
             return NONE;
         }
-        return new LocalReadGrant(FILE, root);
+        return new LocalReadGrant(FILE, root, path);
     }
 
     boolean allowsFileScheme() {
@@ -93,6 +99,19 @@ final class LocalReadGrant {
         }
         String path = canonicalPath(url);
         return path != null && within(path, mRoot);
+    }
+
+    /**
+     * Whether url is the previewed file itself, the only local content a view
+     * may copy out (a download). Never a sibling a directory grant lets it read.
+     */
+    boolean permitsCopyOut(String url) {
+        String scheme = schemeOf(url);
+        if (mTarget == null || !mScheme.equals(scheme)) {
+            return false;
+        }
+        String identity = CONTENT.equals(scheme) ? contentIdentity(url) : canonicalPath(url);
+        return mTarget.equals(identity);
     }
 
     /** The decoded local path of a file:// URL, without query or fragment. */
