@@ -234,6 +234,7 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
         }
         mWebView.setFocusable(mInteractionEnabled);
         mWebView.setFocusableInTouchMode(mInteractionEnabled);
+        WebViewSettingsPolicy.applyReadGrant(mWebView.getSettings(), mPreview.grant());
         mActiveNavigationUrl = "";
         mBridgeInjector.configureInjectionMode();
         mWebView.setVisibility(RendererRecovery.visibleAfterRevive(mShown) ? View.VISIBLE : View.GONE);
@@ -462,7 +463,13 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
         }
         final LocalPreview.Prepared prepared = opened;
         runOnMainThread(() -> {
-            if (generation != mLoadGeneration.get() || mWebView == null) {
+            if (generation != mLoadGeneration.get()) {
+                mPreview.discard(prepared);
+                return;
+            }
+            mRendererRecovery.onUserAction();
+            reviveIfRendererGone(false);
+            if (mWebView == null) {
                 mPreview.discard(prepared);
                 return;
             }
@@ -480,9 +487,11 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
             if (prepared.html != null) {
                 // A PDF loads as the viewer page: the WebView would turn the
                 // PDF itself into a download.
+                mRendererRecovery.onHtml(prepared.html, prepared.url);
                 mWebView.loadDataWithBaseURL(prepared.url, prepared.html, "text/html", "utf-8",
                         prepared.url);
             } else {
+                mRendererRecovery.onLoadUrl();
                 mWebView.loadUrl(prepared.url);
             }
         });
@@ -1198,6 +1207,8 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
                 + ", history=" + (mRendererRecovery.state() != null ? mRendererRecovery.state().length : 0)
                 + " bytes); WebView dropped until needed again");
         mBridgeInjector.clearDocumentStartScripts();
+        // The custom view belongs to the dead renderer.
+        mFullscreen.hide();
         ViewParent parent = view.getParent();
         if (parent instanceof ViewGroup) {
             mViewIndex = ((ViewGroup) parent).indexOfChild(view);

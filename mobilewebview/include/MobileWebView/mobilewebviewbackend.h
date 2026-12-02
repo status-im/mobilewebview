@@ -263,7 +263,12 @@ signals:
     /// it comes back without the host: a hidden view on its next show, a view
     /// the system killed while shown right away (once per user action). False
     /// for a crash on screen, or a repeated kill before the user acted again:
-    /// only the host's load or reload brings it back. Android only.
+    /// only the host's load or reload brings it back. A user action is a host
+    /// load, loadHtml, loadFileUrl, reload or show/hide change; navigations
+    /// inside the page do not count, since a revived page's own loads would
+    /// then rearm the revive and reload in a loop under memory pressure.
+    /// Android only: never emitted on iOS/macOS, where the darwin backend does
+    /// not handle a WebContent process termination yet.
     void renderProcessGone(bool crashed, bool willRevive);
 
     void clearHttpCacheCompleted();
