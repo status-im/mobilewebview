@@ -448,13 +448,13 @@ bool DarwinWebViewPrivate::initNativeView()
     } else {
         const QUuid profileId = storageProfileIdentifier(m_storageName);
         const QString uuidStr = profileId.toString(QUuid::WithoutBraces);
-        NSUUID *storeUuid = [[NSUUID alloc] initWithUUIDString:uuidStr.toNSString()];
-        if (storeUuid) {
-            config.websiteDataStore = [WKWebsiteDataStore dataStoreForIdentifier:storeUuid];
-        } else {
-            config.websiteDataStore = [WKWebsiteDataStore defaultDataStore];
+        config.websiteDataStore = [WKWebsiteDataStore defaultDataStore];
+        if (@available(macOS 14.0, iOS 17.0, *)) {
+            NSUUID *storeUuid = [[NSUUID alloc] initWithUUIDString:uuidStr.toNSString()];
+            if (storeUuid)
+                config.websiteDataStore = [WKWebsiteDataStore dataStoreForIdentifier:storeUuid];
+            [storeUuid release];
         }
-        [storeUuid release];
     }
 
     m_webView = [[WKWebView alloc] initWithFrame:CGRectZero configuration:config];

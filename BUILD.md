@@ -124,8 +124,13 @@ target_link_libraries(MyApp PRIVATE MobileWebView)
 
 ### macOS
 
-- Uses `WKWebView` via Objective-C++ (`src/darwin/`). Requires **macOS 14+**
-  (`CMAKE_OSX_DEPLOYMENT_TARGET=14.0`).
+- Uses `WKWebView` via Objective-C++ (`src/darwin/`). Requires **macOS 14+**.
+- The consumer's `CMAKE_OSX_DEPLOYMENT_TARGET` is respected and never written to
+  its cache. If it is below 14.0, the library raises it to 14.0 for its own
+  targets only. With `qt-cmake` and no explicit target, Qt's toolchain sets one
+  (Qt 6.12: 14.4).
+- Build trees configured before this behaviour may still cache 14.0 from the old
+  forced value: reconfigure clean or pass `-DCMAKE_OSX_DEPLOYMENT_TARGET=<ver>`.
 - Links `Foundation` and `WebKit` frameworks.
 - Standard mode persists web data in a `WKWebsiteDataStore` keyed by `storageName`;
   incognito uses `nonPersistentDataStore`.
