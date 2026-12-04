@@ -12,6 +12,7 @@
 #include "inlinedownloadmessage.h"
 
 #include <QUuid>
+#include <utility>
 #include <QDebug>
 #include <QDir>
 #include <QFileInfo>
@@ -550,6 +551,8 @@ void MobileWebViewBackendPrivate::recreateNativeViewForStore()
     clearFreezeState();
     cancelAllDownloads();
     m_bridgeInstalled = false;
+    m_savedState.clear();
+    m_pendingRestoreState.clear();
 
     destroyNativeView();
     m_nativeViewSetup = false;
@@ -1144,6 +1147,75 @@ bool MobileWebViewBackend::clearing() const
     return d->m_pendingClears > 0;
 }
 
+bool MobileWebViewBackend::playingAudio() const
+{
+    Q_D(const MobileWebViewBackend);
+    return d->m_playingAudio;
+}
+
+QByteArray MobileWebViewBackend::saveState() const
+{
+    Q_D(const MobileWebViewBackend);
+    if (!d->m_pendingRestoreState.isEmpty())
+        return d->m_pendingRestoreState;
+    return d->m_savedState;
+}
+
+void MobileWebViewBackend::restoreState(const QByteArray &state)
+{
+    Q_D(MobileWebViewBackend);
+    if (state.isEmpty())
+        return;
+
+    if (!d->m_nativeViewSetup) {
+        d->m_pendingRestoreState = state;
+        return;
+    }
+    d->ensureBridgeInstalled();
+    d->restoreStateImpl(state);
+}
+
+void MobileWebViewBackend::terminateRenderer()
+{
+    Q_D(MobileWebViewBackend);
+    d->terminateRendererImpl();
+}
+
+void MobileWebViewBackendPrivate::setPlayingAudio(bool playing)
+{
+    if (m_playingAudio == playing)
+        return;
+    m_playingAudio = playing;
+    emit q_ptr->playingAudioChanged();
+}
+
+void MobileWebViewBackendPrivate::setSavedState(const QByteArray &state)
+{
+    if (!state.isEmpty())
+        m_savedState = state;
+}
+
+void MobileWebViewBackendPrivate::notifyRenderProcessGone(bool crashed, bool willRevive)
+{
+    setLoading(false);
+    setPlayingAudio(false);
+    emit q_ptr->renderProcessGone(crashed, willRevive);
+}
+
+void MobileWebViewBackendPrivate::loadInitialContent()
+{
+    if (!m_pendingRestoreState.isEmpty()) {
+        const QByteArray state = std::exchange(m_pendingRestoreState, QByteArray());
+        restoreStateImpl(state);
+    } else if (m_hasLastHtml) {
+        loadHtmlImpl(m_lastHtml, m_lastHtmlBaseUrl);
+    } else if (m_hasLastFileUrl) {
+        loadFileUrlImpl(m_lastFileUrl, m_lastFileReadAccessUrl);
+    } else if (m_url.isValid() && !m_url.isEmpty()) {
+        loadUrlImpl(m_url);
+    }
+}
+
 void MobileWebViewBackend::setFreeze(bool freeze)
 {
     Q_D(MobileWebViewBackend);
@@ -1191,6 +1263,7 @@ void MobileWebViewBackend::loadUrl(const QUrl &url)
 
     d->m_hasLastHtml = false;
     d->m_hasLastFileUrl = false;
+    d->m_pendingRestoreState.clear();
     // Record the requested URL so it survives an internal store recreate (and a
     // deferred native-view setup), matching setUrl() and loadHtml() replay semantics.
     if (d->m_url != url) {
@@ -1248,6 +1321,7 @@ void MobileWebViewBackend::loadFileUrl(const QString &fileUrlText, const QString
     // iOS, where -loadRequest: ignores file:// URLs.
     d->m_hasLastHtml = false;
     d->m_hasLastFileUrl = true;
+    d->m_pendingRestoreState.clear();
     d->m_lastFileUrl = fileUrlText;
     d->m_lastFileReadAccessUrl = readAccessDirUrl;
     if (d->m_url != fileUrl) {
@@ -1269,6 +1343,7 @@ void MobileWebViewBackend::loadHtml(const QString &html, const QUrl &baseUrl)
     }
 
     d->m_hasLastHtml = true;
+    d->m_pendingRestoreState.clear();
     d->m_lastHtml = html;
     d->m_lastHtmlBaseUrl = baseUrl;
     d->ensureBridgeInstalled();
@@ -1308,6 +1383,8 @@ void MobileWebViewBackend::stop()
 void MobileWebViewBackend::clearHistory()
 {
     Q_D(MobileWebViewBackend);
+    d->m_savedState.clear();
+    d->m_pendingRestoreState.clear();
     d->clearHistoryImpl();
 }
 

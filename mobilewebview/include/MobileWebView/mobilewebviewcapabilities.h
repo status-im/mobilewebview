@@ -26,6 +26,9 @@ class MobileWebViewCapabilities : public QObject
     Q_PROPERTY(bool clearSiteDataSupported READ clearSiteDataSupported CONSTANT)
     Q_PROPERTY(bool inPageMediaPlaybackSupported READ inPageMediaPlaybackSupported CONSTANT)
     Q_PROPERTY(bool pdfViewerSupported READ pdfViewerSupported CONSTANT)
+    Q_PROPERTY(bool playingAudioSupported READ playingAudioSupported CONSTANT)
+    Q_PROPERTY(bool stateRestoreSupported READ stateRestoreSupported CONSTANT)
+    Q_PROPERTY(bool terminateRendererSupported READ terminateRendererSupported CONSTANT)
 
 public:
     explicit MobileWebViewCapabilities(QObject *parent = nullptr);
@@ -50,8 +53,19 @@ public:
     /// Does a PDF handed to loadFileUrl() render inside the view? Answering
     /// "no" means the host should hand PDFs to the OS instead.
     static bool isPdfViewerSupported();
+    /// Does MobileWebViewBackend::playingAudio follow the page?
+    static bool isPlayingAudioSupported();
+
+    /// Do saveState()/restoreState() hand back/forward history over?
+    static bool isStateRestoreSupported();
+
+    /// Can terminateRenderer() end a renderer process?
+    static bool isTerminateRendererSupported();
 
     bool findSupported() const { return isFindSupported(); }
+    bool playingAudioSupported() const { return isPlayingAudioSupported(); }
+    bool stateRestoreSupported() const { return isStateRestoreSupported(); }
+    bool terminateRendererSupported() const { return isTerminateRendererSupported(); }
     bool clearSiteDataSupported() const { return isClearSiteDataSupported(); }
     bool inPageMediaPlaybackSupported() const { return isInPageMediaPlaybackSupported(); }
     bool pdfViewerSupported() const { return isPdfViewerSupported(); }
