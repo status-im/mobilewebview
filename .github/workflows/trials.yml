@@ -1,0 +1,102 @@
+name: Trials for issue 38
+
+on:
+  push:
+    branches: [ab/issue-38-trials]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: trials
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  QT_VERSION: 6.12.1
+  # The released aqtinstall does not know Qt 6.12 yet.
+  AQT: git+https://github.com/miurahr/aqtinstall@4c759852b1108cc801d8e24979136b895b5155d4
+
+jobs:
+  webview2:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        id: qt
+        with:
+          path: qt
+          key: qt-${{ env.QT_VERSION }}-msvc2022_64
+      - name: Install Qt
+        if: steps.qt.outputs.cache-hit != 'true'
+        run: |
+          python -m pip install --quiet "$AQT"
+          python -m aqt install-qt windows desktop "$QT_VERSION" win64_msvc2022_64 -O qt
+      - name: Build
+        run: |
+          cmake -S trials/windows -B build -A x64 -DCMAKE_PREFIX_PATH="$(cygpath -m "$PWD")/qt/$QT_VERSION/msvc2022_64"
+          cmake --build build --config Release
+      - name: Run
+        continue-on-error: true
+        run: |
+          export PATH="$PWD/qt/$QT_VERSION/msvc2022_64/bin:$PATH"
+          python trials/run.py build/Release/trial.exe out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: webview2-${{ matrix.os }}
+          path: out
+
+  webkitgtk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        id: qt
+        with:
+          path: qt
+          key: qt-${{ env.QT_VERSION }}-gcc_64
+      - name: Install packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libwebkit2gtk-4.1-dev \
+            gstreamer1.0-libav gstreamer1.0-plugins-good gstreamer1.0-plugins-bad \
+            xvfb openbox xdotool dbus-x11 libgl1-mesa-dev libxkbcommon-x11-0 \
+            libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1
+      - name: Install Qt
+        if: steps.qt.outputs.cache-hit != 'true'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/aqt"
+          "$RUNNER_TEMP/aqt/bin/pip" install --quiet "$AQT"
+          "$RUNNER_TEMP/aqt/bin/aqt" install-qt linux desktop "$QT_VERSION" linux_gcc_64 -O qt
+      - name: Build
+        run: |
+          cmake -S trials/linux -B build -G Ninja -DCMAKE_PREFIX_PATH="$PWD/qt/$QT_VERSION/gcc_64"
+          cmake --build build
+      - name: What this machine allows the sandbox
+        run: |
+          sysctl kernel.apparmor_restrict_unprivileged_userns || true
+          ls /etc/apparmor.d | grep -i -E "bwrap|webkit" || echo "no AppArmor profile for bwrap"
+          bwrap --ro-bind / / --unshare-user --unshare-pid true && echo "bwrap works" || echo "bwrap does not work"
+      - name: Run
+        continue-on-error: true
+        env:
+          QT_QPA_PLATFORM: xcb
+          LIBGL_ALWAYS_SOFTWARE: "1"
+        run: |
+          dbus-run-session -- xvfb-run -a -s "-screen 0 1280x900x24" \
+            bash -c 'openbox & sleep 1; python3 trials/run.py build/trial out'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: webkitgtk
+          path: out
