@@ -5,6 +5,8 @@
 #include <QRegularExpression>
 #include <QUrl>
 
+#include <algorithm>
+
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
 
@@ -123,8 +125,8 @@ QString fullPath(const QString &path)
 }
 
 // The path with symlinks resolved as far as it exists (/var and /private/var
-// are one directory on Darwin). Empty when the system does not let us look, or
-// for a link to nowhere: its target may appear later.
+// are one directory on Darwin). Empty for a link to nowhere: its target may
+// appear later.
 QString resolvedPath(const QString &path)
 {
     QString existing = path;
@@ -146,43 +148,53 @@ QString resolvedPath(const QString &path)
 
 #endif
 
-// "localhost" in a file URL is this machine.
-QUrl withoutLocalhost(const QString &text)
+// The URL without its query, as an engine reads it. Empty when it is no file URL,
+// or when an engine may open another file than QUrl names.
+QUrl readByEngine(const QString &text)
 {
-    QUrl url(text);
+    static const QRegularExpression queryStart(QStringLiteral("[?#]"));
+    static const QRegularExpression strayPercent(QStringLiteral("%(?![0-9A-Fa-f]{2})"));
+
+    // Engines write everything else in a path as codes.
+    QString named = text.left(text.indexOf(queryStart));
+    const bool encoded = std::all_of(named.cbegin(), named.cend(), [](QChar c) {
+        return c > QLatin1Char(' ') && c <= QLatin1Char('~') && c != QLatin1Char('\\');
+    });
+    if (!encoded)
+        return {};
+    // A "%" that starts no code is itself. QUrl would take every other one for
+    // itself too.
+    named.replace(strayPercent, QStringLiteral("%25"));
+
+    QUrl url(named);
+    // "localhost" in a file URL is this machine.
     if (url.host() == QLatin1String("localhost"))
         url.setHost(QString());
-    return url;
+    // On Windows QUrl takes webdavs: for a local file too.
+    if (!url.isValid())
+        return {};
+
+    const QString path = url.path(QUrl::FullyDecoded);
+    const QByteArray bytes = QByteArray::fromPercentEncoding(url.path(QUrl::FullyEncoded).toLatin1());
+    const bool isText = path.toUtf8() == bytes && !path.contains(QChar::Null);
+    // Engines go up before they decode a slash, we would go up after that.
+    const bool goesUp = QDir::fromNativeSeparators(path).split(QLatin1Char('/')).contains(QLatin1String(".."));
+    return isText && !goesUp ? url : QUrl();
 }
 
 // The path an engine would open for the URL; empty when it names no file.
-QString localPath(const QString &text)
+QString localPath(const QString &url)
 {
-    // What QUrl reads unlike an engine: a "%" that starts no code, a backslash,
-    // a line break, a space at the end.
-    static const QRegularExpression broken(
-        QStringLiteral("%(?![0-9A-Fa-f]{2})|[\\x00-\\x1f\\\\]| $"));
-    const QUrl url = withoutLocalhost(text);
-    // On Windows QUrl takes webdavs: for a local file too.
-    if (text.contains(broken) || !url.isValid() || url.scheme() != QLatin1String("file"))
-        return {};
-    const QString path = url.toLocalFile();
-    // QUrl puts the replacement character for bytes that are no UTF-8.
-    if (path.contains(QChar::Null) || path.contains(QChar::ReplacementCharacter))
-        return {};
-    return fullPath(path);
+    return fullPath(readByEngine(url).toLocalFile());
 }
 
 } // namespace
 
-bool ReadGrant::namesFile(const QString &url)
-{
-    return !localPath(url).isEmpty();
-}
-
 QString ReadGrant::directoryOf(const QString &fileUrl)
 {
-    const QString path = withoutLocalhost(fileUrl).toLocalFile();
+    const QString path = readByEngine(fileUrl).toLocalFile();
+    if (path.isEmpty())
+        return {};
     return QUrl::fromLocalFile(QFileInfo(path).absolutePath()).toString(QUrl::FullyEncoded);
 }
 
@@ -192,8 +204,6 @@ bool ReadGrant::covers(const QString &grantUrl, const QString &fileUrl)
     const QString filePath = localPath(fileUrl);
     if (grantPath.isEmpty() || filePath.isEmpty() || volumeOf(grantPath) != volumeOf(filePath))
         return false;
-    if (filePath == grantPath)
-        return true;
 
     const QString root = resolvedPath(grantPath);
     const QString file = resolvedPath(filePath);

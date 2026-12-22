@@ -284,6 +284,8 @@ void ReadGrantTest::anotherVolumeIsRefusedWithoutTouchingIt()
     // An engine leaves the share here, Windows would not.
     QVERIFY(!ReadGrant::covers(QStringLiteral("file://192.0.2.1/other"),
                                QStringLiteral("file://192.0.2.1/other/../share/image.png")));
+    // The granted file itself needs no look either.
+    QVERIFY(ReadGrant::covers(share, share));
     QVERIFY2(timer.elapsed() < 1000, qPrintable(QString::number(timer.elapsed())));
 }
 

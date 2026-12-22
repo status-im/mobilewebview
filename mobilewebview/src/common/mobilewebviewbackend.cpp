@@ -1249,8 +1249,12 @@ void MobileWebViewBackend::loadUrl(const QUrl &url)
 
 void MobileWebViewBackend::loadFileUrl(const QUrl &fileUrl, const QUrl &readAccessUrl)
 {
-    loadFileUrl(fileUrl.toString(QUrl::FullyEncoded),
-                readAccessUrl.isEmpty() ? QString() : readAccessUrl.toString(QUrl::FullyEncoded));
+    // A broken URL has no text, and no text means the file's own directory.
+    if (!readAccessUrl.isEmpty() && !readAccessUrl.isValid()) {
+        qWarning() << "MobileWebViewBackend::loadFileUrl: broken read-access URL:" << readAccessUrl;
+        return;
+    }
+    loadFileUrl(fileUrl.toString(QUrl::FullyEncoded), readAccessUrl.toString(QUrl::FullyEncoded));
 }
 
 void MobileWebViewBackend::loadFileUrl(const QString &fileUrlText, const QString &readAccessText)
@@ -1258,31 +1262,29 @@ void MobileWebViewBackend::loadFileUrl(const QString &fileUrlText, const QString
     Q_D(MobileWebViewBackend);
 
     const QUrl fileUrl(fileUrlText);
-    const QUrl readAccessUrl(readAccessText);
-    if (!fileUrl.isValid() || !d->isLocalPreviewUrl(fileUrl)
-        || (fileUrl.isLocalFile() && !ReadGrant::namesFile(fileUrlText))) {
+    if (!fileUrl.isValid() || !d->isLocalPreviewUrl(fileUrl)) {
         qWarning() << "MobileWebViewBackend::loadFileUrl: not a local file URL:" << fileUrl;
         return;
     }
-    // A content:// grant is the URI itself; a file grant is the file or a
-    // directory holding it. A grant that misses the file changes nothing.
-    const bool contentUri = !fileUrl.isLocalFile();
-    const bool readAccessOk = readAccessText.isEmpty()
-        || (contentUri ? readAccessText == fileUrlText
-                       : ReadGrant::covers(readAccessText, fileUrlText));
-    if (!readAccessOk) {
-        qWarning() << "MobileWebViewBackend::loadFileUrl: the read-access URL does not cover"
-                      " the file:" << readAccessUrl;
-        return;
-    }
 
+    // A content:// URI goes to the platform as it was named. A file URL goes as
+    // QUrl writes it, so the check and every engine read the same.
+    const bool contentUri = !fileUrl.isLocalFile();
+    const auto handedOver = [contentUri](const QString &url) {
+        return contentUri ? url : QUrl(url).toString(QUrl::FullyEncoded);
+    };
+    const QString url = handedOver(fileUrlText);
     // Empty read access = the file's own directory: the narrowest grant that
     // still lets the page (and its sibling resources) load.
-    QString readAccessDirUrl = readAccessText;
-    if (contentUri)
-        readAccessDirUrl = fileUrlText;
-    else if (readAccessText.isEmpty())
-        readAccessDirUrl = ReadGrant::directoryOf(fileUrlText);
+    const QString ownAccess = contentUri ? url : ReadGrant::directoryOf(url);
+    const QString readAccess = readAccessText.isEmpty() ? ownAccess : handedOver(readAccessText);
+    // A content:// grant is the URI itself; a file grant is the file or a
+    // directory holding it. A grant that misses the file changes nothing.
+    if (contentUri ? readAccess != url : !ReadGrant::covers(readAccess, url)) {
+        qWarning() << "MobileWebViewBackend::loadFileUrl: the read access does not cover"
+                      " the file:" << url << readAccess;
+        return;
+    }
 
     QString origin = extractOrigin(fileUrl);
     if (!origin.isEmpty()) {
@@ -1295,14 +1297,14 @@ void MobileWebViewBackend::loadFileUrl(const QString &fileUrlText, const QString
     d->m_hasLastHtml = false;
     d->m_hasLastFileUrl = true;
     d->m_pendingRestoreState.clear();
-    d->m_lastFileUrl = fileUrlText;
-    d->m_lastFileReadAccessUrl = readAccessDirUrl;
+    d->m_lastFileUrl = url;
+    d->m_lastFileReadAccessUrl = readAccess;
     if (d->m_url != fileUrl) {
         d->m_url = fileUrl;
         emit urlChanged();
     }
     d->ensureBridgeInstalled();
-    d->loadFileUrlImpl(fileUrlText, readAccessDirUrl);
+    d->loadFileUrlImpl(url, readAccess);
 }
 
 void MobileWebViewBackend::loadHtml(const QString &html, const QUrl &baseUrl)

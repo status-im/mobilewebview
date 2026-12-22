@@ -163,11 +163,11 @@ public slots:
 
     /// Load a local file (e.g. a finished download) as the top-level document.
     ///
-    /// \a fileUrl must be a local file URL (file://), or on Android a
-    /// content:// URI (what "Open with" hands over, read in place); anything
-    /// else is a no-op with a warning. This is the only way to local content:
-    /// iOS/macOS WKWebView silently ignores file:// URLs passed to
-    /// -loadRequest:, and on Android a view reaches no file:// or content://
+    /// \a fileUrl must be a local file URL (file://, with no ".." in its path),
+    /// or on Android a content:// URI (what "Open with" hands over, read in
+    /// place); anything else is a no-op with a warning. This is the only way to
+    /// local content: iOS/macOS WKWebView silently ignores file:// URLs passed
+    /// to -loadRequest:, and on Android a view reaches no file:// or content://
     /// URL except through the Read Grant this call gives it.
     ///
     /// \a readAccessUrl is the Read Grant: the file itself (only that file is
