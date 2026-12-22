@@ -2,7 +2,7 @@
 #include "../common.h"
 
 #include <QAbstractEventDispatcher>
-#include <QDir>
+#include <QAbstractNativeEventFilter>
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -12,6 +12,7 @@
 #include <webkit2/webkit2.h>
 #include <gdk/gdkx.h>
 #include <X11/Xlib.h>
+#include <xcb/xcb.h>
 
 namespace {
 
@@ -240,6 +241,45 @@ void bridgeTrial(const QString &base)
     report("user-script-in-frames", notes.count(QStringLiteral("=string")) == 2, notes);
 }
 
+// The page is a child of the Qt window. X says so when the focus goes there,
+// and Qt has to stay active, as it does on macOS.
+class StayActive : public QAbstractNativeEventFilter
+{
+public:
+    bool nativeEventFilter(const QByteArray &, void *message, qintptr *) override
+    {
+        const auto *event = static_cast<xcb_focus_out_event_t *>(message);
+        return (event->response_type & 0x7f) == XCB_FOCUS_OUT && event->event == view->winId()
+            && event->detail == XCB_NOTIFY_DETAIL_INFERIOR;
+    }
+};
+
+void activeTrial()
+{
+    static StayActive filter;
+    qApp->installNativeEventFilter(&filter);
+    pointer({110, 135}, true);
+    settle(500);
+    const auto state = [] {
+        return QStringLiteral("page %1, window %2, application %3").arg(js(QStringLiteral("document.hasFocus()")))
+            .arg(view->isActive()).arg(int(QGuiApplication::applicationState()));
+    };
+    const QString inPage = state();
+    Window other = XCreateSimpleWindow(display, DefaultRootWindow(display), 900, 600, 100, 100, 0, 0, 0);
+    XMapWindow(display, other);
+    XSync(display, False);
+    settle(500);
+    XSetInputFocus(display, other, RevertToParent, CurrentTime);
+    XSync(display, False);
+    settle(500);
+    const QString elsewhere = state();
+    XDestroyWindow(display, other);
+    XSync(display, False);
+    settle(500);
+    report("stays-active", inPage == QStringLiteral("page true, window 1, application 4") && elsewhere == QStringLiteral("page false, window 0, application 2"),
+           QStringLiteral("focus in the page: %1; in another program: %2").arg(inPage, elsewhere));
+}
+
 void focusTrial(const QString &base)
 {
     open(base + QStringLiteral("/plain"));
@@ -288,6 +328,7 @@ void focusTrial(const QString &base)
     report("type-scene", field->property("text").toString() == QStringLiteral("qt") && typed() == QStringLiteral("hello"),
            QStringLiteral("scene '%1', page '%2'").arg(field->property("text").toString(), typed()));
     report("scene-focus", hasFocus() == QStringLiteral("false"), QStringLiteral("document.hasFocus() %1, Qt window active %2").arg(hasFocus()).arg(view->isActive()));
+    activeTrial();
 }
 
 void baseUrlTrial()

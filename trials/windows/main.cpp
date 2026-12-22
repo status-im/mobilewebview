@@ -9,10 +9,12 @@
 
 #include "../common.h"
 
+#include <QAbstractNativeEventFilter>
 #include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <qpa/qwindowsysteminterface.h>
 
 #include <memory>
 #include <vector>
@@ -235,17 +237,21 @@ QJsonObject messageOf(const QString &kind)
 
 QString compact(const QJsonObject &object) { return QString::fromUtf8(QJsonDocument(object).toJson(QJsonDocument::Compact)); }
 
-void click(const QPointF &at)
+void clickPixel(const QPoint &pixel)
 {
-    const QPoint pixel = screenPixel(at);
+    // With the pauses of a person: WebView2 131 loses a press that comes together with the move.
     SetCursorPos(pixel.x(), pixel.y());
-    INPUT input[2] = {};
-    input[0].type = input[1].type = INPUT_MOUSE;
-    input[0].mi.dwFlags = MOUSEEVENTF_LEFTDOWN;
-    input[1].mi.dwFlags = MOUSEEVENTF_LEFTUP;
-    SendInput(2, input, sizeof(INPUT));
+    settle(200);
+    INPUT input = {};
+    input.type = INPUT_MOUSE;
+    input.mi.dwFlags = MOUSEEVENTF_LEFTDOWN;
+    SendInput(1, &input, sizeof(INPUT));
+    settle(80);
+    input.mi.dwFlags = MOUSEEVENTF_LEFTUP;
+    SendInput(1, &input, sizeof(INPUT));
     settle(500);
 }
+void click(const QPointF &at) { clickPixel(screenPixel(at)); }
 
 void type(const char *text)
 {
@@ -327,6 +333,42 @@ void bridgeTrial(const QString &base)
     report("user-script-in-frames", notes.count(QStringLiteral("=string")) == 2, notes);
 }
 
+// The page is a child window of another process. While it has the focus, Qt has
+// to stay active, as it does on macOS. Then Qt does not see the focus leave the
+// program either, so that is told by hand.
+class StayActive : public QAbstractNativeEventFilter
+{
+public:
+    bool nativeEventFilter(const QByteArray &, void *message, qintptr *) override
+    {
+        const MSG *event = static_cast<MSG *>(message);
+        if (event->hwnd != HWND(view->winId()))
+            return false;
+        if (event->message == WM_ACTIVATE && LOWORD(event->wParam) == WA_INACTIVE)
+            QWindowSystemInterface::handleFocusWindowChanged(nullptr, Qt::ActiveWindowFocusReason);
+        return event->message == WM_KILLFOCUS && IsChild(event->hwnd, HWND(event->wParam));
+    }
+};
+
+void activeTrial()
+{
+    static StayActive filter;
+    qApp->installNativeEventFilter(&filter);
+    const auto state = [] {
+        return QStringLiteral("page %1, window %2, application %3").arg(page(QStringLiteral("String(document.hasFocus())")).toString())
+            .arg(view->isActive()).arg(int(QGuiApplication::applicationState()));
+    };
+    click({110, 135});
+    const QString inPage = state();
+    clickPixel({1000, 600}); // outside of our window
+    const QString elsewhere = state();
+    click({60, 35});
+    const QString back = state();
+    report("stays-active", inPage == QStringLiteral("page true, window 1, application 4") && elsewhere == QStringLiteral("page false, window 0, application 2")
+               && back == QStringLiteral("page false, window 1, application 4"),
+           QStringLiteral("focus in the page: %1; in another program: %2; back in the scene: %3").arg(inPage, elsewhere, back));
+}
+
 void focusTrial(const QString &base)
 {
     go(base + QStringLiteral("/plain"));
@@ -357,6 +399,7 @@ void focusTrial(const QString &base)
     click({60, 35});
     type("qt");
     report("type-scene", fieldText() == QStringLiteral("qt") && typed() == before, QStringLiteral("scene '%1', page '%2'").arg(fieldText(), typed()));
+    activeTrial();
 }
 
 // Answers https://example.com itself, the way loadHtml with a base URL would.
