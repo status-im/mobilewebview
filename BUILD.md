@@ -2,15 +2,16 @@
 
 ## Library type: static vs dynamic
 
-By default `MobileWebView` builds as a **shared** library on macOS and Android, and as a **static** library on iOS (forced — iOS does not support dynamic libraries in app bundles).
+By default `MobileWebView` builds as a **shared** library, and as a **static** library on iOS (forced — iOS does not support dynamic libraries in app bundles).
 
 | Platform | Default | Override |
 |---|---|---|
 | macOS | shared (`SHARED`) | `MOBILEWEBVIEW_STATIC_LIB=ON` → static |
 | iOS | static (`STATIC`) | not overridable (always static) |
 | Android | shared (`SHARED`) | `MOBILEWEBVIEW_STATIC_LIB=ON` → static |
+| Windows, Linux | shared (`SHARED`) | `MOBILEWEBVIEW_STATIC_LIB=ON` → static |
 
-### Build as static library (macOS / Android)
+### Build as static library
 
 Pass `-DMOBILEWEBVIEW_STATIC_LIB=ON` to CMake:
 
@@ -134,3 +135,24 @@ target_link_libraries(MyApp PRIVATE MobileWebView)
 - Links `Foundation` and `WebKit` frameworks.
 - Standard mode persists web data in a `WKWebsiteDataStore` keyed by `storageName`;
   incognito uses `nonPersistentDataStore`.
+
+### Windows and Linux
+
+- There is no engine yet: the library builds and links, `MobileWebViewCapabilities.available`
+  is false, and a `MobileWebViewBackend` stays blank.
+- On Windows build with MSVC 2022, and ship `MobileWebView.dll` next to the app:
+
+```bash
+cmake -S test-app -B build/windows -A x64 -DCMAKE_PREFIX_PATH=C:/Qt/6.12.1/msvc2022_64
+cmake --build build/windows --config Release --parallel
+```
+
+- On Linux:
+
+```bash
+cmake -S test-app -B build/linux -G Ninja -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_PREFIX_PATH=~/Qt/6.12.1/gcc_64
+cmake --build build/linux --parallel
+```
+
+- Both put the test-app in `bin/` of the build directory.

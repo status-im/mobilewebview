@@ -19,8 +19,9 @@ set(CMAKE_AUTORCC ON)
 find_package(QT NAMES Qt6 REQUIRED COMPONENTS Core)
 find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Core Gui Qml Quick WebChannel Network HttpServer)
 
-if(WIN32)
-    # Windows looks for MobileWebView.dll next to the program that needs it.
+if(NOT APPLE AND NOT ANDROID)
+    # Windows looks for MobileWebView.dll next to the program that needs it; on
+    # Linux the program would share its name with the QML module's directory.
     set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 endif()
 
