@@ -1,4 +1,12 @@
 // Trial for issue 38: WebView2 inside a Qt Quick window. Not library code.
+
+// Before Qt: Qt defines __has_attribute, and then this header uses __attribute__.
+#include <windows.h>
+#include <shlwapi.h>
+#include <wrl.h>
+#include <WebView2.h>
+#include <WebView2EnvironmentOptions.h>
+
 #include "../common.h"
 
 #include <QHash>
@@ -6,13 +14,6 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QTemporaryDir>
-
-#include <windows.h>
-#include <shlwapi.h>
-#include <wrl.h>
-
-#include <WebView2.h>
-#include <WebView2EnvironmentOptions.h>
 
 #include <memory>
 #include <vector>

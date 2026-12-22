@@ -48,7 +48,7 @@ jobs:
         continue-on-error: true
         run: |
           export PATH="$PWD/qt/$QT_VERSION/msvc2022_64/bin:$PATH"
-          python trials/run.py build/Release/trial.exe out
+          python trials/run.py build/Release/trial.exe out scale-1 scale-1.5
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -82,19 +82,24 @@ jobs:
         run: |
           cmake -S trials/linux -B build -G Ninja -DCMAKE_PREFIX_PATH="$PWD/qt/$QT_VERSION/gcc_64"
           cmake --build build
-      - name: What this machine allows the sandbox
+      - name: Run on the machine as it is
+        continue-on-error: true
+        run: trials/linux/desktop.sh python3 trials/run.py build/trial out sandbox-if-allowed
+      - name: Allow the sandbox the way Ubuntu does for its own browsers
         run: |
-          sysctl kernel.apparmor_restrict_unprivileged_userns || true
-          ls /etc/apparmor.d | grep -i -E "bwrap|webkit" || echo "no AppArmor profile for bwrap"
-          bwrap --ro-bind / / --unshare-user --unshare-pid true && echo "bwrap works" || echo "bwrap does not work"
+          sysctl kernel.apparmor_restrict_unprivileged_userns
+          grep -l "userns," -r /etc/apparmor.d | head -50
+          sudo tee /etc/apparmor.d/trial <<EOF
+          abi <abi/4.0>,
+          include <tunables/global>
+          profile trial $PWD/build/trial flags=(unconfined) {
+            userns,
+          }
+          EOF
+          sudo apparmor_parser -r /etc/apparmor.d/trial
       - name: Run
         continue-on-error: true
-        env:
-          QT_QPA_PLATFORM: xcb
-          LIBGL_ALWAYS_SOFTWARE: "1"
-        run: |
-          dbus-run-session -- xvfb-run -a -s "-screen 0 1280x900x24" \
-            bash -c 'openbox & sleep 1; python3 trials/run.py build/trial out'
+        run: trials/linux/desktop.sh python3 trials/run.py build/trial out scale-1 scale-1.5 no-sandbox window-first
       - uses: actions/upload-artifact@v4
         if: always()
         with:

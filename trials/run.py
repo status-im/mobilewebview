@@ -1,6 +1,6 @@
 """Serves the trial pages and starts a trial program with several settings.
 
-usage: run.py PROGRAM OUTPUT_DIR
+usage: run.py PROGRAM OUTPUT_DIR [RUN...]
 """
 import http.server
 import os
@@ -13,6 +13,14 @@ import time
 
 HERE = pathlib.Path(__file__).resolve().parent
 CLIP = (HERE / "clip.mp4").read_bytes()
+
+RUNS = {
+    "scale-1": {},
+    "scale-1.5": {"QT_SCALE_FACTOR": "1.5"},
+    "no-sandbox": {"TRIAL_SANDBOX": "off"},
+    "sandbox-if-allowed": {"TRIAL_SANDBOX": "if-allowed"},
+    "window-first": {"TRIAL_CLOSE": "window-first"},
+}
 
 PLAIN = """<!doctype html><title>plain</title>
 <body style="margin:0;background:#00c800">
@@ -122,19 +130,16 @@ def main():
     threading.Thread(target=server.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{server.server_address[1]}"
 
-    runs = [("scale-1", {}), ("scale-1.5", {"QT_SCALE_FACTOR": "1.5"})]
-    if sys.platform.startswith("linux"):
-        runs += [("no-sandbox", {"TRIAL_SANDBOX": "0"}), ("window-first", {"TRIAL_CLOSE": "window-first"})]
-
     summary, failed = [], 0
-    for name, settings in runs:
+    for name in sys.argv[3:] or RUNS:
+        settings = RUNS[name]
         print(f"== {name} {settings or ''}", flush=True)
         started = time.time()
         lines, code = run(program, base, out / name, settings)
         found = [m for m in (re.match(r"(PASS|FAIL|INFO) ([\w-]+): (.*)", text) for text in lines) if m]
         bad = sum(m[1] == "FAIL" for m in found)
         ended = code is not None and code == min(bad, 100)
-        failed += bad + (not ended and name != "window-first")  # that run only asks what happens
+        failed += bad + (not ended)
         print(f"== {name}: {bad} failed, exit code {code}, {time.time() - started:.0f} s", flush=True)
         summary += [f"### {name}: {'ended well' if ended else f'ended with {code}'}, {bad} failed", "",
                     "| | check | seen |", "|---|---|---|"]

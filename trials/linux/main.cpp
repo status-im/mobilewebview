@@ -147,6 +147,19 @@ void pointer(const QPointF &at, bool press)
 }
 void type(const QString &text) { xdotool({QStringLiteral("type"), QStringLiteral("--delay"), QStringLiteral("40"), text}); }
 
+// WebKit ends the whole program when it cannot start bwrap, so ask first.
+bool sandboxAllowed()
+{
+    QProcess process;
+    process.start(QStringLiteral("bwrap"), {QStringLiteral("--ro-bind"), QStringLiteral("/"), QStringLiteral("/"),
+        QStringLiteral("--proc"), QStringLiteral("/proc"), QStringLiteral("--dev"), QStringLiteral("/dev"),
+        QStringLiteral("--unshare-all"), QStringLiteral("true")});
+    const bool ended = process.waitForFinished(5000) && process.exitStatus() == QProcess::NormalExit;
+    const bool allowed = ended && process.exitCode() == 0;
+    info("sandbox-allowed", allowed ? QStringLiteral("yes") : QStringLiteral("no, ") + QString::fromUtf8(process.readAllStandardError()).trimmed());
+    return allowed;
+}
+
 // A sandboxed web process has its own pid namespace, so the kernel shows two pids for it.
 QString webProcessPids()
 {
@@ -172,8 +185,9 @@ void viewTrial(const QString &base, bool sandbox)
     const bool ok = open(base + QStringLiteral("/plain"));
     info("loaded", QStringLiteral("%1, title %2").arg(ok).arg(js(QStringLiteral("document.title"))));
     const QString pids = webProcessPids();
-    report("sandbox", !pids.isEmpty() && sandbox == pids.contains(QLatin1Char(' ')),
-           QStringLiteral("asked for %1, web process pids '%2'").arg(sandbox ? QStringLiteral("on") : QStringLiteral("off"), pids));
+    const bool on = pids.contains(QLatin1Char(' '));
+    report("sandbox", !pids.isEmpty() && on == sandbox && (on || qEnvironmentVariableIsSet("TRIAL_SANDBOX")),
+           QStringLiteral("%1, web process pids '%2'").arg(on ? QStringLiteral("on") : QStringLiteral("off"), pids));
 
     expectColors("view", {{"page", {500, 350}, pageColor}, {"left of it", {25, 250}, sceneColor}, {"below it", {300, 440}, sceneColor}});
     const auto metrics = [] { return js(QStringLiteral("[innerWidth, innerHeight, devicePixelRatio].join()")); };
@@ -235,15 +249,24 @@ void focusTrial(const QString &base)
     pointer({110, 135}, true);
     info("page-focus-untouched", QStringLiteral("document.hasFocus() %1").arg(hasFocus()));
 
-    // Each side takes the X focus when it is clicked. The pointer is then moved
-    // away: X sends keys to the window under the pointer when no child has the focus.
+    // Each side takes the X focus when it is clicked. X gives a key to the window
+    // under the pointer when that window is inside the focused one, so GTK's window
+    // asks for keys only while the page has the focus.
+    static const auto wantKeys = [](bool on) {
+        GdkWindow *window = gtk_widget_get_window(top);
+        const int keys = GDK_KEY_PRESS_MASK | GDK_KEY_RELEASE_MASK;
+        const int events = gdk_window_get_events(window);
+        gdk_window_set_events(window, GdkEventMask(on ? events | keys : events & ~keys));
+    };
     g_signal_connect(web, "button-press-event", G_CALLBACK(+[](GtkWidget *widget, GdkEvent *, gpointer) -> gboolean {
+        wantKeys(true);
         XSetInputFocus(display, box, RevertToParent, CurrentTime);
         gtk_widget_grab_focus(widget);
         return FALSE;
     }), nullptr);
     PressFilter filter;
     filter.onPress = [] {
+        wantKeys(false);
         XSetInputFocus(display, view->winId(), RevertToParent, CurrentTime);
         XFlush(display);
     };
@@ -310,7 +333,6 @@ int main(int argc, char **argv)
     QGuiApplication app(argc, argv);
     const QString base = app.arguments().value(1);
     outDir = app.arguments().value(2);
-    const bool sandbox = qgetenv("TRIAL_SANDBOX") != "0";
 
     QQuickView window;
     view = &window;
@@ -325,6 +347,8 @@ int main(int argc, char **argv)
         .arg(gtk_get_major_version()).arg(gtk_get_minor_version()).arg(QLatin1String(qVersion()),
              QLatin1String(QAbstractEventDispatcher::instance()->metaObject()->className())));
 
+    // TRIAL_SANDBOX is "off", "if-allowed", or not set: then the sandbox has to be on.
+    const bool sandbox = sandboxAllowed() && qgetenv("TRIAL_SANDBOX") != "off";
     createWebView(sandbox);
     viewTrial(base, sandbox);
     bridgeTrial(base);
