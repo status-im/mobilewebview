@@ -94,7 +94,7 @@ jobs:
             code=0
             QTWEBENGINE_CHROMIUM_FLAGS="$flags" trials/linux/desktop.sh plain \
               "$RUNNER_TEMP/pyside/bin/python" trials/linux/webengine.py > webengine.log 2>&1 || code=$?
-            grep -v -E "^(dbus-daemon|Openbox)" webengine.log | cut -c1-400 | tail -12
+            grep -v -E "^(dbus-daemon|Openbox)" webengine.log | grep -i "webengine loaded\|fatal\|usable" | cut -c1-400 | tee -a "$GITHUB_STEP_SUMMARY" || true
             echo "WebEngine with flags '$flags' ended with $code" | tee -a "$GITHUB_STEP_SUMMARY"
           done
       - name: Allow the sandbox the way Ubuntu does for its own browsers

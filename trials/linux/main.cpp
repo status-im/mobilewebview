@@ -175,8 +175,9 @@ bool sandboxAllowed()
     return allowed;
 }
 
-// A sandboxed web process has its own pid namespace, so the kernel shows two pids for it.
-QString webProcessPids()
+// A line of the kernel's description of the web process. A sandboxed one has its
+// own pid namespace, so it has two pids.
+QString webProcess(const QByteArray &field)
 {
     const QStringList entries = QDir(QStringLiteral("/proc")).entryList(QDir::Dirs);
     for (const QString &pid : entries) {
@@ -188,8 +189,8 @@ QString webProcessPids()
             continue;
         const QList<QByteArray> lines = status.readAll().split('\n');
         for (const QByteArray &line : lines) {
-            if (line.startsWith("NSpid:"))
-                return QString::fromLatin1(line).simplified().mid(7);
+            if (line.startsWith(field + ':'))
+                return QString::fromLatin1(line.mid(field.size() + 1)).simplified();
         }
     }
     return {};
@@ -199,10 +200,10 @@ void viewTrial(const QString &base, bool sandbox)
 {
     const bool ok = open(base + QStringLiteral("/plain"));
     info("loaded", QStringLiteral("%1, title %2").arg(ok).arg(js(QStringLiteral("document.title"))));
-    const QString pids = webProcessPids();
+    const QString pids = webProcess("NSpid");
     const bool on = pids.contains(QLatin1Char(' '));
     report("sandbox", !pids.isEmpty() && on == sandbox && (on || qEnvironmentVariableIsSet("TRIAL_SANDBOX")),
-           QStringLiteral("%1, web process pids '%2'").arg(on ? QStringLiteral("on") : QStringLiteral("off"), pids));
+           QStringLiteral("%1, web process pids '%2', seccomp %3").arg(on ? QStringLiteral("on") : QStringLiteral("off"), pids, webProcess("Seccomp")));
 
     expectColors("view", {{"page", {500, 350}, pageColor}, {"left of it", {25, 250}, sceneColor}, {"below it", {300, 440}, sceneColor}});
     const auto metrics = [] { return js(QStringLiteral("[innerWidth, innerHeight, devicePixelRatio].join()")); };
