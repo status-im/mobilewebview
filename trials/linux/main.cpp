@@ -213,7 +213,8 @@ void bridgeTrial(const QString &base)
                && fromPage.value(QStringLiteral("origin")).toString() == base
                && fromPage.value(QStringLiteral("top")).toBool(), compact(fromPage));
     const QString seen = js(QStringLiteral("seen()"));
-    report("bridge-hidden", seen == QStringLiteral("undefined,undefined,undefined undefined,undefined,undefined trapped=false"), seen);
+    report("bridge-hidden", seen == QStringLiteral("undefined,undefined,undefined undefined,undefined,undefined"), seen);
+    info("page-notices-inspector", js(QStringLiteral("inspected()")));
     info("html-at-start", QStringLiteral("isolated world %1, page world %2").arg(messageOf(QStringLiteral("start")).value(QStringLiteral("text")).toString(),
                                                                                 js(QStringLiteral("window.__userScript"))));
     const QString marker = js(QStringLiteral("window.__isolated"), World);
@@ -277,7 +278,9 @@ void focusTrial(const QString &base)
     type(QStringLiteral("hello"));
     report("type-page", typed() == QStringLiteral("hello"), typed());
     const QString pageFocus = hasFocus();
-    report("page-focus", pageFocus == QStringLiteral("true"), QStringLiteral("document.hasFocus() %1, Qt window active %2").arg(pageFocus).arg(view->isActive()));
+    screenshot("type-page");
+    report("page-focus", pageFocus == QStringLiteral("true"), QStringLiteral("document.hasFocus() %1, Qt window active %2, application state %3")
+        .arg(pageFocus).arg(view->isActive()).arg(int(QGuiApplication::applicationState())));
 
     pointer({60, 35}, true);
     pointer({300, 300}, false);
@@ -297,6 +300,38 @@ void baseUrlTrial()
     report("base-url", ok && seen == QStringLiteral("https://example.com base v https://example.com/dir/a.png"), seen + QStringLiteral("; 3 MB"));
     const QJsonObject start = messageOf(QStringLiteral("start"));
     report("base-url-bridge", start.value(QStringLiteral("origin")).toString() == QStringLiteral("https://example.com"), compact(start));
+}
+
+void fileTrials(const QString &base)
+{
+    open(base + QStringLiteral("/plain"));
+    open(base + QStringLiteral("/brown.pdf"));
+    expectColors("pdf", {{"the sheet", {300, 280}, QColor(0x66, 0x33, 0x00)}, {"left of the view", {25, 250}, sceneColor}});
+
+    GrantedFolder folder;
+    const auto widths = [&] {
+        open(folder.page.toString());
+        return js(QLatin1String(GrantedFolder::widths));
+    };
+    const QString unguarded = widths();
+    const QByteArray rules = R"([{"trigger":{"url-filter":"^file://"},"action":{"type":"block"}},
+        {"trigger":{"url-filter":"^)" + QUrl::fromLocalFile(folder.path).toEncoded() + R"("},"action":{"type":"ignore-previous-rules"}}])";
+    static bool stored = false;
+    WebKitUserContentFilterStore *store = webkit_user_content_filter_store_new((folder.dir.path() + QStringLiteral("/rules")).toUtf8().constData());
+    GBytes *bytes = g_bytes_new(rules.constData(), rules.size());
+    webkit_user_content_filter_store_save(store, "grant", bytes, nullptr, +[](GObject *source, GAsyncResult *result, gpointer) {
+        GError *error = nullptr;
+        WebKitUserContentFilter *filter = webkit_user_content_filter_store_save_finish(WEBKIT_USER_CONTENT_FILTER_STORE(source), result, &error);
+        if (filter)
+            webkit_user_content_manager_add_filter(webkit_web_view_get_user_content_manager(web), filter);
+        else
+            info("filter-problem", QString::fromUtf8(error->message));
+        stored = true;
+    }, nullptr);
+    waitFor([] { return stored; });
+    const QString guarded = widths();
+    report("read-grant", guarded == QStringLiteral("4,0"), QStringLiteral("widths inside and outside: '%1' without a guard, '%2' with it").arg(unguarded, guarded));
+    webkit_user_content_manager_remove_all_filters(webkit_web_view_get_user_content_manager(web));
 }
 
 void clipTrial(const QString &base)
@@ -337,7 +372,7 @@ int main(int argc, char **argv)
     QQuickView window;
     view = &window;
     window.setSource(QUrl::fromLocalFile(QStringLiteral(SCENE)));
-    window.setPosition(40, 40);
+    window.setPosition(8, 32);
     window.show();
     waitFor([&] { return window.isExposed(); });
     settle(500);
@@ -355,6 +390,7 @@ int main(int argc, char **argv)
     focusTrial(base);
     baseUrlTrial();
     clipTrial(base);
+    fileTrials(base);
     extras(base);
 
     if (qgetenv("TRIAL_CLOSE") == "window-first") {

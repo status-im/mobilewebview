@@ -2,6 +2,7 @@
 #pragma once
 
 #include <QColor>
+#include <QDir>
 #include <QElapsedTimer>
 #include <QEvent>
 #include <QGuiApplication>
@@ -10,7 +11,9 @@
 #include <QQuickItem>
 #include <QQuickView>
 #include <QScreen>
+#include <QTemporaryDir>
 #include <QThread>
+#include <QUrl>
 
 #include <cstdio>
 #include <functional>
@@ -104,6 +107,32 @@ public:
         if (event->type() == QEvent::MouseButtonPress && onPress)
             onPress();
         return false;
+    }
+};
+
+inline void screenshot(const char *name)
+{
+    view->screen()->grabWindow(0).save(outDir + QLatin1Char('/') + QLatin1String(name) + QStringLiteral(".png"));
+}
+
+// A page in a granted folder that also asks for a picture outside of it.
+struct GrantedFolder
+{
+    QTemporaryDir dir;
+    QString path = QDir(dir.path()).canonicalPath() + QStringLiteral("/granted/");
+    QUrl page = QUrl::fromLocalFile(path + QStringLiteral("page.html"));
+    static constexpr auto widths = "[a.naturalWidth, b.naturalWidth].join()";
+
+    GrantedFolder()
+    {
+        QDir().mkpath(path);
+        QImage picture(4, 4, QImage::Format_RGB32);
+        picture.fill(Qt::red);
+        picture.save(path + QStringLiteral("in.png"));
+        picture.save(path + QStringLiteral("../out.png"));
+        QFile file(page.toLocalFile());
+        if (file.open(QIODevice::WriteOnly))
+            file.write("<!doctype html><title>grant</title><img id=a src=in.png><img id=b src=../out.png>");
     }
 };
 

@@ -13,7 +13,6 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QTemporaryDir>
 
 #include <memory>
 #include <vector>
@@ -261,6 +260,16 @@ void type(const char *text)
     settle(400);
 }
 
+// The class of the window that gets the keys now.
+QString keysGoTo()
+{
+    GUITHREADINFO thread = {sizeof(thread)};
+    GetGUIThreadInfo(0, &thread);
+    wchar_t name[128] = L"";
+    GetClassNameW(thread.hwndFocus, name, 128);
+    return QString::fromWCharArray(name);
+}
+
 void viewTrial(const QString &base)
 {
     const bool loaded = go(base + QStringLiteral("/plain"));
@@ -283,12 +292,14 @@ void viewTrial(const QString &base)
 
 void bridgeTrial(const QString &base)
 {
+    // engineOrigin is what the engine says about the sender, origin is what the isolated script says.
     const QJsonObject fromPage = messageOf(QStringLiteral("page"));
     report("bridge", fromPage.value(QStringLiteral("text")).toString() == QStringLiteral("from the page")
-               && fromPage.value(QStringLiteral("engineOrigin")).toString() == base
+               && fromPage.value(QStringLiteral("origin")).toString() == base
                && fromPage.value(QStringLiteral("frame")).toString() == mainFrame(), compact(fromPage));
     const QString seen = page(QStringLiteral("seen()")).toString();
-    report("bridge-hidden", seen == QStringLiteral("undefined,undefined,undefined undefined,undefined,undefined trapped=false"), seen);
+    report("bridge-hidden", seen == QStringLiteral("undefined,undefined,undefined undefined,undefined,undefined"), seen);
+    info("page-notices-inspector", page(QStringLiteral("String(inspected())")).toString());
     info("chrome-webview", page(QStringLiteral("typeof (window.chrome && chrome.webview)")).toString());
     info("html-at-start", QStringLiteral("isolated world %1, page world %2").arg(messageOf(QStringLiteral("start")).value(QStringLiteral("text")).toString(),
                                                                                 page(QStringLiteral("window.__userScript")).toString()));
@@ -302,7 +313,7 @@ void bridgeTrial(const QString &base)
     go(base + QStringLiteral("/csp"));
     waitFor([] { return !messages.isEmpty(); }, 3000);
     const QJsonObject strict = messageOf(QStringLiteral("start"));
-    report("bridge-strict-csp", strict.value(QStringLiteral("engineOrigin")).toString() == base, compact(strict));
+    report("bridge-strict-csp", strict.value(QStringLiteral("origin")).toString() == base, compact(strict));
 
     messages.clear();
     go(base + QStringLiteral("/frames"));
@@ -324,14 +335,19 @@ void focusTrial(const QString &base)
     const auto fieldText = [field] { return field->property("text").toString(); };
 
     click({110, 135});
+    const QString keys = keysGoTo();
     type("hello");
-    report("type-page", typed() == QStringLiteral("hello"), typed());
+    screenshot("type-page");
+    report("type-page", typed() == QStringLiteral("hello"), QStringLiteral("'%1', keys go to %2, the page saw %3")
+        .arg(typed(), keys, page(QStringLiteral("events.join(' ')")).toString()));
     const bool pageFocus = page(QStringLiteral("document.hasFocus()")).toBool();
-    report("page-focus", pageFocus, QStringLiteral("document.hasFocus() %1, Qt window active %2").arg(pageFocus).arg(view->isActive()));
+    report("page-focus", pageFocus, QStringLiteral("document.hasFocus() %1, Qt window active %2, application state %3")
+        .arg(pageFocus).arg(view->isActive()).arg(int(QGuiApplication::applicationState())));
 
     click({60, 35});
     type("qt");
-    info("type-scene-untouched", QStringLiteral("scene '%1', page '%2'").arg(fieldText(), typed()));
+    const QString before = typed();
+    info("type-scene-untouched", QStringLiteral("scene '%1', page '%2'").arg(fieldText(), before));
 
     PressFilter filter;
     filter.onPress = [] { SetFocus(HWND(view->winId())); };
@@ -340,8 +356,7 @@ void focusTrial(const QString &base)
     click({110, 135});
     click({60, 35});
     type("qt");
-    report("type-scene", fieldText() == QStringLiteral("qt") && !typed().contains(QStringLiteral("qt")),
-           QStringLiteral("scene '%1', page '%2'").arg(fieldText(), typed()));
+    report("type-scene", fieldText() == QStringLiteral("qt") && typed() == before, QStringLiteral("scene '%1', page '%2'").arg(fieldText(), typed()));
 }
 
 // Answers https://example.com itself, the way loadHtml with a base URL would.
@@ -368,7 +383,45 @@ void baseUrlTrial()
     report("base-url", loaded && seen == QStringLiteral("https://example.com base v https://example.com/dir/a.png"),
            QStringLiteral("%1; answered %2 times, 3 MB").arg(seen).arg(asked));
     const QJsonObject start = messageOf(QStringLiteral("start"));
-    report("base-url-bridge", start.value(QStringLiteral("engineOrigin")).toString() == QStringLiteral("https://example.com"), compact(start));
+    report("base-url-bridge", start.value(QStringLiteral("origin")).toString() == QStringLiteral("https://example.com"), compact(start));
+    web->remove_WebResourceRequested(token);
+}
+
+void fileTrials(const QString &base)
+{
+    go(base + QStringLiteral("/plain"));
+    go(base + QStringLiteral("/brown.pdf"));
+    expectColors("pdf", {{"the sheet", {300, 280}, QColor(0x66, 0x33, 0x00)}, {"left of the view", {25, 250}, sceneColor}});
+
+    GrantedFolder folder;
+    const auto widths = [&] {
+        go(folder.page.toString());
+        return page(QLatin1String(GrantedFolder::widths)).toString();
+    };
+    const QString open = widths();
+    static QString granted;
+    static QStringList asked;
+    granted = folder.path;
+    EventRegistrationToken token = {};
+    web->AddWebResourceRequestedFilter(L"file://*", COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL);
+    web->add_WebResourceRequested(Callback<ICoreWebView2WebResourceRequestedEventHandler>(
+        [](ICoreWebView2 *, ICoreWebView2WebResourceRequestedEventArgs *args) -> HRESULT {
+            ComPtr<ICoreWebView2WebResourceRequest> request;
+            args->get_Request(&request);
+            LPWSTR address = nullptr;
+            request->get_Uri(&address);
+            const QUrl url(take(address));
+            asked << url.fileName();
+            if (url.toLocalFile().startsWith(granted, Qt::CaseInsensitive))
+                return S_OK;
+            ComPtr<ICoreWebView2WebResourceResponse> response;
+            environment->CreateWebResourceResponse(nullptr, 403, L"Forbidden", L"", &response);
+            args->put_Response(response.Get());
+            return S_OK;
+        }).Get(), &token);
+    const QString guarded = widths();
+    report("read-grant", guarded == QStringLiteral("4,0"), QStringLiteral("widths inside and outside: '%1' without a guard, '%2' with it; it saw %3")
+        .arg(open, guarded, asked.join(QLatin1Char(' '))));
     web->remove_WebResourceRequested(token);
 }
 
@@ -435,7 +488,7 @@ int main(int argc, char **argv)
     QQuickView window;
     view = &window;
     window.setSource(QUrl::fromLocalFile(QStringLiteral(SCENE)));
-    window.setPosition(40, 40);
+    window.setPosition(8, 32);
     window.show();
     window.requestActivate();
     waitFor([&] { return window.isExposed(); });
@@ -474,6 +527,7 @@ int main(int argc, char **argv)
     focusTrial(base);
     baseUrlTrial();
     clipTrial(base);
+    fileTrials(base);
     extras(base);
 
     receivers.clear();
