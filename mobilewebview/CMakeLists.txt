@@ -64,6 +64,8 @@ set(MOBILEWEBVIEW_COMMON_SOURCES
     src/common/bridgemessage.cpp
     src/common/origin_utils.h
     src/common/origin_utils.cpp
+    src/common/readgrant.h
+    src/common/readgrant.cpp
     src/common/focus_policy.cpp
     src/common/inlinedownloadcodec.h
     src/common/inlinedownloadcodec.cpp

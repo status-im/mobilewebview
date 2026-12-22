@@ -11,6 +11,7 @@
 #include <QTemporaryDir>
 #include <QVariantMap>
 
+#include "filelinks.h"
 #include "MobileWebView/mobilewebviewbackend.h"
 #include "MobileWebView/mobilewebviewdownload.h"
 #include "../src/common/mobilewebviewbackend_p.h"
@@ -338,6 +339,7 @@ private slots:
     void loadFileUrlTakesContentUrisWhereThePlatformReadsThem();
     void loadFileUrlContentPreviewReplaysAsFileLoadAfterAFragmentChange();
     void loadFileUrlHandsTheContentUriOverAsItWasNamed();
+    void loadFileUrlHandsAFileUrlOverEncoded();
     void loadFileUrlAgreesWithTheSharedReadGrantCases();
     void loadHtmlContentSurvivesStoreRecreate();
     void offTheRecordSameValueDoesNotRecreateNativeView();
@@ -1061,7 +1063,7 @@ void MobileWebViewBackendCommonTest::loadFileUrlRejectsNonFileUrls()
 
     // A read-access URL that is not a local directory URL is rejected too, so a
     // bad grant can never reach the platform.
-    backend.loadFileUrl(QUrl::fromLocalFile(QStringLiteral("/tmp/mwv/report.pdf")),
+    backend.loadFileUrl(QUrl::fromLocalFile(QDir::tempPath() + QStringLiteral("/mwv/report.pdf")),
                         QUrl(QStringLiteral("https://example.com/")));
     QCOMPARE(d->loadFileUrlCalls, 0);
     QCOMPARE(d->loadUrlCalls, 0);
@@ -1113,8 +1115,9 @@ void MobileWebViewBackendCommonTest::loadFileUrlContentSurvivesStoreRecreateAsFi
     QVERIFY(g_lastCreatedPrivate != nullptr);
     auto *d = g_lastCreatedPrivate;
 
-    const QUrl fileUrl = QUrl::fromLocalFile(QStringLiteral("/tmp/mwv-downloads/clip.mp4"));
-    const QUrl readAccessDir = QUrl::fromLocalFile(QStringLiteral("/tmp/mwv-downloads"));
+    const QString dir = QDir::tempPath() + QStringLiteral("/mwv-downloads");
+    const QUrl fileUrl = QUrl::fromLocalFile(dir + QStringLiteral("/clip.mp4"));
+    const QUrl readAccessDir = QUrl::fromLocalFile(dir);
     backend.loadFileUrl(fileUrl, readAccessDir);
     d->m_nativeViewSetup = true;
 
@@ -1138,7 +1141,7 @@ void MobileWebViewBackendCommonTest::loadFileUrlReplayDroppedAfterNavigatingAway
     QVERIFY(g_lastCreatedPrivate != nullptr);
     auto *d = g_lastCreatedPrivate;
 
-    backend.loadFileUrl(QUrl::fromLocalFile(QStringLiteral("/tmp/mwv-downloads/page.html")));
+    backend.loadFileUrl(QUrl::fromLocalFile(QDir::tempPath() + QStringLiteral("/mwv-downloads/page.html")));
     d->m_nativeViewSetup = true;
 
     const QUrl webUrl(QStringLiteral("https://example.com/after"));
@@ -1171,6 +1174,7 @@ void MobileWebViewBackendCommonTest::loadFileUrlRefusesAGrantThatDoesNotCoverThe
         QUrl::fromLocalFile(dir.filePath(QStringLiteral("b"))),             // a sibling directory
         QUrl::fromLocalFile(dir.filePath(QStringLiteral("a/other.pdf"))),   // another file
         QUrl::fromLocalFile(dir.filePath(QStringLiteral("a/report.pdf/x"))),
+        QUrl(QStringLiteral("file://a b/")),                                // broken, which is not "none"
     };
     for (const QUrl &readAccess : refused) {
         backend.loadFileUrl(fileUrl, readAccess);
@@ -1186,9 +1190,16 @@ void MobileWebViewBackendCommonTest::loadFileUrlRefusesAGrantThatDoesNotCoverThe
 
     // The same directory spelled through a symlink still covers the file.
     QVERIFY(QDir(dir.path()).mkpath(QStringLiteral("a")));
-    QVERIFY(QFile::link(dir.filePath(QStringLiteral("a")), dir.filePath(QStringLiteral("link"))));
+    QVERIFY(linkDirectory(dir.filePath(QStringLiteral("a")), dir.filePath(QStringLiteral("link"))));
     backend.loadFileUrl(fileUrl, QUrl::fromLocalFile(dir.filePath(QStringLiteral("link"))));
     QCOMPARE(d->loadFileUrlCalls, 1);
+
+    // The directory of a link does not cover what the link leads to.
+    QVERIFY(QDir(dir.path()).mkpath(QStringLiteral("b")));
+    QVERIFY(linkDirectory(dir.filePath(QStringLiteral("b")), dir.filePath(QStringLiteral("a/out"))));
+    backend.loadFileUrl(QUrl::fromLocalFile(dir.filePath(QStringLiteral("a/out"))));
+    QCOMPARE(d->loadFileUrlCalls, 1);
+    QCOMPARE(backend.url(), fileUrl);
 }
 
 void MobileWebViewBackendCommonTest::loadFileUrlTakesContentUrisWhereThePlatformReadsThem()
@@ -1263,6 +1274,21 @@ void MobileWebViewBackendCommonTest::loadFileUrlHandsTheContentUriOverAsItWasNam
     QCOMPARE(d->lastLoadedFileText, contentUrl);
 }
 
+// Every engine would repair a loosely written URL in its own way.
+void MobileWebViewBackendCommonTest::loadFileUrlHandsAFileUrlOverEncoded()
+{
+    g_lastCreatedPrivate = nullptr;
+    MobileWebViewBackend backend;
+    QVERIFY(g_lastCreatedPrivate != nullptr);
+    auto *d = g_lastCreatedPrivate;
+
+    const QString directory = QUrl::fromLocalFile(QDir::tempPath()).toString(QUrl::FullyEncoded);
+    backend.loadFileUrl(directory + QStringLiteral("/100% a\\b "), directory);
+    QCOMPARE(d->loadFileUrlCalls, 1);
+    QCOMPARE(d->lastLoadedFileText, directory + QStringLiteral("/100%25%20a%5Cb%20"));
+    QCOMPARE(backend.url().toString(QUrl::FullyEncoded), d->lastLoadedFileText);
+}
+
 void MobileWebViewBackendCommonTest::loadFileUrlAgreesWithTheSharedReadGrantCases()
 {
     const QString casesPath = QFINDTESTDATA("read_grant_cases.txt");
@@ -1272,26 +1298,30 @@ void MobileWebViewBackendCommonTest::loadFileUrlAgreesWithTheSharedReadGrantCase
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
     QVERIFY(QDir(dir.path()).mkpath(QStringLiteral("a")));
-    QVERIFY(QFile::link(dir.filePath(QStringLiteral("a")), dir.filePath(QStringLiteral("link"))));
+    QVERIFY(linkDirectory(dir.filePath(QStringLiteral("a")), dir.filePath(QStringLiteral("link"))));
+    const QString dirInUrl = QUrl::fromLocalFile(dir.path()).path(QUrl::FullyEncoded);
 
     int checked = 0;
+    QStringList disagreed;
     for (const QString &line : QString::fromUtf8(cases.readAll()).split(QLatin1Char('\n'))) {
         if (line.trimmed().isEmpty() || line.startsWith(QLatin1Char('#')))
             continue;
         const QStringList fields = line.split(QLatin1Char('|'));
         QCOMPARE(fields.size(), 3);
         const bool granted = fields[0].trimmed() == QLatin1String("yes");
-        const QString fileUrl = fields[1].trimmed().replace(QLatin1String("{dir}"), dir.path());
-        const QString readAccess = fields[2].trimmed().replace(QLatin1String("{dir}"), dir.path());
+        const QString fileUrl = fields[1].trimmed().replace(QLatin1String("{dir}"), dirInUrl);
+        const QString readAccess = fields[2].trimmed().replace(QLatin1String("{dir}"), dirInUrl);
 
         g_lastCreatedPrivate = nullptr;
         MobileWebViewBackend backend;
         auto *d = g_lastCreatedPrivate;
         d->readsContentUrisValue = true;
         backend.loadFileUrl(fileUrl, readAccess);
-        QVERIFY2((d->loadFileUrlCalls == 1) == granted, qPrintable(line));
+        if ((d->loadFileUrlCalls == 1) != granted)
+            disagreed.append(line);
         ++checked;
     }
+    QVERIFY2(disagreed.isEmpty(), qPrintable(disagreed.join(QLatin1Char('\n'))));
     QVERIFY(checked > 10);
 }
 

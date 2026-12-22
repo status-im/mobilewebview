@@ -60,6 +60,20 @@ target_link_libraries(tst_bridgemessage PRIVATE
 )
 add_test(NAME tst_bridgemessage COMMAND tst_bridgemessage)
 
+add_executable(tst_readgrant
+    tst_readgrant.cpp
+    filelinks.h
+    ../src/common/readgrant.cpp
+)
+target_include_directories(tst_readgrant PRIVATE
+    ../src/common
+)
+target_link_libraries(tst_readgrant PRIVATE
+    Qt::Core
+    Qt::Test
+)
+add_test(NAME tst_readgrant COMMAND tst_readgrant)
+
 add_executable(tst_downloadpolicy
     tst_downloadpolicy.cpp
     ../src/common/downloadpolicy.cpp
