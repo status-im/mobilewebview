@@ -171,7 +171,7 @@ QUrl readByEngine(const QString &text)
     if (url.host() == QLatin1String("localhost"))
         url.setHost(QString());
     // On Windows QUrl takes webdavs: for a local file too.
-    if (!url.isValid())
+    if (!url.isValid() || url.scheme() != QLatin1String("file"))
         return {};
 
     const QString path = url.path(QUrl::FullyDecoded);
@@ -204,6 +204,8 @@ bool ReadGrant::covers(const QString &grantUrl, const QString &fileUrl)
     const QString filePath = localPath(fileUrl);
     if (grantPath.isEmpty() || filePath.isEmpty() || volumeOf(grantPath) != volumeOf(filePath))
         return false;
+    if (filePath == grantPath)
+        return true;
 
     const QString root = resolvedPath(grantPath);
     const QString file = resolvedPath(filePath);
