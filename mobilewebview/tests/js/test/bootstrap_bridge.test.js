@@ -78,6 +78,19 @@ describe('bootstrap_bridge', () => {
     assert.equal(sent[0].split('\n')[1], 'sub');
   });
 
+  it('names the origin of the document, not of its address', () => {
+    const win = open();
+    const sent = [];
+    win.qtbridge = (message) => sent.push(message);
+    // What a sandboxed document has.
+    Object.defineProperty(win, 'origin', { value: 'null' });
+    win.eval(SOURCE);
+
+    dispatch(win, '__sq_req__', 'x');
+
+    assert.equal(sent[0].split('\n')[0], 'null');
+  });
+
   it('sends nothing but text', () => {
     const win = open();
     const sent = [];

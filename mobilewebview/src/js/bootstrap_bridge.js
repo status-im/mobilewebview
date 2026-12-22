@@ -6,10 +6,11 @@
   var TAG = '[QtBridge/bridge]';
 
   // Native code parses this in bridgemessage.cpp. The page cannot reach this
-  // world, so it cannot name another origin.
+  // world, so it cannot name another origin. self.origin, unlike the origin in
+  // location, is "null" for a sandboxed document.
   function withSender(body) {
     var frame = window === window.top ? 'main' : 'sub';
-    return location.origin + '\n' + frame + '\n' + body;
+    return self.origin + '\n' + frame + '\n' + body;
   }
 
   // WKWebView and WebKitGTK give a message handler, WebView2 a function.

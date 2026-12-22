@@ -15,6 +15,7 @@ no  | file://{dir}/a/report.pdf | file://{dir}/b
 no  | file://{dir}/a/report.pdf | file://{dir}/a/other.pdf
 no  | file://{dir}/a/report.pdf | file://{dir}/a/report.pdf/x
 no  | file://{dir}/a/../b/x.pdf | file://{dir}/a
+no  | file://{dir}/a/x%/..%2F..%2Fb%2Fx.pdf | file://{dir}/a
 no  | file://{dir}/ab/x.pdf     | file://{dir}/a
 no  | file://{dir}/a/report.pdf | https://example.com/
 no  | file://{dir}/a%00b.html   |

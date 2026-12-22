@@ -15,6 +15,7 @@
 #include "MobileWebView/mobilewebviewbackend.h"
 #include "MobileWebView/mobilewebviewdownload.h"
 #include "../src/common/mobilewebviewbackend_p.h"
+#include "../src/common/readgrant.h"
 #include "../src/common/snapshotimageprovider.h"
 #include "../src/common/snapshotitem.h"
 #include "../src/common/userscript_utils.h"
@@ -1293,8 +1294,10 @@ void MobileWebViewBackendCommonTest::loadFileUrlAgreesWithTheSharedReadGrantCase
         auto *d = g_lastCreatedPrivate;
         d->readsContentUrisValue = true;
         backend.loadFileUrl(fileUrl, readAccess);
-        if ((d->loadFileUrlCalls == 1) != granted)
-            disagreed.append(line);
+        const bool loaded = d->loadFileUrlCalls == 1;
+        const QString passed = d->lastFileReadAccessUrl.toString(QUrl::FullyEncoded);
+        if (loaded != granted || (loaded && fileUrl.startsWith(QLatin1String("file:")) && !ReadGrant::covers(passed, fileUrl)))
+            disagreed.append(line + QLatin1String(" -> ") + passed);
         ++checked;
     }
     QVERIFY2(disagreed.isEmpty(), qPrintable(disagreed.join(QLatin1Char('\n'))));

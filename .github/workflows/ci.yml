@@ -98,4 +98,4 @@ jobs:
       - name: Run tests
         env:
           QT_QPA_PLATFORM: ${{ matrix.qpa }}
-        run: ctest --test-dir build/mobilewebview -C Release --output-on-failure
+        run: ctest --test-dir build/mobilewebview -C Release --output-on-failure --no-tests=error

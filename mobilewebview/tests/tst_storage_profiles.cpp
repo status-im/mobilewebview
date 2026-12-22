@@ -28,6 +28,7 @@ private slots:
     void standardProfilesAreIsolatedByStorageName();
     void incognitoIsIsolatedFromStandardProfile();
     void threeSimultaneousProfilesIsolateLocalStorage();
+    void newNameInALiveViewSwitchesTheStore();
 };
 
 void StorageProfilesE2ETest::threeSimultaneousProfilesIsolateLocalStorage()
@@ -125,6 +126,22 @@ void StorageProfilesE2ETest::incognitoIsIsolatedFromStandardProfile()
 
     QVERIFY(loadHtml(incognitoBackend, QStringLiteral("storage"), kPage));
     QCOMPARE(stored(incognitoBackend), QStringLiteral("nothing"));
+}
+
+void StorageProfilesE2ETest::newNameInALiveViewSwitchesTheStore()
+{
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    backend.setStorageName(QStringLiteral("Profile_test_first"));
+    attachToWindow(backend, window);
+    QVERIFY(loadHtml(backend, QStringLiteral("storage"), kPage));
+    QCOMPARE(store(backend, QStringLiteral("first")), QStringLiteral("ok"));
+
+    QVERIFY(load(backend, [&]() { backend.setStorageName(QStringLiteral("Profile_test_second")); }));
+    QCOMPARE(stored(backend), QStringLiteral("nothing"));
+
+    QVERIFY(load(backend, [&]() { backend.setStorageName(QStringLiteral("Profile_test_first")); }));
+    QCOMPARE(stored(backend), QStringLiteral("first"));
 }
 
 QTEST_MAIN(StorageProfilesE2ETest)

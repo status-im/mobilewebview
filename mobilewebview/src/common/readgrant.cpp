@@ -2,10 +2,10 @@
 
 #include <QDir>
 #include <QFileInfo>
+#include <QRegularExpression>
+#include <QUrl>
 
 #ifdef Q_OS_WIN
-#include <QRegularExpression>
-
 #include <qt_windows.h>
 
 #include <string>
@@ -50,11 +50,12 @@ QString fullPath(const QString &path)
     });
 
     const QString volume = volumeOf(full);
-    // Any colon but the drive's names a stream inside a file.
-    if (volume.isEmpty() || full.indexOf(QLatin1Char(':'), 2) >= 0)
-        return {};
     while (full.size() > volume.size() + 1 && full.endsWith(QLatin1Char('\\')))
         full.chop(1);
+    // Any colon but the drive's names a stream inside a file, and a shortcut
+    // makes Chromium open whatever it points to.
+    if (volume.isEmpty() || full.indexOf(QLatin1Char(':'), 2) >= 0)
+        return {};
     return full.replace(0, volume.size(), volume.toLower());
 }
 
@@ -62,16 +63,20 @@ QString fullPath(const QString &path)
 // are resolved. It starts with the device, so a drive needs no letter.
 QString nameOf(HANDLE file)
 {
-    QString name = filledBy([file](wchar_t *buffer, DWORD size) {
-        return GetFinalPathNameByHandleW(file, buffer, size, FILE_NAME_NORMALIZED | VOLUME_NAME_NT);
-    });
+    const auto nameAs = [file](DWORD form) {
+        return filledBy([file, form](wchar_t *buffer, DWORD size) {
+            return GetFinalPathNameByHandleW(file, buffer, size, form | VOLUME_NAME_NT);
+        });
+    };
+    QString name = nameAs(FILE_NAME_NORMALIZED);
+    // On a share this fails when the user may not open one of the directories above.
     while (name.endsWith(QLatin1Char('\\')))
         name.chop(1);
     return name;
 }
 
-// The path with links resolved as far as it exists; empty when the system does
-// not let us look.
+// The path with links resolved as far as it exists. Empty when the system does
+// not let us look, or for a link to nowhere: its target may appear later.
 QString resolvedPath(const QString &path)
 {
     const qsizetype volumeSize = volumeOf(path).size();
@@ -94,8 +99,10 @@ QString resolvedPath(const QString &path)
         }
 
         const DWORD error = GetLastError();
-        const bool missing = error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND;
-        if (!missing || existing.size() == volumeSize)
+        if (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND)
+            return {};
+        // A link to nowhere cannot be opened, but has attributes of its own.
+        if (existing.size() == volumeSize)
             return {};
         const qsizetype slash = existing.lastIndexOf(QLatin1Char('\\'));
         rest.prepend(existing.mid(slash));
@@ -119,12 +126,16 @@ QString fullPath(const QString &path)
 }
 
 // The path with symlinks resolved as far as it exists (/var and /private/var
-// are one directory on Darwin); the part that does not exist yet is kept.
+// are one directory on Darwin). Empty when the system does not let us look, or
+// for a link to nowhere: its target may appear later.
 QString resolvedPath(const QString &path)
 {
     QString existing = path;
     QString rest;
     while (!QFileInfo::exists(existing)) {
+        if (QFileInfo(existing).isSymLink()) {
+            return {};
+        }
         const qsizetype slash = existing.lastIndexOf(QLatin1Char('/'));
         if (slash <= 0) {
             return path;
@@ -133,36 +144,55 @@ QString resolvedPath(const QString &path)
         existing.truncate(slash);
     }
     const QString canonical = QFileInfo(existing).canonicalFilePath();
-    return canonical.isEmpty() ? path : canonical + rest;
+    return canonical.isEmpty() ? QString() : canonical + rest;
 }
 
 #endif
 
-// The path an engine would open for the URL; empty when it names no file.
-QString localPath(const QUrl &url)
+// "localhost" in a file URL is this machine.
+QUrl withoutLocalhost(const QString &text)
 {
-    QUrl plain = url;
-    if (plain.host() == QLatin1String("localhost"))
-        plain.setHost(QString());
-    const QString path = plain.toLocalFile();
+    QUrl url(text);
+    if (url.host() == QLatin1String("localhost"))
+        url.setHost(QString());
+    return url;
+}
+
+// The path an engine would open for the URL; empty when it names no file.
+QString localPath(const QString &text)
+{
+    // What QUrl reads unlike an engine: a "%" that starts no code, a backslash,
+    // a line break, a space at the end.
+    static const QRegularExpression broken(
+        QStringLiteral("%(?![0-9A-Fa-f]{2})|[\\x00-\\x1f\\\\]| $"));
+    const QUrl url = withoutLocalhost(text);
     // On Windows QUrl takes webdavs: for a local file too.
-    if (plain.scheme() != QLatin1String("file") || path.contains(QChar::Null))
+    if (text.contains(broken) || !url.isValid() || url.scheme() != QLatin1String("file"))
+        return {};
+    const QString path = url.toLocalFile();
+    // QUrl puts the replacement character for bytes that are no UTF-8.
+    if (path.contains(QChar::Null) || path.contains(QChar::ReplacementCharacter))
         return {};
     return fullPath(path);
 }
 
 } // namespace
 
-bool ReadGrant::namesFile(const QUrl &url)
+bool ReadGrant::namesFile(const QString &url)
 {
     return !localPath(url).isEmpty();
 }
 
-bool ReadGrant::covers(const QUrl &grantUrl, const QUrl &fileUrl)
+QString ReadGrant::directoryOf(const QString &fileUrl)
+{
+    const QString path = withoutLocalhost(fileUrl).toLocalFile();
+    return QUrl::fromLocalFile(QFileInfo(path).absolutePath()).toString(QUrl::FullyEncoded);
+}
+
+bool ReadGrant::covers(const QString &grantUrl, const QString &fileUrl)
 {
     const QString grantPath = localPath(grantUrl);
     const QString filePath = localPath(fileUrl);
-    // Merely opening a file on a server sends it the user's credentials.
     if (grantPath.isEmpty() || filePath.isEmpty() || volumeOf(grantPath) != volumeOf(filePath))
         return false;
     if (filePath == grantPath)

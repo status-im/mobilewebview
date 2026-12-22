@@ -16,6 +16,7 @@ class BridgeTest : public EngineTest
 private slots:
     void onlyAllowedOriginsAreHeard();
     void framesAreNotHeard();
+    void sandboxedPageIsNotHeard();
     void pageSavesWhatItMade_data();
     void pageSavesWhatItMade();
 };
@@ -76,6 +77,27 @@ void BridgeTest::framesAreNotHeard()
                                     "document.dispatchEvent(new CustomEvent(\"__sq_req__\", {detail: \"frame\"}));"
                                     "</script>'></iframe>"),
                      QUrl(kOrigin + QStringLiteral("/page"))));
+
+    QTRY_COMPARE(heard(messages), QStringList({QStringLiteral("page")}));
+}
+
+void BridgeTest::sandboxedPageIsNotHeard()
+{
+    // Such a document has no origin, whatever its address says.
+    PageServer site;
+    const QByteArray speak = "<script>qt.webChannelTransport.send(document.title)</script>";
+    site.setPage("/sandboxed", "<title>sandboxed</title>" + speak,
+                 "Content-Security-Policy: sandbox allow-scripts\r\n");
+    site.setPage("/page", "<title>page</title>" + speak);
+
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    attachToWindow(backend, window);
+    QVERIFY(backend.installMessageBridge(QStringLiteral("qt"), {QStringLiteral("*")}, QStringLiteral("key")));
+    QSignalSpy messages(&backend, &MobileWebViewBackend::webMessageReceived);
+
+    QVERIFY(loadUrl(backend, site.url("/sandboxed")));
+    QVERIFY(loadUrl(backend, site.url("/page")));
 
     QTRY_COMPARE(heard(messages), QStringList({QStringLiteral("page")}));
 }

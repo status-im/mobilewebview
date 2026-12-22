@@ -1260,7 +1260,7 @@ void MobileWebViewBackend::loadFileUrl(const QString &fileUrlText, const QString
     const QUrl fileUrl(fileUrlText);
     const QUrl readAccessUrl(readAccessText);
     if (!fileUrl.isValid() || !d->isLocalPreviewUrl(fileUrl)
-        || (fileUrl.isLocalFile() && !ReadGrant::namesFile(fileUrl))) {
+        || (fileUrl.isLocalFile() && !ReadGrant::namesFile(fileUrlText))) {
         qWarning() << "MobileWebViewBackend::loadFileUrl: not a local file URL:" << fileUrl;
         return;
     }
@@ -1269,7 +1269,7 @@ void MobileWebViewBackend::loadFileUrl(const QString &fileUrlText, const QString
     const bool contentUri = !fileUrl.isLocalFile();
     const bool readAccessOk = readAccessText.isEmpty()
         || (contentUri ? readAccessText == fileUrlText
-                       : readAccessUrl.isLocalFile() && ReadGrant::covers(readAccessUrl, fileUrl));
+                       : ReadGrant::covers(readAccessText, fileUrlText));
     if (!readAccessOk) {
         qWarning() << "MobileWebViewBackend::loadFileUrl: the read-access URL does not cover"
                       " the file:" << readAccessUrl;
@@ -1282,8 +1282,7 @@ void MobileWebViewBackend::loadFileUrl(const QString &fileUrlText, const QString
     if (contentUri)
         readAccessDirUrl = fileUrlText;
     else if (readAccessText.isEmpty())
-        readAccessDirUrl = QUrl::fromLocalFile(QFileInfo(fileUrl.toLocalFile()).absolutePath())
-                               .toString(QUrl::FullyEncoded);
+        readAccessDirUrl = ReadGrant::directoryOf(fileUrlText);
 
     QString origin = extractOrigin(fileUrl);
     if (!origin.isEmpty()) {
