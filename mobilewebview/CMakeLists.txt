@@ -60,6 +60,8 @@ set(MOBILEWEBVIEW_COMMON_SOURCES
     src/common/snapshotitem.cpp
     src/common/snapshotimageprovider.h
     src/common/snapshotimageprovider.cpp
+    src/common/bridgemessage.h
+    src/common/bridgemessage.cpp
     src/common/origin_utils.h
     src/common/origin_utils.cpp
     src/common/readgrant.h

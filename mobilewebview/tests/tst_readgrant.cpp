@@ -23,7 +23,10 @@ private slots:
     void linkOutOfTheGrantIsRefused();
     void linkAsGrantCovers();
     void nulByteNamesNoFile();
-#ifdef Q_OS_WIN
+    void localhostIsThisMachine();
+#ifndef Q_OS_WIN
+    void serverNamesNoFile();
+#else
     void letterCaseDoesNotMatter();
     void shortNamesAreTheSameFile();
     void streamsDevicesAndRelativePathsNameNoFile_data();
@@ -67,6 +70,10 @@ void ReadGrantTest::coversWhatIsUnderTheDirectory()
     QVERIFY(!ReadGrant::covers(grant, url(QStringLiteral("granted/../secret/key.txt"))));
     QVERIFY(!ReadGrant::covers(grant, url(QStringLiteral("granted2/page.html"))));
 
+    // The root of the drive, or of the only tree.
+    const QUrl root = QUrl::fromLocalFile(m_dir->path().left(m_dir->path().indexOf(QLatin1Char('/')) + 1));
+    QVERIFY(ReadGrant::covers(root, url(QStringLiteral("granted/page.html"))));
+
     const QUrl oneFile = url(QStringLiteral("granted/page.html"));
     QVERIFY(ReadGrant::covers(oneFile, oneFile));
     QVERIFY(!ReadGrant::covers(oneFile, url(QStringLiteral("granted/inner/image.png"))));
@@ -100,7 +107,26 @@ void ReadGrantTest::nulByteNamesNoFile()
     QVERIFY(!ReadGrant::covers(file, file));
 }
 
-#ifdef Q_OS_WIN
+void ReadGrantTest::localhostIsThisMachine()
+{
+    QUrl file = url(QStringLiteral("granted/page.html"));
+    file.setHost(QStringLiteral("localhost"));
+    QVERIFY(ReadGrant::namesFile(file));
+    QVERIFY(ReadGrant::covers(url(QStringLiteral("granted")), file));
+    QVERIFY(!ReadGrant::covers(url(QStringLiteral("secret")), file));
+}
+
+#ifndef Q_OS_WIN
+
+void ReadGrantTest::serverNamesNoFile()
+{
+    // An engine drops the server's name and would open /secret, outside /granted.
+    const QUrl file(QStringLiteral("file://granted/secret"));
+    QVERIFY(!ReadGrant::namesFile(file));
+    QVERIFY(!ReadGrant::covers(QUrl(QStringLiteral("file:///granted")), file));
+}
+
+#else
 
 void ReadGrantTest::letterCaseDoesNotMatter()
 {
@@ -140,6 +166,8 @@ void ReadGrantTest::streamsDevicesAndRelativePathsNameNoFile_data()
     QTest::newRow("path that skips the rules") << QStringLiteral("//?/{granted}/page.html");
     QTest::newRow("no drive") << QStringLiteral("/Windows/win.ini");
     QTest::newRow("relative to a drive") << QStringLiteral("C:page.html");
+    QTest::newRow("drive alone") << QStringLiteral("C:");
+    QTest::newRow("stream on a share") << QStringLiteral("//server/share/page.html:hidden");
 }
 
 void ReadGrantTest::streamsDevicesAndRelativePathsNameNoFile()
@@ -177,11 +205,13 @@ void ReadGrantTest::shareCoversItsOwnFiles()
 {
     QString onShare = m_dir->filePath(QStringLiteral("granted"));
     onShare.replace(1, 1, QLatin1Char('$'));
-    onShare.prepend(QStringLiteral("//localhost/"));
+    onShare.prepend(QStringLiteral("//127.0.0.1/"));
     if (!QFileInfo::exists(onShare))
         QSKIP("The drive is not shared to this user");
     QVERIFY(ReadGrant::covers(QUrl::fromLocalFile(onShare),
                               QUrl::fromLocalFile(onShare + QStringLiteral("/page.html"))));
+    QVERIFY(ReadGrant::covers(QUrl::fromLocalFile(onShare),
+                              QUrl::fromLocalFile(onShare.toUpper() + QStringLiteral("/page.html"))));
     QVERIFY(!ReadGrant::covers(QUrl::fromLocalFile(onShare),
                                QUrl::fromLocalFile(onShare + QStringLiteral("/../secret/key.txt"))));
 }

@@ -1,48 +1,66 @@
-// Bridge-side bootstrap (runs in bridgeWorld isolated world)
-// Listens to DOM events from pageWorld and forwards to native handler
+// Bridge-side bootstrap (runs in the isolated bridge world)
+// Listens to DOM events from the page world and forwards them to the native handler
 (function(invokeKey) {
   'use strict';
 
   var TAG = '[QtBridge/bridge]';
 
-  var handlerAvailable = typeof webkit !== 'undefined' && 
-                         webkit.messageHandlers && 
-                         webkit.messageHandlers.qtbridge;
+  // Native code parses this in bridgemessage.cpp. The page cannot reach this
+  // world, so it cannot name another origin.
+  function describe(body) {
+    var frame = window === window.top ? 'main' : 'sub';
+    return location.origin + '\n' + frame + '\n' + body;
+  }
 
-  document.addEventListener('__sq_req__', function(e) {
-    if (typeof e.detail !== 'string') {
-      console.error(TAG, 'Expected string detail, got:', typeof e.detail);
-      return;
-    }
-
-    var packet = JSON.stringify({
-      invokeKey: invokeKey,
-      data: e.detail
-    });
-
-    if (handlerAvailable) {
-      webkit.messageHandlers.qtbridge.postMessage(packet);
+  // WKWebView and WebKitGTK give a message handler, WebView2 a function.
+  function send(body) {
+    var handlers = typeof webkit !== 'undefined' && webkit.messageHandlers;
+    if (handlers && handlers.qtbridge) {
+      handlers.qtbridge.postMessage(describe(body));
+    } else if (typeof qtbridge === 'function') {
+      qtbridge(describe(body));
     } else {
       console.error(TAG, 'Message handler not available');
     }
+  }
+
+  function forward(eventType, toBody) {
+    document.addEventListener(eventType, function(e) {
+      if (typeof e.detail !== 'string') {
+        console.error(TAG, 'Expected string detail of', eventType, 'got:', typeof e.detail);
+        return;
+      }
+      send(toBody(e.detail));
+    });
+  }
+
+  forward('__sq_req__', function(data) {
+    return JSON.stringify({ invokeKey: invokeKey, data: data });
   });
 
   // Inline Download envelope from page world — forward as-is (no WebChannel invokeKey).
-  document.addEventListener('__mwv_download__', function(e) {
-    if (typeof e.detail !== 'string') {
-      console.error(TAG, 'Expected string __mwv_download__ detail, got:', typeof e.detail);
-      return;
-    }
-    if (handlerAvailable) {
-      webkit.messageHandlers.qtbridge.postMessage(e.detail);
-    } else {
-      console.error(TAG, 'Message handler not available for inline download');
-    }
+  forward('__mwv_download__', function(envelope) {
+    return envelope;
   });
 
   // Signal to pageWorld that bridge is ready to receive messages
   // Using DOM attribute instead of event to avoid race conditions between content worlds
-  document.documentElement.dataset.sqBridgeReady = '1';
-  
-  console.log(TAG, 'Listener ready, handler available:', handlerAvailable);
+  function markReady() {
+    var root = document.documentElement;
+    if (root) {
+      root.dataset.sqBridgeReady = '1';
+    }
+    return !!root;
+  }
+
+  // Chromium starts scripts before the root element exists.
+  if (!markReady()) {
+    new MutationObserver(function(records, observer) {
+      if (markReady()) {
+        observer.disconnect();
+      }
+    }).observe(document, { childList: true });
+  }
+
+  console.log(TAG, 'Listener ready');
 })('%INVOKE_KEY%');

@@ -1275,27 +1275,29 @@ void MobileWebViewBackendCommonTest::loadFileUrlAgreesWithTheSharedReadGrantCase
     QVERIFY(dir.isValid());
     QVERIFY(QDir(dir.path()).mkpath(QStringLiteral("a")));
     QVERIFY(linkDirectory(dir.filePath(QStringLiteral("a")), dir.filePath(QStringLiteral("link"))));
-    const QString dirInCases = QStringLiteral("file://{dir}");
-    const QString dirUrl = QUrl::fromLocalFile(dir.path()).toString(QUrl::FullyEncoded);
+    const QString dirInUrl = QUrl::fromLocalFile(dir.path()).path(QUrl::FullyEncoded);
 
     int checked = 0;
+    QStringList disagreed;
     for (const QString &line : QString::fromUtf8(cases.readAll()).split(QLatin1Char('\n'))) {
         if (line.trimmed().isEmpty() || line.startsWith(QLatin1Char('#')))
             continue;
         const QStringList fields = line.split(QLatin1Char('|'));
         QCOMPARE(fields.size(), 3);
         const bool granted = fields[0].trimmed() == QLatin1String("yes");
-        const QString fileUrl = fields[1].trimmed().replace(dirInCases, dirUrl);
-        const QString readAccess = fields[2].trimmed().replace(dirInCases, dirUrl);
+        const QString fileUrl = fields[1].trimmed().replace(QLatin1String("{dir}"), dirInUrl);
+        const QString readAccess = fields[2].trimmed().replace(QLatin1String("{dir}"), dirInUrl);
 
         g_lastCreatedPrivate = nullptr;
         MobileWebViewBackend backend;
         auto *d = g_lastCreatedPrivate;
         d->readsContentUrisValue = true;
         backend.loadFileUrl(fileUrl, readAccess);
-        QVERIFY2((d->loadFileUrlCalls == 1) == granted, qPrintable(line));
+        if ((d->loadFileUrlCalls == 1) != granted)
+            disagreed.append(line);
         ++checked;
     }
+    QCOMPARE(disagreed, QStringList());
     QVERIFY(checked > 10);
 }
 
