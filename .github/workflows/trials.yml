@@ -3,6 +3,7 @@ name: Trials for issue 38
 on:
   push:
     branches: [ab/issue-38-trials]
+    paths: [trials/**]
 
 permissions:
   contents: read

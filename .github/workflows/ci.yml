@@ -4,12 +4,29 @@ on:
   pull_request:
   push:
     branches:
-      - main
-      - master
+      - ab/issue-38-trials
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The version status-app uses.
+  QT_VERSION: "6.12.1"
+  # The released aqtinstall does not know Qt 6.12 yet.
+  AQT_SOURCE: git+https://github.com/miurahr/aqtinstall@4c759852b1108cc801d8e24979136b895b5155d4
+
+defaults:
+  run:
+    shell: bash
 
 jobs:
-  cmake-tests:
-    runs-on: ubuntu-latest
+  script-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
 
     steps:
       - name: Checkout
@@ -37,36 +54,26 @@ jobs:
       - name: Run Java Android unit tests
         run: bash scripts/run_java_android_tests.sh
 
-      - name: Install build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            build-essential \
-            cmake \
-            ninja-build \
-            pkg-config
-
-      - name: Install Qt
-        uses: jurplel/install-qt-action@v4
-        with:
-          version: "6.11.0"
-          target: desktop
-          arch: linux_gcc_64
-          modules: qtwebchannel
-
-      - name: Configure
-        run: cmake -S mobilewebview -B build -G Ninja -DBUILD_TESTING=ON
-
-      - name: Build
-        run: cmake --build build --parallel
-
-      - name: Run tests
-        env:
-          QT_QPA_PLATFORM: offscreen
-        run: ctest --test-dir build --output-on-failure
-
-  cmake-tests-macos:
-    runs-on: macos-latest
+  cmake-tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            arch: clang_64
+            options: -G Ninja
+          - os: ubuntu-24.04
+            arch: linux_gcc_64
+            options: -G Ninja
+            qpa: offscreen
+          - os: windows-latest
+            arch: win64_msvc2022_64
+          # The static build is checked here, the shared one everywhere else.
+          - os: windows-2022
+            arch: win64_msvc2022_64
+            options: -DMOBILEWEBVIEW_STATIC_LIB=ON
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
 
     steps:
       - name: Checkout
@@ -75,15 +82,20 @@ jobs:
       - name: Install Qt
         uses: jurplel/install-qt-action@v4
         with:
-          version: "6.11.0"
-          arch: clang_64
-          modules: qtwebchannel
+          version: ${{ env.QT_VERSION }}
+          aqtsource: ${{ env.AQT_SOURCE }}
+          arch: ${{ matrix.arch }}
+          modules: qthttpserver qtwebchannel qtwebsockets
+          cache: true
 
+      # test-app brings the library and its tests in.
       - name: Configure
-        run: cmake -S mobilewebview -B build -G Ninja -DBUILD_TESTING=ON
+        run: cmake -S test-app -B build ${{ matrix.options }} -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
 
       - name: Build
-        run: cmake --build build --parallel
+        run: cmake --build build --config Release --parallel
 
       - name: Run tests
-        run: ctest --test-dir build --output-on-failure
+        env:
+          QT_QPA_PLATFORM: ${{ matrix.qpa }}
+        run: ctest --test-dir build/mobilewebview -C Release --output-on-failure

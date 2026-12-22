@@ -8,14 +8,14 @@
 #include <QWebChannel>
 
 #include "MobileWebView/mobilewebviewdownload.h"
-
-#if defined(Q_OS_ANDROID) || defined(Q_OS_MACOS) || defined(Q_OS_IOS)
+#include "MobileWebView/mobilewebviewglobal.h"
 
 class MobileWebViewBackendPrivate;
 
-// Unified native WebView integration for mobile platforms (Android, macOS, iOS)
+// Unified native WebView integration. Where MobileWebViewCapabilities::isAvailable()
+// says no, the class exists but loads nothing.
 // Uses pimpl pattern to hide platform-specific implementation details
-class MobileWebViewBackend : public QQuickItem
+class MOBILEWEBVIEW_EXPORT MobileWebViewBackend : public QQuickItem
 {
     Q_OBJECT
     QML_ELEMENT
@@ -312,5 +312,3 @@ private:
     Q_DECLARE_PRIVATE(MobileWebViewBackend)
     QScopedPointer<MobileWebViewBackendPrivate> d_ptr;
 };
-
-#endif // Q_OS_ANDROID || Q_OS_MACOS || Q_OS_IOS

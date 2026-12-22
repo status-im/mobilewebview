@@ -1,6 +1,38 @@
 find_package(QT NAMES Qt6 REQUIRED COMPONENTS Core Test WebChannel)
 find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Core Network Test WebChannel)
 
+# The common code without an engine: the program that links it brings its own
+# createPlatformBackend() and capability answers.
+list(TRANSFORM MOBILEWEBVIEW_COMMON_SOURCES PREPEND "../" OUTPUT_VARIABLE common_sources)
+add_library(mobilewebview_common STATIC
+    ${common_sources}
+    ../src/customwebview.qrc
+)
+target_compile_definitions(mobilewebview_common PUBLIC MOBILEWEBVIEW_STATIC)
+target_include_directories(mobilewebview_common PUBLIC
+    ../include
+    ../src
+    ../src/common
+)
+target_link_libraries(mobilewebview_common PUBLIC
+    Qt::Core
+    Qt::Gui
+    Qt::Qml
+    Qt::Quick
+    Qt::WebChannel
+)
+
+add_executable(tst_unavailable_backend
+    tst_unavailable_backend.cpp
+    ../src/unavailable/mobilewebviewbackend_unavailable.cpp
+    ../src/unavailable/mobilewebviewcapabilities_unavailable.cpp
+)
+target_link_libraries(tst_unavailable_backend PRIVATE
+    mobilewebview_common
+    Qt::Test
+)
+add_test(NAME tst_unavailable_backend COMMAND tst_unavailable_backend)
+
 add_executable(tst_origin_utils
     tst_origin_utils.cpp
     ../src/common/origin_utils.cpp
@@ -80,8 +112,6 @@ target_link_libraries(tst_freezecontroller PRIVATE
 )
 add_test(NAME tst_freezecontroller COMMAND tst_freezecontroller)
 
-# Platform-independent: MOBILEWEBVIEW_FORCE_DOWNLOAD_TYPES opens the download
-# types on hosts without a mobile backend, so Linux CI runs this suite too.
 add_executable(tst_downloadregistry
     tst_downloadregistry.cpp
     ../include/MobileWebView/mobilewebviewdownload.h
@@ -91,7 +121,7 @@ add_executable(tst_downloadregistry
     ../src/common/inlinedownloadcodec.cpp
     ../src/common/inlinedownloadwriter.cpp
 )
-target_compile_definitions(tst_downloadregistry PRIVATE MOBILEWEBVIEW_FORCE_DOWNLOAD_TYPES)
+target_compile_definitions(tst_downloadregistry PRIVATE MOBILEWEBVIEW_STATIC)
 target_include_directories(tst_downloadregistry PRIVATE
     ../include
     ../src/common
