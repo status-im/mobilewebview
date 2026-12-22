@@ -59,6 +59,16 @@ void place(const QRectF &item)
     XFlush(display);
 }
 
+QImage grabQtWindow()
+{
+    const QSize size = view->size() * view->devicePixelRatio();
+    XImage *image = XGetImage(display, view->winId(), 0, 0, size.width(), size.height(), AllPlanes, ZPixmap);
+    const QImage picture(reinterpret_cast<uchar *>(image->data), image->width, image->height, image->bytes_per_line, QImage::Format_RGB32);
+    const QImage copy = picture.copy();
+    XDestroyImage(image);
+    return copy;
+}
+
 void createWebView(bool sandbox)
 {
     display = GDK_DISPLAY_XDISPLAY(gdk_display_get_default());
@@ -66,6 +76,10 @@ void createWebView(bool sandbox)
     gtk_window_set_default_size(GTK_WINDOW(top), 100, 100);
     gtk_widget_realize(top);
     box = GDK_WINDOW_XID(gtk_widget_get_window(top));
+    // The window manager does not know a window inside another one, so it never
+    // confirms its frames, and GTK would stop painting after the first.
+    if (!qEnvironmentVariableIsSet("TRIAL_FRAME_SYNC"))
+        gdk_x11_window_set_frame_sync_enabled(gtk_widget_get_window(top), FALSE);
     XReparentWindow(display, box, view->winId(), 0, 0);
     XFlush(display);
 
@@ -194,6 +208,10 @@ void viewTrial(const QString &base, bool sandbox)
     const auto metrics = [] { return js(QStringLiteral("[innerWidth, innerHeight, devicePixelRatio].join()")); };
     report("size", metrics().startsWith(QStringLiteral("500,300,")), metrics());
 
+    js(QStringLiteral("document.body.style.background = '#c800c8'; 1"));
+    expectColors("repaint", {{"page", {500, 350}, QColor(0xc8, 0x00, 0xc8)}});
+    js(QStringLiteral("document.body.style.background = '#00c800'; 1"));
+
     place(movedPlace);
     expectColors("move", {{"page", {480, 330}, pageColor}, {"old corner", {60, 110}, sceneColor}, {"old edge", {530, 380}, sceneColor}});
     waitFor([&] { return metrics().startsWith(QStringLiteral("400,200,")); }, 3000);
@@ -276,6 +294,7 @@ void activeTrial()
     XDestroyWindow(display, other);
     XSync(display, False);
     settle(500);
+    qApp->removeNativeEventFilter(&filter);
     report("stays-active", inPage == QStringLiteral("page true, window 1, application 4") && elsewhere == QStringLiteral("page false, window 0, application 2"),
            QStringLiteral("focus in the page: %1; in another program: %2").arg(inPage, elsewhere));
 }
@@ -426,6 +445,8 @@ int main(int argc, char **argv)
     // TRIAL_SANDBOX is "off", "if-allowed", or not set: then the sandbox has to be on.
     const bool sandbox = sandboxAllowed() && qgetenv("TRIAL_SANDBOX") != "off";
     createWebView(sandbox);
+    if (qEnvironmentVariableIsSet("WAYLAND_DISPLAY"))
+        grabView = grabQtWindow; // XWayland leaves the whole screen black
     viewTrial(base, sandbox);
     bridgeTrial(base);
     focusTrial(base);

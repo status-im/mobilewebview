@@ -239,7 +239,6 @@ QString compact(const QJsonObject &object) { return QString::fromUtf8(QJsonDocum
 
 void clickPixel(const QPoint &pixel)
 {
-    // With the pauses of a person: WebView2 131 loses a press that comes together with the move.
     SetCursorPos(pixel.x(), pixel.y());
     settle(200);
     INPUT input = {};
@@ -284,16 +283,34 @@ void viewTrial(const QString &base)
     const auto metrics = [] { return page(QStringLiteral("[innerWidth, innerHeight, devicePixelRatio].join()")).toString(); };
     report("size", metrics() == QStringLiteral("500,300,%1").arg(view->devicePixelRatio()), metrics());
 
+    page(QStringLiteral("document.body.style.background = '#c800c8'; 1"));
+    expectColors("repaint", {{"page", {500, 350}, QColor(0xc8, 0x00, 0xc8)}});
+    page(QStringLiteral("document.body.style.background = '#00c800'; 1"));
+
     place(movedPlace);
     expectColors("move", {{"page", {480, 330}, pageColor}, {"old corner", {60, 110}, sceneColor}, {"old edge", {530, 380}, sceneColor}});
     waitFor([&] { return metrics().startsWith(QStringLiteral("400,200,")); }, 3000);
     report("resize", metrics().startsWith(QStringLiteral("400,200,")), metrics());
+
+    // Whether a press reaches the page, before and after the view was hidden.
+    const auto press = [](const char *name, const QPointF &at) {
+        page(QStringLiteral("events.length = 0"));
+        const QPoint pixel = screenPixel(at);
+        wchar_t under[128] = L"";
+        GetClassNameW(WindowFromPoint({pixel.x(), pixel.y()}), under, 128);
+        click(at);
+        const QString events = page(QStringLiteral("events.join(' ')")).toString();
+        report(name, events.contains(QStringLiteral("mousedown")), QStringLiteral("window %1, the page saw '%2'").arg(QString::fromWCharArray(under), events));
+    };
+    press("press-first", {300, 300});
+    press("press-second", {310, 300});
 
     controller->put_IsVisible(FALSE);
     expectColors("hide", {{"place of the page", {480, 330}, sceneColor}});
     controller->put_IsVisible(TRUE);
     place(itemPlace);
     expectColors("show", {{"page", {500, 350}, pageColor}});
+    press("press-after-show", {300, 300});
 }
 
 void bridgeTrial(const QString &base)
@@ -364,6 +381,7 @@ void activeTrial()
     const QString elsewhere = state();
     click({60, 35});
     const QString back = state();
+    qApp->removeNativeEventFilter(&filter);
     report("stays-active", inPage == QStringLiteral("page true, window 1, application 4") && elsewhere == QStringLiteral("page false, window 0, application 2")
                && back == QStringLiteral("page false, window 1, application 4"),
            QStringLiteral("focus in the page: %1; in another program: %2; back in the scene: %3").arg(inPage, elsewhere, back));
@@ -532,6 +550,7 @@ int main(int argc, char **argv)
     view = &window;
     window.setSource(QUrl::fromLocalFile(QStringLiteral(SCENE)));
     window.setPosition(8, 32);
+    window.setFlag(Qt::WindowStaysOnTopHint); // the console of the runner must not cover it
     window.show();
     window.requestActivate();
     waitFor([&] { return window.isExposed(); });

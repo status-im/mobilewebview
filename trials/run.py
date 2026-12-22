@@ -27,7 +27,7 @@ PLAIN = """<!doctype html><title>plain</title>
 <input id=i style="position:absolute;left:20px;top:20px;width:200px;height:30px">
 <script>
 window.events = [];
-for (const kind of ['mousedown', 'focusin', 'keydown'])
+for (const kind of ['pointerdown', 'mousedown', 'focusin', 'keydown'])
   addEventListener(kind, e => events.push(kind + '=' + (e.key || e.target.id || e.target.nodeName)), true);
 const kinds = () => [typeof window.__isolated, typeof window.qtbridge,
   typeof (window.webkit && webkit.messageHandlers && webkit.messageHandlers.qtbridge)].join();

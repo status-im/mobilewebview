@@ -59,6 +59,10 @@ inline void settle(int ms)
     waitFor([&] { return timer.elapsed() >= ms; }, ms + 1000);
 }
 
+// Set when the platform has no picture of the whole screen: gives the one of our window.
+inline QImage (*grabView)() = nullptr;
+inline QImage grab() { return grabView ? grabView() : view->screen()->grabWindow(0).toImage(); }
+
 // A point of the window in the pixels of the screen.
 inline QPoint screenPixel(QPointF at)
 {
@@ -82,11 +86,11 @@ inline void expectColors(const char *name, const QList<Spot> &spots)
     QImage image;
     QString detail;
     const bool ok = waitFor([&] {
-        image = view->screen()->grabWindow(0).toImage();
+        image = grab();
         detail.clear();
         bool all = true;
         for (const Spot &spot : spots) {
-            const QPoint pixel = screenPixel(spot.at);
+            const QPoint pixel = grabView ? (spot.at * view->devicePixelRatio()).toPoint() : screenPixel(spot.at);
             const QColor seen = image.rect().contains(pixel) ? image.pixelColor(pixel) : QColor();
             all = all && seen.isValid() && close(seen, spot.color);
             detail += QStringLiteral("%1 %2 want %3; ").arg(QLatin1String(spot.what), seen.name(), spot.color.name());
@@ -112,7 +116,7 @@ public:
 
 inline void screenshot(const char *name)
 {
-    view->screen()->grabWindow(0).save(outDir + QLatin1Char('/') + QLatin1String(name) + QStringLiteral(".png"));
+    grab().save(outDir + QLatin1Char('/') + QLatin1String(name) + QStringLiteral(".png"));
 }
 
 // A page in a granted folder that also asks for a picture outside of it.
