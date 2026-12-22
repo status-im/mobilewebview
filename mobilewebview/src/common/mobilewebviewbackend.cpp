@@ -696,7 +696,7 @@ MobileWebViewBackend::MobileWebViewBackend(QQuickItem *parent)
     : QQuickItem(parent)
     , d_ptr(createPlatformBackend(this))
 {
-#if defined(Q_OS_IOS) || defined(Q_OS_MACOS)
+#if !defined(Q_OS_ANDROID)
     static std::once_flag resourcesInitOnce;
     std::call_once(resourcesInitOnce, []() {
         Q_INIT_RESOURCE(customwebview);
