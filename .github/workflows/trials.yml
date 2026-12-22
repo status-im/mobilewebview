@@ -85,6 +85,18 @@ jobs:
       - name: Run on the machine as it is
         if: ${{ !cancelled() }}
         run: trials/linux/desktop.sh plain python3 trials/run.py build/trial out sandbox-if-allowed
+      - name: What Qt WebEngine does on the machine as it is
+        if: ${{ !cancelled() }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/pyside"
+          "$RUNNER_TEMP/pyside/bin/pip" install --quiet PySide6
+          for flags in "" "--no-sandbox"; do
+            code=0
+            QTWEBENGINE_CHROMIUM_FLAGS="$flags" trials/linux/desktop.sh plain \
+              "$RUNNER_TEMP/pyside/bin/python" trials/linux/webengine.py > webengine.log 2>&1 || code=$?
+            grep -v -E "^(dbus-daemon|Openbox)" webengine.log | cut -c1-400 | tail -12
+            echo "WebEngine with flags '$flags' ended with $code" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
       - name: Allow the sandbox the way Ubuntu does for its own browsers
         run: |
           sysctl kernel.apparmor_restrict_unprivileged_userns
