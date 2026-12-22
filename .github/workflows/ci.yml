@@ -61,7 +61,8 @@ jobs:
         include:
           - os: macos-latest
             arch: clang_64
-            options: -G Ninja
+            # The oldest macOS this Qt runs on.
+            options: -G Ninja -DCMAKE_OSX_DEPLOYMENT_TARGET=14.4
           - os: ubuntu-24.04
             arch: linux_gcc_64
             options: -G Ninja

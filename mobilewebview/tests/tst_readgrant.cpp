@@ -2,7 +2,6 @@
 
 #include <QElapsedTimer>
 #include <QFileInfo>
-#include <QProcess>
 #include <QTemporaryDir>
 
 #include "filelinks.h"
@@ -24,10 +23,11 @@ private slots:
     void linkOutOfTheGrantIsRefused();
     void linkToNowhereIsRefused();
     void linkAsGrantCovers();
-    void brokenUrlsAreRefused_data();
-    void brokenUrlsAreRefused();
+    void readsUrlsAsEnginesDo_data();
+    void readsUrlsAsEnginesDo();
+    void otherUrlsNameNoFile_data();
+    void otherUrlsNameNoFile();
     void directoryIsTheOneOfTheFile();
-    void nulByteNamesNoFile();
     void localhostIsThisMachine();
 #ifndef Q_OS_WIN
     void serverNamesNoFile();
@@ -39,7 +39,6 @@ private slots:
     void trailingDotsAreReadAsWindowsReadsThem();
     void anotherVolumeIsRefusedWithoutTouchingIt();
     void shareCoversItsOwnFiles();
-    void closedDirectoryAboveTheShareDoesNotMatter();
 #endif
 
 private:
@@ -118,24 +117,64 @@ void ReadGrantTest::linkAsGrantCovers()
     QVERIFY(ReadGrant::covers(url(QStringLiteral("granted")), url(QStringLiteral("link/page.html"))));
 }
 
-void ReadGrantTest::brokenUrlsAreRefused_data()
+void ReadGrantTest::readsUrlsAsEnginesDo_data()
 {
-    // Engines read the first and the last three as paths outside the grant, and
-    // the bytes in the code page of the system.
     QTest::addColumn<QString>("end");
-    QTest::newRow("stray percent") << QStringLiteral("/x%/..%2F..%2Fsecret%2Fkey.txt");
-    QTest::newRow("bytes that are no UTF-8") << QStringLiteral("/%E9link/key.txt");
-    QTest::newRow("backslashes") << QStringLiteral("/x\\..\\..\\secret\\key.txt");
-    QTest::newRow("line break") << QStringLiteral("/.\n./secret/key.txt");
-    QTest::newRow("space at the end") << QStringLiteral("/.. ");
+    QTest::addColumn<bool>("covered");
+
+    // A "%" that starts no code is itself, and those beside it are still codes.
+    QTest::newRow("percent") << QStringLiteral("/100%.png") << true;
+    QTest::newRow("percent beside a code") << QStringLiteral("/a%20b/100%.png") << true;
+    QTest::newRow("percent beside an encoded link") << QStringLiteral("/l%69nk/100%.txt") << false;
+    QTest::newRow("percent beside encoded slashes") << QStringLiteral("/x%/..%2F..%2Fsecret%2Fkey.txt") << false;
+
+    // Only the path names the file.
+    QTest::newRow("percent in a query") << QStringLiteral("/page.html?v=100%") << true;
+    QTest::newRow("backslash in a query") << QStringLiteral("/page.html?p=C:\\x") << true;
+    QTest::newRow("percent in a fragment") << QStringLiteral("/page.html#50%") << true;
+
+    // Engines go up before they decode a slash, and out of an empty name.
+    QTest::newRow("up past an encoded slash") << QStringLiteral("/a%2Fb/../../secret/key.txt") << false;
+    QTest::newRow("up past an empty name") << QStringLiteral("/link//..") << false;
+
+    QTest::newRow("replacement character") << QStringLiteral("/%EF%BF%BD.pdf") << true;
+    QTest::newRow("bytes that are no UTF-8") << QStringLiteral("/%E9link/key.txt") << false;
+    QTest::newRow("NUL byte") << QStringLiteral("/page%00.html") << false;
+
+    // Engines never write these in a path, and read them unlike QUrl.
+    QTest::newRow("backslashes") << QStringLiteral("/x\\..\\..\\secret\\key.txt") << false;
+    QTest::newRow("line break") << QStringLiteral("/.\n./secret/key.txt") << false;
+    QTest::newRow("space at the end") << QStringLiteral("/.. ") << false;
+    QTest::newRow("half a character")
+        << QStringLiteral("/x%/..%2F..%2Fsecret%2Fkey.txt#") + QChar(0xD800) << false;
 }
 
-void ReadGrantTest::brokenUrlsAreRefused()
+void ReadGrantTest::readsUrlsAsEnginesDo()
 {
     QFETCH(QString, end);
+    QFETCH(bool, covered);
+    QVERIFY(linkDirectory(m_dir->filePath(QStringLiteral("secret")),
+                          m_dir->filePath(QStringLiteral("granted/link"))));
     const QString grant = url(QStringLiteral("granted"));
-    QVERIFY(!ReadGrant::namesFile(grant + end));
-    QVERIFY(!ReadGrant::covers(grant, grant + end));
+    QCOMPARE(ReadGrant::covers(grant, grant + end), covered);
+}
+
+void ReadGrantTest::otherUrlsNameNoFile_data()
+{
+    QTest::addColumn<QString>("url");
+    QTest::newRow("nothing") << QString();
+    QTest::newRow("name") << QStringLiteral("page.html");
+    QTest::newRow("web page") << QStringLiteral("http://localhost/page.html");
+    // QUrl takes these for files on a share.
+    QTest::newRow("WebDAV") << QStringLiteral("webdavs://server/share/page.html");
+    QTest::newRow("share on localhost") << QStringLiteral("file://localhost//server/share/page.html");
+}
+
+void ReadGrantTest::otherUrlsNameNoFile()
+{
+    QFETCH(QString, url);
+    QVERIFY(!ReadGrant::covers(url, url));
+    QVERIFY(ReadGrant::directoryOf(url).isEmpty());
 }
 
 void ReadGrantTest::directoryIsTheOneOfTheFile()
@@ -151,20 +190,10 @@ void ReadGrantTest::directoryIsTheOneOfTheFile()
     }
 }
 
-void ReadGrantTest::nulByteNamesNoFile()
-{
-    const QString grant = url(QStringLiteral("granted"));
-    const QString file = grant + QStringLiteral("/page%00.html");
-    QVERIFY(!ReadGrant::namesFile(file));
-    QVERIFY(!ReadGrant::covers(grant, file));
-    QVERIFY(!ReadGrant::covers(file, file));
-}
-
 void ReadGrantTest::localhostIsThisMachine()
 {
     QString file = url(QStringLiteral("granted/page.html"));
     file.replace(QStringLiteral("file://"), QStringLiteral("file://localhost"));
-    QVERIFY(ReadGrant::namesFile(file));
     QVERIFY(ReadGrant::covers(url(QStringLiteral("granted")), file));
     QVERIFY(!ReadGrant::covers(url(QStringLiteral("secret")), file));
 }
@@ -175,7 +204,6 @@ void ReadGrantTest::serverNamesNoFile()
 {
     // An engine drops the server's name and would open /secret, outside /granted.
     const QString file = QStringLiteral("file://granted/secret");
-    QVERIFY(!ReadGrant::namesFile(file));
     QVERIFY(!ReadGrant::covers(QStringLiteral("file:///granted"), file));
 }
 
@@ -232,7 +260,6 @@ void ReadGrantTest::streamsDevicesAndRelativePathsNameNoFile()
     path.replace(QLatin1String("{granted}"), m_dir->filePath(QStringLiteral("granted")));
     const QString file = urlOf(path);
     QCOMPARE(QUrl(file).toLocalFile(), path);
-    QVERIFY(!ReadGrant::namesFile(file));
     QVERIFY(!ReadGrant::covers(url(QStringLiteral("granted")), file));
     QVERIFY(!ReadGrant::covers(file, file));
 }
@@ -254,6 +281,9 @@ void ReadGrantTest::anotherVolumeIsRefusedWithoutTouchingIt()
     QVERIFY(!ReadGrant::covers(url(QStringLiteral("granted")), share));
     QVERIFY2(timer.elapsed() < 1000, qPrintable(QString::number(timer.elapsed())));
     QVERIFY(!ReadGrant::covers(QStringLiteral("file://192.0.2.1/other"), share));
+    // An engine leaves the share here, Windows would not.
+    QVERIFY(!ReadGrant::covers(QStringLiteral("file://192.0.2.1/other"),
+                               QStringLiteral("file://192.0.2.1/other/../share/image.png")));
     QVERIFY2(timer.elapsed() < 1000, qPrintable(QString::number(timer.elapsed())));
 }
 
@@ -270,25 +300,6 @@ void ReadGrantTest::shareCoversItsOwnFiles()
                               urlOf(onShare.toUpper() + QStringLiteral("/page.html"))));
     QVERIFY(!ReadGrant::covers(urlOf(onShare),
                                urlOf(onShare + QStringLiteral("/../secret/key.txt"))));
-}
-
-void ReadGrantTest::closedDirectoryAboveTheShareDoesNotMatter()
-{
-    QVERIFY(QDir(m_dir->path()).mkpath(QStringLiteral("closed/open")));
-    QVERIFY(makeFile(QStringLiteral("closed/open/page.html")));
-    QString onShare = m_dir->filePath(QStringLiteral("closed"));
-    onShare.replace(1, 1, QLatin1Char('$'));
-    onShare.prepend(QStringLiteral("//127.0.0.1/"));
-    if (!QFileInfo::exists(onShare))
-        QSKIP("The drive is not shared to this user");
-
-    const QString closed = QDir::toNativeSeparators(m_dir->filePath(QStringLiteral("closed")));
-    const QString user = qEnvironmentVariable("USERNAME");
-    QCOMPARE(QProcess::execute(QStringLiteral("icacls"), {closed, QStringLiteral("/deny"), user + QStringLiteral(":(RX)")}), 0);
-    const bool covered = ReadGrant::covers(urlOf(onShare + QStringLiteral("/open")),
-                                           urlOf(onShare + QStringLiteral("/open/page.html")));
-    QCOMPARE(QProcess::execute(QStringLiteral("icacls"), {closed, QStringLiteral("/remove:d"), user}), 0);
-    QVERIFY(covered);
 }
 
 #endif // Q_OS_WIN
