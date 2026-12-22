@@ -54,7 +54,8 @@ QString fullPath(const QString &path)
         full.chop(1);
     // Any colon but the drive's names a stream inside a file, and a shortcut
     // makes Chromium open whatever it points to.
-    if (volume.isEmpty() || full.indexOf(QLatin1Char(':'), 2) >= 0)
+    if (volume.isEmpty() || full.indexOf(QLatin1Char(':'), 2) >= 0
+        || full.endsWith(QLatin1String(".lnk"), Qt::CaseInsensitive))
         return {};
     return full.replace(0, volume.size(), volume.toLower());
 }
@@ -63,13 +64,9 @@ QString fullPath(const QString &path)
 // are resolved. It starts with the device, so a drive needs no letter.
 QString nameOf(HANDLE file)
 {
-    const auto nameAs = [file](DWORD form) {
-        return filledBy([file, form](wchar_t *buffer, DWORD size) {
-            return GetFinalPathNameByHandleW(file, buffer, size, form | VOLUME_NAME_NT);
-        });
-    };
-    QString name = nameAs(FILE_NAME_NORMALIZED);
-    // On a share this fails when the user may not open one of the directories above.
+    QString name = filledBy([file](wchar_t *buffer, DWORD size) {
+        return GetFinalPathNameByHandleW(file, buffer, size, FILE_NAME_NORMALIZED | VOLUME_NAME_NT);
+    });
     while (name.endsWith(QLatin1Char('\\')))
         name.chop(1);
     return name;
@@ -102,7 +99,7 @@ QString resolvedPath(const QString &path)
         if (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND)
             return {};
         // A link to nowhere cannot be opened, but has attributes of its own.
-        if (existing.size() == volumeSize)
+        if (existing.size() == volumeSize || GetFileAttributesW(wide(opened)) != INVALID_FILE_ATTRIBUTES)
             return {};
         const qsizetype slash = existing.lastIndexOf(QLatin1Char('\\'));
         rest.prepend(existing.mid(slash));
