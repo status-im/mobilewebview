@@ -45,7 +45,7 @@ jobs:
           cmake -S trials/windows -B build -A x64 -DCMAKE_PREFIX_PATH="$(cygpath -m "$PWD")/qt/$QT_VERSION/msvc2022_64"
           cmake --build build --config Release
       - name: Run
-        continue-on-error: true
+        if: ${{ !cancelled() }}
         run: |
           export PATH="$PWD/qt/$QT_VERSION/msvc2022_64/bin:$PATH"
           python trials/run.py build/Release/trial.exe out scale-1 scale-1.5
@@ -83,7 +83,7 @@ jobs:
           cmake -S trials/linux -B build -G Ninja -DCMAKE_PREFIX_PATH="$PWD/qt/$QT_VERSION/gcc_64"
           cmake --build build
       - name: Run on the machine as it is
-        continue-on-error: true
+        if: ${{ !cancelled() }}
         run: trials/linux/desktop.sh plain python3 trials/run.py build/trial out sandbox-if-allowed
       - name: Allow the sandbox the way Ubuntu does for its own browsers
         run: |
@@ -98,10 +98,10 @@ jobs:
           EOF
           sudo apparmor_parser -r /etc/apparmor.d/trial
       - name: Run
-        continue-on-error: true
+        if: ${{ !cancelled() }}
         run: trials/linux/desktop.sh plain python3 trials/run.py build/trial out scale-1 scale-1.5 no-sandbox window-first
       - name: Run in a GNOME session on Wayland
-        continue-on-error: true
+        if: ${{ !cancelled() }}
         run: trials/linux/desktop.sh gnome python3 trials/run.py build/trial out/gnome scale-1 scale-1.5
       - uses: actions/upload-artifact@v4
         if: always()

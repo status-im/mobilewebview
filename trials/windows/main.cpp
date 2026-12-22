@@ -350,9 +350,9 @@ void bridgeTrial(const QString &base)
     report("user-script-in-frames", notes.count(QStringLiteral("=string")) == 2, notes);
 }
 
-// The page is a child window of another process. While it has the focus, Qt has
-// to stay active, as it does on macOS. Then Qt does not see the focus leave the
-// program either, so that is told by hand.
+// The page is a child window of another process. The application has to stay active
+// while the page has the focus, so Qt does not learn about that move. After that it
+// misses the next ones too, so leaving the program and coming back is told by hand.
 class StayActive : public QAbstractNativeEventFilter
 {
 public:
@@ -363,6 +363,8 @@ public:
             return false;
         if (event->message == WM_ACTIVATE && LOWORD(event->wParam) == WA_INACTIVE)
             QWindowSystemInterface::handleFocusWindowChanged(nullptr, Qt::ActiveWindowFocusReason);
+        if (event->message == WM_SETFOCUS)
+            QWindowSystemInterface::handleFocusWindowChanged(view, Qt::ActiveWindowFocusReason);
         return event->message == WM_KILLFOCUS && IsChild(event->hwnd, HWND(event->wParam));
     }
 };
@@ -390,6 +392,7 @@ void activeTrial()
 void focusTrial(const QString &base)
 {
     go(base + QStringLiteral("/plain"));
+    settle(1000); // WebView2 131 drops a press right after a load
     auto *field = view->rootObject()->findChild<QQuickItem *>(QStringLiteral("field"));
     const auto typed = [] { return page(QStringLiteral("document.getElementById('i').value")).toString(); };
     const auto fieldText = [field] { return field->property("text").toString(); };

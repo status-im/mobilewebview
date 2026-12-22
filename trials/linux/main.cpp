@@ -259,8 +259,8 @@ void bridgeTrial(const QString &base)
     report("user-script-in-frames", notes.count(QStringLiteral("=string")) == 2, notes);
 }
 
-// The page is a child of the Qt window. X says so when the focus goes there,
-// and Qt has to stay active, as it does on macOS.
+// The page is a child of the Qt window, and X says so when the focus goes there.
+// The application has to stay active, so Qt does not learn about that move.
 class StayActive : public QAbstractNativeEventFilter
 {
 public:
