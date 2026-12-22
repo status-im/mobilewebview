@@ -1297,7 +1297,7 @@ void MobileWebViewBackendCommonTest::loadFileUrlAgreesWithTheSharedReadGrantCase
             disagreed.append(line);
         ++checked;
     }
-    QCOMPARE(disagreed, QStringList());
+    QVERIFY2(disagreed.isEmpty(), qPrintable(disagreed.join(QLatin1Char('\n'))));
     QVERIFY(checked > 10);
 }
 
