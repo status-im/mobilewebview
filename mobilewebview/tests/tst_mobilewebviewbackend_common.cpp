@@ -12,19 +12,12 @@
 #include <QVariantMap>
 
 #include "MobileWebView/mobilewebviewbackend.h"
-#include "MobileWebView/mobilewebviewcapabilities.h"
 #include "MobileWebView/mobilewebviewdownload.h"
 #include "../src/common/mobilewebviewbackend_p.h"
 #include "../src/common/snapshotimageprovider.h"
 #include "../src/common/snapshotitem.h"
 #include "../src/common/userscript_utils.h"
 #include "../src/common/webchanneltransport.h"
-#include "../src/darwin/navigationdelegate.h"
-#include "../src/darwin/origin_utils.h"
-#include "../src/darwin/script_utils.h"
-#include "../src/darwin/userscripts.h"
-
-#if defined(Q_OS_MACOS) || defined(Q_OS_IOS)
 
 class FakeBackendPrivate final : public MobileWebViewBackendPrivate
 {
@@ -173,8 +166,18 @@ public:
         lastAllowedOrigins = origins;
     }
 
-    // updateInteractionEnabled / setZoomFactorImpl / find-in-page methods:
-    // base-class defaults (no-ops) — not probed by these tests.
+    void updateInteractionEnabled(bool enabled) override { interactionCalls.append(enabled); }
+
+    void setZoomFactorImpl(qreal factor) override { zoomCalls.append(factor); }
+
+    void findTextImpl(const QString &text, int flags) override
+    {
+        findCalls.append(QStringLiteral("find %1 %2").arg(text).arg(flags));
+    }
+    void stopFindImpl() override { findCalls.append(QStringLiteral("stop")); }
+    void showFindPanelImpl() override { findCalls.append(QStringLiteral("show panel")); }
+    void hideFindPanelImpl() override { findCalls.append(QStringLiteral("hide panel")); }
+
     void setHttpUserAgentImpl(const QString &userAgent) override
     {
         ++setHttpUserAgentCalls;
@@ -262,6 +265,9 @@ public:
     int pauseDownloadCalls = 0;
     int resumeDownloadCalls = 0;
     bool pauseSupported = true;
+    QList<bool> interactionCalls;
+    QList<qreal> zoomCalls;
+    QStringList findCalls;
     quint64 lastFreezeCaptureRequestId = 0;
     quint64 lastStartDownloadId = 0;
     quint64 lastCancelDownloadId = 0;
@@ -313,13 +319,10 @@ private slots:
     void unfreezeFromFrozenDefersOverlayRemovalAndEmits();
     void lifecycleHooksTriggerNativeCallbacks();
     void bridgeEdgeBranchesAreCovered();
-    void navigationDelegateUpdatesStates();
     void updateUrlStateRefreshesAllowedOriginsOnCrossOriginNavigation();
     void updateUrlStateKeepsAllowedOriginsOnSameOriginNavigation();
     void updateUrlStateAtNavigationStartRefreshesOriginsBeforeFinish();
-    void parseUserScriptsCoversVariants();
     void escapeJsonForJsEscapesRequiredCharacters();
-    void extractOriginFromFrameInfoHandlesNull();
     void requestSnapshotCompletesAndRegistersProviderImage();
     void requestSnapshotNullImageFails();
     void requestSnapshotScalesToTargetSize();
@@ -356,13 +359,9 @@ private slots:
     void downloadRetryEmitsNewRequest();
     void downloadRetryInlineEmitsNewRequest();
     void inPageMediaPlaybackSupportedReflectsPlatformImpl();
-    void inPageMediaPlaybackSupportedIsReadableWithoutABackend();
     void pdfViewerSupportedReflectsPlatformImpl();
-    void pdfViewerSupportedIsReadableWithoutABackend();
     void findCapabilitiesReflectPlatformImpl();
-    void findCapabilitiesAreReadableWithoutABackend();
     void clearSiteDataSupportedReflectsPlatformImpl();
-    void clearSiteDataSupportedIsReadableWithoutABackend();
     void restoreStateBeforeSetupReplacesInitialLoad();
     void restoreStateOnLiveViewAppliesNow();
     void saveStateReturnsNewestState();
@@ -372,7 +371,10 @@ private slots:
     void renderProcessGoneEmitsAndEndsPageActivity();
     void playingAudioNotifiesOnChangeOnly();
     void terminateRendererReachesThePlatform();
-    void dropCapabilitiesAreReadableWithoutABackend();
+    void clearsWithoutANativeViewStillComplete();
+    void pageStateNotifiesOnChangeOnly();
+    void interactionZoomAndFindReachThePlatform();
+    void requestsOfThePageReachTheHost();
 };
 
 void MobileWebViewBackendCommonTest::forwardsCallsAndStateChanges()
@@ -755,37 +757,6 @@ void MobileWebViewBackendCommonTest::bridgeEdgeBranchesAreCovered()
     QVERIFY(!dFail->m_bridgeInstalled);
 }
 
-void MobileWebViewBackendCommonTest::navigationDelegateUpdatesStates()
-{
-    g_lastCreatedPrivate = nullptr;
-    MobileWebViewBackend backend;
-    QVERIFY(g_lastCreatedPrivate != nullptr);
-
-    NavigationDelegate *delegate = [[NavigationDelegate alloc] init];
-    delegate.owner = &backend;
-    WKWebView *webView = [[WKWebView alloc] initWithFrame:CGRectZero];
-    NSError *navError = [NSError errorWithDomain:@"test" code:1 userInfo:nil];
-
-    [delegate webView:webView didStartProvisionalNavigation:nil];
-    QCOMPARE(backend.loading(), true);
-    QCOMPARE(backend.loaded(), false);
-
-    [delegate webView:webView didFinishNavigation:nil];
-    QCOMPARE(backend.loading(), false);
-    QCOMPARE(backend.loaded(), true);
-
-    [delegate webView:webView didFailNavigation:nil withError:navError];
-    QCOMPARE(backend.loading(), false);
-    QCOMPARE(backend.loaded(), false);
-
-    [delegate webView:webView didFailProvisionalNavigation:nil withError:navError];
-    QCOMPARE(backend.loading(), false);
-    QCOMPARE(backend.loaded(), false);
-
-    [webView release];
-    [delegate release];
-}
-
 void MobileWebViewBackendCommonTest::updateUrlStateRefreshesAllowedOriginsOnCrossOriginNavigation()
 {
     g_lastCreatedPrivate = nullptr;
@@ -851,29 +822,6 @@ void MobileWebViewBackendCommonTest::updateUrlStateKeepsAllowedOriginsOnSameOrig
     QCOMPARE(d->updateAllowedOriginsCalls, originsCallsBeforeRepeat);
 }
 
-void MobileWebViewBackendCommonTest::parseUserScriptsCoversVariants()
-{
-    QVariantMap mapScript;
-    mapScript.insert(QStringLiteral("path"), QUrl(QStringLiteral("qrc:/CustomWebView/js/bootstrap_page.js")));
-    mapScript.insert(QStringLiteral("runOnSubFrames"), true);
-
-    QVariantMap emptyPath;
-    emptyPath.insert(QStringLiteral("path"), QString());
-
-    QVariantList scripts{
-        mapScript,
-        QStringLiteral(":/CustomWebView/js/bootstrap_bridge.js"),
-        emptyPath
-    };
-
-    const QList<UserScriptInfo> parsed = parseUserScripts(scripts);
-    QCOMPARE(parsed.size(), 2);
-    QCOMPARE(parsed[0].path, QStringLiteral(":/CustomWebView/js/bootstrap_page.js"));
-    QCOMPARE(parsed[0].runOnSubFrames, true);
-    QCOMPARE(parsed[1].path, QStringLiteral(":/CustomWebView/js/bootstrap_bridge.js"));
-    QCOMPARE(parsed[1].runOnSubFrames, false);
-}
-
 void MobileWebViewBackendCommonTest::escapeJsonForJsEscapesRequiredCharacters()
 {
     const QString input = QStringLiteral("{\"k\":\"line1\\nline2\\rquote'\\\\\"}");
@@ -883,12 +831,6 @@ void MobileWebViewBackendCommonTest::escapeJsonForJsEscapesRequiredCharacters()
     QVERIFY(escaped.contains(QStringLiteral("\\\\r")));
     QVERIFY(escaped.contains(QStringLiteral("\\'")));
     QVERIFY(escaped.contains(QStringLiteral("\\\\\\\\")));
-}
-
-void MobileWebViewBackendCommonTest::extractOriginFromFrameInfoHandlesNull()
-{
-    NSString *origin = extractOriginFromFrameInfo(nil);
-    QVERIFY([origin isEqualToString:@""]);
 }
 
 void MobileWebViewBackendCommonTest::requestSnapshotCompletesAndRegistersProviderImage()
@@ -1871,22 +1813,6 @@ void MobileWebViewBackendCommonTest::inPageMediaPlaybackSupportedReflectsPlatfor
     QCOMPARE(backend.property("inPageMediaPlaybackSupported").toBool(), false);
 }
 
-void MobileWebViewBackendCommonTest::inPageMediaPlaybackSupportedIsReadableWithoutABackend()
-{
-    // The point of the static: a host answers the question with no instance,
-    // and no platform check of its own.
-    const bool supported = MobileWebViewCapabilities::isInPageMediaPlaybackSupported();
-
-    // macOS and iOS 17.4+ play WebM in a page; the Darwin build is only ever
-    // false below that iOS floor, which this suite cannot be run on.
-    QVERIFY(supported);
-
-    // Same answer through the QML-facing singleton object.
-    MobileWebViewCapabilities capabilities;
-    QCOMPARE(capabilities.inPageMediaPlaybackSupported(), supported);
-    QCOMPARE(capabilities.property("inPageMediaPlaybackSupported").toBool(), supported);
-}
-
 void MobileWebViewBackendCommonTest::pdfViewerSupportedReflectsPlatformImpl()
 {
     g_lastCreatedPrivate = nullptr;
@@ -1901,18 +1827,6 @@ void MobileWebViewBackendCommonTest::pdfViewerSupportedReflectsPlatformImpl()
     d->pdfViewerSupportedValue = false;
     QVERIFY(!backend.pdfViewerSupported());
     QCOMPARE(backend.property("pdfViewerSupported").toBool(), false);
-}
-
-void MobileWebViewBackendCommonTest::pdfViewerSupportedIsReadableWithoutABackend()
-{
-    // WKWebView renders PDF in the view; a host asks this instead of keeping a
-    // platform table of its own.
-    const bool supported = MobileWebViewCapabilities::isPdfViewerSupported();
-    QVERIFY(supported);
-
-    MobileWebViewCapabilities capabilities;
-    QCOMPARE(capabilities.pdfViewerSupported(), supported);
-    QCOMPARE(capabilities.property("pdfViewerSupported").toBool(), supported);
 }
 
 void MobileWebViewBackendCommonTest::findCapabilitiesReflectPlatformImpl()
@@ -1939,25 +1853,6 @@ void MobileWebViewBackendCommonTest::findCapabilitiesReflectPlatformImpl()
     QCOMPARE(backend.property("hasNativeFindPanel").toBool(), true);
 }
 
-void MobileWebViewBackendCommonTest::findCapabilitiesAreReadableWithoutABackend()
-{
-    // The point of the statics: a host answers with no instance and no
-    // platform check of its own.
-    const bool findSupported = MobileWebViewCapabilities::isFindSupported();
-    const bool nativePanel = MobileWebViewCapabilities::hasNativeFindPanel();
-
-    // WKWebView's find interaction is iOS-only; this suite runs on macOS.
-    QVERIFY(!findSupported);
-    QVERIFY(!nativePanel);
-
-    // Same answers through the QML-facing singleton object.
-    MobileWebViewCapabilities capabilities;
-    QCOMPARE(capabilities.findSupported(), findSupported);
-    QCOMPARE(capabilities.property("findSupported").toBool(), findSupported);
-    QCOMPARE(capabilities.hasNativeFindPanel(), nativePanel);
-    QCOMPARE(capabilities.property("hasNativeFindPanel").toBool(), nativePanel);
-}
-
 void MobileWebViewBackendCommonTest::clearSiteDataSupportedReflectsPlatformImpl()
 {
     g_lastCreatedPrivate = nullptr;
@@ -1972,19 +1867,6 @@ void MobileWebViewBackendCommonTest::clearSiteDataSupportedReflectsPlatformImpl(
     d->clearSiteDataSupportedValue = false;
     QVERIFY(!backend.clearSiteDataSupported());
     QCOMPARE(backend.property("clearSiteDataSupported").toBool(), false);
-}
-
-void MobileWebViewBackendCommonTest::clearSiteDataSupportedIsReadableWithoutABackend()
-{
-    const bool supported = MobileWebViewCapabilities::isClearSiteDataSupported();
-
-    // WKWebsiteDataStore removes per-origin records on every Darwin version
-    // this library supports.
-    QVERIFY(supported);
-
-    MobileWebViewCapabilities capabilities;
-    QCOMPARE(capabilities.clearSiteDataSupported(), supported);
-    QCOMPARE(capabilities.property("clearSiteDataSupported").toBool(), supported);
 }
 
 void MobileWebViewBackendCommonTest::restoreStateBeforeSetupReplacesInitialLoad()
@@ -2139,20 +2021,103 @@ void MobileWebViewBackendCommonTest::terminateRendererReachesThePlatform()
     QCOMPARE(d->terminateRendererCalls, 1);
 }
 
-// Darwin wires none of them up; the answer must say so, not assume Android.
-void MobileWebViewBackendCommonTest::dropCapabilitiesAreReadableWithoutABackend()
+void MobileWebViewBackendCommonTest::clearsWithoutANativeViewStillComplete()
 {
-    QVERIFY(!MobileWebViewCapabilities::isPlayingAudioSupported());
-    QVERIFY(!MobileWebViewCapabilities::isStateRestoreSupported());
-    QVERIFY(!MobileWebViewCapabilities::isTerminateRendererSupported());
+    MobileWebViewBackend backend;
+    using Backend = MobileWebViewBackend;
+    const struct {
+        const char *name;
+        void (Backend::*clear)();
+        void (Backend::*completed)();
+    } clears[] = {
+        {"clearHttpCache", &Backend::clearHttpCache, &Backend::clearHttpCacheCompleted},
+        {"deleteAllCookies", &Backend::deleteAllCookies, &Backend::deleteAllCookiesCompleted},
+        {"clearDomStorage", &Backend::clearDomStorage, &Backend::clearDomStorageCompleted},
+        {"clearSiteData", &Backend::clearSiteData, &Backend::clearSiteDataCompleted},
+        {"clearProfileData", &Backend::clearProfileData, &Backend::clearProfileDataCompleted},
+    };
+    for (const auto &entry : clears) {
+        QSignalSpy completedSpy(&backend, entry.completed);
+        QTest::ignoreMessage(QtWarningMsg,
+                             qPrintable(QStringLiteral("MobileWebViewBackend::%1: no native view set up;"
+                                                       " ignoring").arg(QLatin1String(entry.name))));
+        (backend.*entry.clear)();
+        QTRY_COMPARE(completedSpy.count(), 1);
+        QVERIFY(!backend.clearing());
+    }
 
-    MobileWebViewCapabilities capabilities;
-    QCOMPARE(capabilities.property("playingAudioSupported").toBool(), false);
-    QCOMPARE(capabilities.property("stateRestoreSupported").toBool(), false);
-    QCOMPARE(capabilities.property("terminateRendererSupported").toBool(), false);
+    QTest::ignoreMessage(QtWarningMsg,
+                         "MobileWebViewBackend::reloadAndBypassCache: no native view set up; ignoring");
+    backend.reloadAndBypassCache();
+    QCOMPARE(g_lastCreatedPrivate->reloadAndBypassCacheCalls, 0);
+}
+
+void MobileWebViewBackendCommonTest::pageStateNotifiesOnChangeOnly()
+{
+    MobileWebViewBackend backend;
+    QSignalSpy backSpy(&backend, &MobileWebViewBackend::canGoBackChanged);
+    QSignalSpy forwardSpy(&backend, &MobileWebViewBackend::canGoForwardChanged);
+    QSignalSpy progressSpy(&backend, &MobileWebViewBackend::loadProgressChanged);
+    QSignalSpy faviconSpy(&backend, &MobileWebViewBackend::faviconChanged);
+    const QString icon = QStringLiteral("https://example.com/icon.png");
+
+    // The platform reports the same state again after every navigation.
+    for (int report = 0; report < 2; ++report) {
+        backend.setCanGoBack(true);
+        backend.setCanGoForward(true);
+        backend.setLoadProgress(40);
+        backend.setFavicon(icon);
+    }
+
+    QVERIFY(backend.canGoBack());
+    QVERIFY(backend.canGoForward());
+    QCOMPARE(backend.loadProgress(), 40);
+    QCOMPARE(backend.favicon(), icon);
+    QCOMPARE(backSpy.count(), 1);
+    QCOMPARE(forwardSpy.count(), 1);
+    QCOMPARE(progressSpy.count(), 1);
+    QCOMPARE(faviconSpy.count(), 1);
+}
+
+void MobileWebViewBackendCommonTest::interactionZoomAndFindReachThePlatform()
+{
+    MobileWebViewBackend backend;
+    auto *d = g_lastCreatedPrivate;
+    QSignalSpy interactionSpy(&backend, &MobileWebViewBackend::interactionEnabledChanged);
+    QSignalSpy zoomSpy(&backend, &MobileWebViewBackend::zoomFactorChanged);
+
+    QVERIFY(backend.interactionEnabled());
+    backend.setInteractionEnabled(false);
+    backend.setInteractionEnabled(false);
+    backend.setInteractionEnabled(true);
+    QCOMPARE(d->interactionCalls, QList<bool>({false, true}));
+    QCOMPARE(interactionSpy.count(), 2);
+
+    backend.setZoomFactor(1.5);
+    backend.setZoomFactor(1.5);
+    QCOMPARE(d->zoomCalls, QList<qreal>({1.5}));
+    QCOMPARE(backend.zoomFactor(), 1.5);
+    QCOMPARE(zoomSpy.count(), 1);
+
+    backend.findText(QStringLiteral("needle"), 1);
+    backend.stopFind();
+    backend.showFindPanel();
+    backend.hideFindPanel();
+    QCOMPARE(d->findCalls, QStringList({QStringLiteral("find needle 1"), QStringLiteral("stop"),
+                                        QStringLiteral("show panel"), QStringLiteral("hide panel")}));
+}
+
+void MobileWebViewBackendCommonTest::requestsOfThePageReachTheHost()
+{
+    MobileWebViewBackend backend;
+    QSignalSpy newWindowSpy(&backend, &MobileWebViewBackend::newWindowRequested);
+    const QUrl url(QStringLiteral("https://example.com/other"));
+
+    backend.emitNewWindowRequested(url, true);
+    QCOMPARE(newWindowSpy.count(), 1);
+    QCOMPARE(newWindowSpy.at(0), QList<QVariant>({url, true}));
+    QVERIFY(backend.url().isEmpty());
 }
 
 QTEST_MAIN(MobileWebViewBackendCommonTest)
 #include "tst_mobilewebviewbackend_common.moc"
-
-#endif

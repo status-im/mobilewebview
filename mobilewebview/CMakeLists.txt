@@ -101,8 +101,6 @@ set(MOBILEWEBVIEW_DARWIN_SOURCES
     src/darwin/userscripts.mm
     src/darwin/origin_utils.h
     src/darwin/origin_utils.mm
-    src/darwin/script_utils.h
-    src/darwin/script_utils.mm
     src/darwin/dispatch_utils.h
 )
 

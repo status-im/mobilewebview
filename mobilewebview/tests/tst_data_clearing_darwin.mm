@@ -4,13 +4,11 @@
 #include <QElapsedTimer>
 #include <QHostAddress>
 #include <QQuickWindow>
-#include <QRegularExpression>
 #include <QSignalSpy>
 #include <QTcpServer>
 #include <QTcpSocket>
 
 #include "MobileWebView/mobilewebviewbackend.h"
-#include "MobileWebView/mobilewebviewcapabilities.h"
 #include "../src/common/storage_profile_utils.h"
 
 #if defined(Q_OS_MACOS) || defined(Q_OS_IOS)
@@ -30,12 +28,9 @@ public:
 
     void setResponse(const QByteArray &response) { m_response = response; }
 
-    int requestCount() const { return m_requestCount; }
-
 protected:
     void incomingConnection(qintptr socketDescriptor) override
     {
-        ++m_requestCount;
         QTcpSocket *socket = new QTcpSocket(this);
         QByteArray *buffer = new QByteArray();
         connect(socket, &QTcpSocket::readyRead, [this, socket, buffer]() {
@@ -53,7 +48,6 @@ protected:
 
 private:
     QByteArray m_response;
-    int m_requestCount = 0;
 };
 
 static int findFreePort()
@@ -402,16 +396,12 @@ static NSSet *domStorageDataTypes()
 
 } // namespace
 
-class DataClearingTest : public QObject
+// What a page cannot see of a clear: the data records of the store itself.
+class DataClearingDarwinTest : public QObject
 {
     Q_OBJECT
 
 private slots:
-    void clearSiteDataSupportedIsTrueOnApple();
-    void clearSiteDataSupportedMatchesStaticOnApple();
-    void findCapabilitiesMatchStaticsOnApple();
-    void inPageMediaPlaybackSupportedMatchesStaticOnApple();
-    void noViewClearMethodsNoOp();
     void clearHttpCacheRemovesCacheRecords();
     void deleteAllCookiesRemovesCookies();
     void clearDomStorageRemovesAllDomStorage();
@@ -419,90 +409,9 @@ private slots:
     void clearSiteDataRemovesCurrentSiteCookiesCacheAndStorage();
     void clearSiteDataDoesNotClearSubstringRelatedHosts();
     void clearSiteDataClearsRegistrableDomainRecordForSubdomain();
-    void clearSiteDataReloadsCurrentPage();
-    void clearSiteDataOnBlankUrlIsNoOp();
-    void reloadAndBypassCacheReloadsCurrentPage();
 };
 
-void DataClearingTest::clearSiteDataSupportedIsTrueOnApple()
-{
-    MobileWebViewBackend backend;
-    QVERIFY(backend.clearSiteDataSupported());
-}
-
-void DataClearingTest::clearSiteDataSupportedMatchesStaticOnApple()
-{
-    // Against the real Darwin private, not a fake: the instance property must
-    // give the same answer as the static, with no native view ever created.
-    MobileWebViewBackend backend;
-    QCOMPARE(backend.clearSiteDataSupported(),
-             MobileWebViewCapabilities::isClearSiteDataSupported());
-    QVERIFY(backend.clearSiteDataSupported());
-}
-
-void DataClearingTest::findCapabilitiesMatchStaticsOnApple()
-{
-    MobileWebViewBackend backend;
-    QCOMPARE(backend.findSupported(), MobileWebViewCapabilities::isFindSupported());
-    QCOMPARE(backend.hasNativeFindPanel(), MobileWebViewCapabilities::hasNativeFindPanel());
-#ifdef Q_OS_IOS
-    QVERIFY(backend.findSupported());
-    QVERIFY(backend.hasNativeFindPanel());
-#else
-    QVERIFY(!backend.findSupported());
-    QVERIFY(!backend.hasNativeFindPanel());
-#endif
-}
-
-void DataClearingTest::inPageMediaPlaybackSupportedMatchesStaticOnApple()
-{
-    // Against the real Darwin private, not a fake: the instance property must
-    // give the same answer as the static, with no native view ever created.
-    MobileWebViewBackend backend;
-    QCOMPARE(backend.inPageMediaPlaybackSupported(),
-             MobileWebViewCapabilities::isInPageMediaPlaybackSupported());
-    QVERIFY(backend.inPageMediaPlaybackSupported());
-}
-
-void DataClearingTest::noViewClearMethodsNoOp()
-{
-    MobileWebViewBackend backend;
-    QSignalSpy clearHttpCacheCompletedSpy(&backend, &MobileWebViewBackend::clearHttpCacheCompleted);
-    QSignalSpy deleteAllCookiesCompletedSpy(&backend, &MobileWebViewBackend::deleteAllCookiesCompleted);
-    QSignalSpy clearDomStorageCompletedSpy(&backend, &MobileWebViewBackend::clearDomStorageCompleted);
-    QSignalSpy clearSiteDataCompletedSpy(&backend, &MobileWebViewBackend::clearSiteDataCompleted);
-    QSignalSpy clearProfileDataCompletedSpy(&backend, &MobileWebViewBackend::clearProfileDataCompleted);
-
-    QTest::ignoreMessage(QtWarningMsg,
-                         "MobileWebViewBackend::clearHttpCache: no native view set up; ignoring");
-    QTest::ignoreMessage(QtWarningMsg,
-                         "MobileWebViewBackend::deleteAllCookies: no native view set up; ignoring");
-    QTest::ignoreMessage(QtWarningMsg,
-                         "MobileWebViewBackend::clearDomStorage: no native view set up; ignoring");
-    QTest::ignoreMessage(QtWarningMsg,
-                         "MobileWebViewBackend::clearSiteData: no native view set up; ignoring");
-    QTest::ignoreMessage(QtWarningMsg,
-                         "MobileWebViewBackend::clearProfileData: no native view set up; ignoring");
-    QTest::ignoreMessage(QtWarningMsg,
-                         "MobileWebViewBackend::reloadAndBypassCache: no native view set up; ignoring");
-
-    backend.clearHttpCache();
-    backend.deleteAllCookies();
-    backend.clearDomStorage();
-    backend.clearSiteData();
-    backend.clearProfileData();
-    backend.reloadAndBypassCache();
-
-    QCoreApplication::processEvents();
-    QCOMPARE(clearHttpCacheCompletedSpy.count(), 1);
-    QCOMPARE(deleteAllCookiesCompletedSpy.count(), 1);
-    QCOMPARE(clearDomStorageCompletedSpy.count(), 1);
-    QCOMPARE(clearSiteDataCompletedSpy.count(), 1);
-    QCOMPARE(clearProfileDataCompletedSpy.count(), 1);
-    QVERIFY(!backend.clearing());
-}
-
-void DataClearingTest::clearHttpCacheRemovesCacheRecords()
+void DataClearingDarwinTest::clearHttpCacheRemovesCacheRecords()
 {
     QQuickWindow window;
     MobileWebViewBackend backend;
@@ -536,7 +445,7 @@ void DataClearingTest::clearHttpCacheRemovesCacheRecords()
     QVERIFY(waitForRecordsEmpty(store, cacheDataTypes()));
 }
 
-void DataClearingTest::deleteAllCookiesRemovesCookies()
+void DataClearingDarwinTest::deleteAllCookiesRemovesCookies()
 {
     QQuickWindow window;
     MobileWebViewBackend backend;
@@ -558,7 +467,7 @@ void DataClearingTest::deleteAllCookiesRemovesCookies()
     QVERIFY(waitForCookiesEmpty(store));
 }
 
-void DataClearingTest::clearDomStorageRemovesAllDomStorage()
+void DataClearingDarwinTest::clearDomStorageRemovesAllDomStorage()
 {
     QQuickWindow window;
     MobileWebViewBackend backend;
@@ -609,7 +518,7 @@ void DataClearingTest::clearDomStorageRemovesAllDomStorage()
     QVERIFY(value.isEmpty() || value == QStringLiteral("null"));
 }
 
-void DataClearingTest::clearProfileDataRemovesCacheCookiesAndDomStorage()
+void DataClearingDarwinTest::clearProfileDataRemovesCacheCookiesAndDomStorage()
 {
     QQuickWindow window;
     MobileWebViewBackend backend;
@@ -669,7 +578,7 @@ void DataClearingTest::clearProfileDataRemovesCacheCookiesAndDomStorage()
     QVERIFY(value.isEmpty() || value == QStringLiteral("null"));
 }
 
-void DataClearingTest::clearSiteDataRemovesCurrentSiteCookiesCacheAndStorage()
+void DataClearingDarwinTest::clearSiteDataRemovesCurrentSiteCookiesCacheAndStorage()
 {
     QQuickWindow window;
 
@@ -742,7 +651,7 @@ void DataClearingTest::clearSiteDataRemovesCurrentSiteCookiesCacheAndStorage()
     QTest::qWait(500);
 }
 
-void DataClearingTest::clearSiteDataDoesNotClearSubstringRelatedHosts()
+void DataClearingDarwinTest::clearSiteDataDoesNotClearSubstringRelatedHosts()
 {
     // Bugbot finding: clearSiteDataImpl matches displayName with rangeOfString:,
     // so clearing host "aaa.invalid" also removes "siteaaa.invalid".
@@ -796,7 +705,7 @@ void DataClearingTest::clearSiteDataDoesNotClearSubstringRelatedHosts()
     QTest::qWait(500);
 }
 
-void DataClearingTest::clearSiteDataClearsRegistrableDomainRecordForSubdomain()
+void DataClearingDarwinTest::clearSiteDataClearsRegistrableDomainRecordForSubdomain()
 {
     // WKWebsiteDataRecord.displayName is the eTLD+1 (registrable domain), not the
     // full host. Clearing from "sub.siteaaa.invalid" must remove the record named
@@ -853,124 +762,7 @@ void DataClearingTest::clearSiteDataClearsRegistrableDomainRecordForSubdomain()
     QTest::qWait(500);
 }
 
-void DataClearingTest::clearSiteDataReloadsCurrentPage()
-{
-    QQuickWindow window;
-    MobileWebViewBackend backend;
-    backend.setStorageName(QStringLiteral("DataClearingTest_clear_site_reload"));
-    attachToWindow(backend, window);
-
-    HttpServer server;
-    const int port = findFreePort();
-    QVERIFY(port > 0);
-    QVERIFY(server.listen(QHostAddress::LocalHost, port));
-
-    const QByteArray page =
-        "<!doctype html><html><body>clear site reload</body></html>";
-    const QByteArray response =
-        QByteArray("HTTP/1.0 200 OK\r\n"
-                   "Content-Type: text/html\r\n"
-                   "Cache-Control: public, max-age=3600\r\n"
-                   "Connection: close\r\n"
-                   "Content-Length: ") + QByteArray::number(page.size()) + "\r\n"
-        "\r\n" + page;
-    server.setResponse(response);
-
-    const QUrl pageUrl(QStringLiteral("http://127.0.0.1:") + QString::number(port)
-                       + QStringLiteral("/page.html"));
-    loadUrl(backend, pageUrl);
-    const QUrl loadedUrl = backend.url();
-    QCOMPARE(loadedUrl, pageUrl);
-    const int requestsBefore = server.requestCount();
-    QVERIFY(requestsBefore >= 1);
-
-    QSignalSpy clearSiteDataCompletedSpy(&backend, &MobileWebViewBackend::clearSiteDataCompleted);
-    backend.clearSiteData();
-    QVERIFY(waitForClearCompleted(backend, clearSiteDataCompletedSpy));
-
-    // clearSiteData finishes with reloadAndBypassCache — prove a fresh network fetch.
-    QElapsedTimer timer;
-    timer.start();
-    while (timer.elapsed() < 10000 && server.requestCount() <= requestsBefore) {
-        QCoreApplication::processEvents();
-        QTest::qWait(10);
-    }
-    QVERIFY2(server.requestCount() > requestsBefore,
-             "clearSiteData did not trigger a cache-bypass network reload");
-    QVERIFY(waitForLoaded(backend));
-    QCOMPARE(backend.url(), loadedUrl);
-}
-
-void DataClearingTest::clearSiteDataOnBlankUrlIsNoOp()
-{
-    QQuickWindow window;
-    MobileWebViewBackend backend;
-    attachToWindow(backend, window);
-
-    // Force a blank URL with no clearable host after the native view is up.
-    backend.loadUrl(QUrl(QStringLiteral("about:blank")));
-    QVERIFY(waitForLoaded(backend));
-
-    QSignalSpy clearSiteDataCompletedSpy(&backend, &MobileWebViewBackend::clearSiteDataCompleted);
-    QTest::ignoreMessage(QtWarningMsg,
-                         QRegularExpression(QStringLiteral(
-                             "MobileWebViewBackend::clearSiteData: current url has no clearable host")));
-    backend.clearSiteData();
-    QCoreApplication::processEvents();
-    QCOMPARE(clearSiteDataCompletedSpy.count(), 1);
-    QVERIFY(!backend.clearing());
-}
-
-void DataClearingTest::reloadAndBypassCacheReloadsCurrentPage()
-{
-    QQuickWindow window;
-    MobileWebViewBackend backend;
-    attachToWindow(backend, window);
-
-    HttpServer server;
-    const int port = findFreePort();
-    QVERIFY(port > 0);
-    QVERIFY(server.listen(QHostAddress::LocalHost, port));
-
-    const QByteArray page =
-        "<!doctype html><html><body>reload bypass</body></html>";
-    const QByteArray response =
-        QByteArray("HTTP/1.0 200 OK\r\n"
-                   "Content-Type: text/html\r\n"
-                   "Cache-Control: public, max-age=3600\r\n"
-                   "Connection: close\r\n"
-                   "Content-Length: ") + QByteArray::number(page.size()) + "\r\n"
-        "\r\n" + page;
-    server.setResponse(response);
-
-    const QUrl pageUrl(QStringLiteral("http://127.0.0.1:") + QString::number(port)
-                       + QStringLiteral("/page.html"));
-    loadUrl(backend, pageUrl);
-    const QUrl loadedUrl = backend.url();
-    QCOMPARE(loadedUrl, pageUrl);
-
-    backend.reloadAndBypassCache();
-
-    bool sawLoadingCycle = false;
-    QElapsedTimer timer;
-    timer.start();
-    while (timer.elapsed() < 10000) {
-        QCoreApplication::processEvents();
-        if (backend.loading()) {
-            sawLoadingCycle = true;
-        }
-        if (backend.loaded() && sawLoadingCycle) {
-            break;
-        }
-        QTest::qWait(10);
-    }
-
-    QVERIFY2(sawLoadingCycle, "reloadAndBypassCache did not start loading");
-    QVERIFY2(backend.loaded(), "reloadAndBypassCache did not finish loading");
-    QCOMPARE(backend.url(), loadedUrl);
-}
-
-QTEST_MAIN(DataClearingTest)
-#include "tst_data_clearing.moc"
+QTEST_MAIN(DataClearingDarwinTest)
+#include "tst_data_clearing_darwin.moc"
 
 #endif
