@@ -46,6 +46,20 @@ target_link_libraries(tst_origin_utils PRIVATE
 )
 add_test(NAME tst_origin_utils COMMAND tst_origin_utils)
 
+add_executable(tst_bridgemessage
+    tst_bridgemessage.cpp
+    ../src/common/bridgemessage.cpp
+    ../src/common/origin_utils.cpp
+)
+target_include_directories(tst_bridgemessage PRIVATE
+    ../src/common
+)
+target_link_libraries(tst_bridgemessage PRIVATE
+    Qt::Core
+    Qt::Test
+)
+add_test(NAME tst_bridgemessage COMMAND tst_bridgemessage)
+
 add_executable(tst_downloadpolicy
     tst_downloadpolicy.cpp
     ../src/common/downloadpolicy.cpp
@@ -223,6 +237,7 @@ foreach(engine_test IN ITEMS
     tst_default_user_agent_first_load
     tst_data_clearing
     tst_world_isolation
+    tst_bridge
 )
     add_executable(${engine_test} ${engine_test}.cpp)
     target_link_libraries(${engine_test} PRIVATE mobilewebview_enginetest)
@@ -276,6 +291,7 @@ target_link_libraries(tst_focus_policy PRIVATE
     Qt::Test
 )
 add_test(NAME tst_focus_policy COMMAND tst_focus_policy)
+
 if(WIN32)
     # Without a console QtTest writes to the debugger, where ctest finds neither
     # the skips nor the reasons of a failure.
