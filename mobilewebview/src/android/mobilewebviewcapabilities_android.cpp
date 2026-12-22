@@ -7,6 +7,7 @@
 
 bool MobileWebViewCapabilities::isAvailable()
 {
+    // WebView comes with Android.
     return true;
 }
 

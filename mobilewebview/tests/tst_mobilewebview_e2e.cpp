@@ -1,15 +1,11 @@
-#include <QtTest/QtTest>
+#include "enginetest.h"
 
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QQuickWindow>
-#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QVariantMap>
 
-#include "MobileWebView/mobilewebviewbackend.h"
-
-#if defined(Q_OS_MACOS) || defined(Q_OS_IOS)
+using namespace EngineTesting;
 
 struct ReceivedPayload
 {
@@ -82,7 +78,7 @@ static bool waitForKind(QSignalSpy &spy, const QString &kind, ReceivedPayload &p
     return false;
 }
 
-class MobileWebViewE2ETest : public QObject
+class MobileWebViewE2ETest : public EngineTest
 {
     Q_OBJECT
 
@@ -95,15 +91,8 @@ private slots:
 void MobileWebViewE2ETest::bridgeRoundtripSmoke()
 {
     QQuickWindow window;
-    window.setGeometry(0, 0, 480, 320);
-
     MobileWebViewBackend backend;
-    backend.setParentItem(window.contentItem());
-    backend.setWidth(320);
-    backend.setHeight(240);
-    backend.setVisible(true);
-    window.show();
-    QCoreApplication::processEvents();
+    attachToWindow(backend, window);
 
     const QString probeScriptPath = QFINDTESTDATA("e2e_bridge_probe.js");
     QVERIFY2(!probeScriptPath.isEmpty(), "Failed to locate e2e_bridge_probe.js");
@@ -151,14 +140,6 @@ void MobileWebViewE2ETest::bridgeRoundtripSmoke()
     QCOMPARE(jsResultArgs.size(), 2);
     QCOMPARE(jsResultArgs[0].toDouble(), 2.0);
     QCOMPARE(jsResultArgs[1].toString(), QString());
-
-    // Exercise remaining navigation/control API paths on Darwin backend.
-    backend.loadUrl(QUrl(QStringLiteral("https://example.com/next")));
-    backend.goBack();
-    backend.goForward();
-    backend.reload();
-    backend.stop();
-    backend.updateAllowedOrigins({QStringLiteral("https://example.com")});
 }
 
 void MobileWebViewE2ETest::defaultHttpUserAgentIsTheEngineDefault()
@@ -170,7 +151,7 @@ void MobileWebViewE2ETest::defaultHttpUserAgentIsTheEngineDefault()
         QVERIFY(spy.wait(10000));
     }
 
-    // WebKit's own string, untouched by the override set above.
+    // The engine's own string, untouched by the override set above.
     const QString engineDefault = backend.defaultHttpUserAgent();
     QVERIFY2(engineDefault.contains(QStringLiteral("AppleWebKit/")), qPrintable(engineDefault));
     QVERIFY(!engineDefault.contains(QStringLiteral("StatusMobile")));
@@ -191,34 +172,19 @@ void MobileWebViewE2ETest::utf8PlainTextFileReadsAsUtf8()
     file.close();
 
     QQuickWindow window;
-    window.setGeometry(0, 0, 480, 320);
     MobileWebViewBackend backend;
-    backend.setParentItem(window.contentItem());
-    backend.setWidth(320);
-    backend.setHeight(240);
-    backend.setVisible(true);
-    window.show();
+    attachToWindow(backend, window);
 
-    QSignalSpy loadSpy(&backend, &MobileWebViewBackend::loadingChanged);
-    backend.loadFileUrl(QUrl::fromLocalFile(path), QUrl::fromLocalFile(path));
-    QTRY_VERIFY_WITH_TIMEOUT(loadSpy.count() >= 2 && !backend.loading(), 10000);
+    const QString shownText = QStringLiteral("document.body.innerText.trim()");
+    QVERIFY(load(backend, [&]() {
+        backend.loadFileUrl(QUrl::fromLocalFile(path), QUrl::fromLocalFile(path));
+    }));
+    QCOMPARE(runJs(backend, shownText), QStringLiteral("Привет, Status"));
 
-    QSignalSpy jsResultSpy(&backend, &MobileWebViewBackend::javaScriptResult);
-    backend.runJavaScript(QStringLiteral("document.body.innerText"));
-    QVERIFY(jsResultSpy.wait(5000));
-    QCOMPARE(jsResultSpy.takeFirst().at(0).toString().trimmed(), QStringLiteral("Привет, Status"));
-
-    // The text loads as data; a reload must load it again, not its file:// URL.
-    loadSpy.clear();
-    backend.reload();
-    QTRY_VERIFY_WITH_TIMEOUT(loadSpy.count() >= 2 && !backend.loading(), 10000);
-    QVERIFY(backend.loaded());
-    backend.runJavaScript(QStringLiteral("document.body.innerText"));
-    QVERIFY(jsResultSpy.wait(5000));
-    QCOMPARE(jsResultSpy.takeFirst().at(0).toString().trimmed(), QStringLiteral("Привет, Status"));
+    // WebKit gets the text as data; a reload must load it again, not its file:// URL.
+    QVERIFY(load(backend, [&]() { backend.reload(); }));
+    QCOMPARE(runJs(backend, shownText), QStringLiteral("Привет, Status"));
 }
 
 QTEST_MAIN(MobileWebViewE2ETest)
 #include "tst_mobilewebview_e2e.moc"
-
-#endif

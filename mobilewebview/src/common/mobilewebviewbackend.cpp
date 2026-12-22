@@ -10,6 +10,7 @@
 #include "freezecontroller.h"
 #include "inlinedownloadcodec.h"
 #include "inlinedownloadmessage.h"
+#include "readgrant.h"
 
 #include <QUuid>
 #include <utility>
@@ -35,34 +36,6 @@ bool isContentUri(const QUrl &url)
 {
     return url.scheme().compare(QLatin1String("content"), Qt::CaseInsensitive) == 0
         && !url.host().isEmpty();
-}
-
-// The path with symlinks resolved as far as it exists (/var and /private/var
-// are one directory on Darwin); the part that does not exist yet is only cleaned.
-QString resolvedPath(const QString &path)
-{
-    QString existing = QDir::cleanPath(path);
-    QString rest;
-    while (!QFileInfo::exists(existing)) {
-        const qsizetype slash = existing.lastIndexOf(QLatin1Char('/'));
-        if (slash <= 0) {
-            return QDir::cleanPath(path);
-        }
-        rest.prepend(existing.mid(slash));
-        existing.truncate(slash);
-    }
-    const QString canonical = QFileInfo(existing).canonicalFilePath();
-    return canonical.isEmpty() ? QDir::cleanPath(path) : canonical + rest;
-}
-
-// Whether a file Read Grant (the file itself, or a directory holding it)
-// covers the file.
-bool fileGrantCovers(const QUrl &grantUrl, const QUrl &fileUrl)
-{
-    const QString root = resolvedPath(grantUrl.toLocalFile());
-    const QString file = resolvedPath(fileUrl.toLocalFile());
-    return file == root
-        || file.startsWith(root.endsWith(QLatin1Char('/')) ? root : root + QLatin1Char('/'));
 }
 
 // Delay before hiding native WebView after overlay is ready (freeze) and before removing overlay (unfreeze).
@@ -1286,7 +1259,8 @@ void MobileWebViewBackend::loadFileUrl(const QString &fileUrlText, const QString
 
     const QUrl fileUrl(fileUrlText);
     const QUrl readAccessUrl(readAccessText);
-    if (!fileUrl.isValid() || !d->isLocalPreviewUrl(fileUrl)) {
+    if (!fileUrl.isValid() || !d->isLocalPreviewUrl(fileUrl)
+        || (fileUrl.isLocalFile() && !ReadGrant::namesFile(fileUrl))) {
         qWarning() << "MobileWebViewBackend::loadFileUrl: not a local file URL:" << fileUrl;
         return;
     }
@@ -1295,7 +1269,7 @@ void MobileWebViewBackend::loadFileUrl(const QString &fileUrlText, const QString
     const bool contentUri = !fileUrl.isLocalFile();
     const bool readAccessOk = readAccessText.isEmpty()
         || (contentUri ? readAccessText == fileUrlText
-                       : readAccessUrl.isLocalFile() && fileGrantCovers(readAccessUrl, fileUrl));
+                       : readAccessUrl.isLocalFile() && ReadGrant::covers(readAccessUrl, fileUrl));
     if (!readAccessOk) {
         qWarning() << "MobileWebViewBackend::loadFileUrl: the read-access URL does not cover"
                       " the file:" << readAccessUrl;

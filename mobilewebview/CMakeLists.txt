@@ -62,6 +62,8 @@ set(MOBILEWEBVIEW_COMMON_SOURCES
     src/common/snapshotimageprovider.cpp
     src/common/origin_utils.h
     src/common/origin_utils.cpp
+    src/common/readgrant.h
+    src/common/readgrant.cpp
     src/common/focus_policy.cpp
     src/common/inlinedownloadcodec.h
     src/common/inlinedownloadcodec.cpp
@@ -101,8 +103,6 @@ set(MOBILEWEBVIEW_DARWIN_SOURCES
     src/darwin/userscripts.mm
     src/darwin/origin_utils.h
     src/darwin/origin_utils.mm
-    src/darwin/script_utils.h
-    src/darwin/script_utils.mm
     src/darwin/dispatch_utils.h
 )
 

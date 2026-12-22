@@ -16,6 +16,8 @@ no  | file://{dir}/a/report.pdf | file://{dir}/a/report.pdf/x
 no  | file://{dir}/a/../b/x.pdf | file://{dir}/a
 no  | file://{dir}/ab/x.pdf     | file://{dir}/a
 no  | file://{dir}/a/report.pdf | https://example.com/
+no  | file://{dir}/a%00b.html   |
+no  | file://{dir}/a/report.pdf | file://{dir}/%00
 yes | content://com.example.provider/1 |
 yes | content://com.example.provider/1 | content://com.example.provider/1
 no  | content://com.example.provider/1 | content://com.example.provider/2
