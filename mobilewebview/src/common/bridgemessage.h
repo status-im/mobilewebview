@@ -14,4 +14,4 @@ struct BridgeMessage
 };
 
 /// Nothing when the message does not come from bootstrap_bridge.js.
-std::optional<BridgeMessage> parseBridgeMessage(QString message);
+std::optional<BridgeMessage> parseBridgeMessage(const QString &message);

@@ -227,8 +227,8 @@ static std::unique_ptr<WorldContext> createWorldContext()
     MobileWebViewBackend *backend = self.owner;
     QString qBody = QString::fromNSString(body);
     // The page world, used without WKContentWorld, sends the body alone.
-    if (std::optional<BridgeMessage> parsed = parseBridgeMessage(qBody)) {
-        qBody = std::move(parsed->body);
+    if (const auto message = parseBridgeMessage(qBody)) {
+        qBody = message->body;
     }
 
     runOnMainThread(^{

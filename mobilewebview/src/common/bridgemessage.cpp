@@ -4,7 +4,7 @@
 
 #include <QUrl>
 
-std::optional<BridgeMessage> parseBridgeMessage(QString message)
+std::optional<BridgeMessage> parseBridgeMessage(const QString &message)
 {
     const qsizetype originEnd = message.indexOf(QLatin1Char('\n'));
     const qsizetype frameEnd = message.indexOf(QLatin1Char('\n'), originEnd + 1);
@@ -21,8 +21,6 @@ std::optional<BridgeMessage> parseBridgeMessage(QString message)
     BridgeMessage result;
     result.origin = extractOrigin(QUrl(message.left(originEnd)));
     result.isMainFrame = isMainFrame;
-    // An inline download brings tens of megabytes: cut the head, do not copy the rest.
-    message.remove(0, frameEnd + 1);
-    result.body = std::move(message);
+    result.body = message.mid(frameEnd + 1);
     return result;
 }

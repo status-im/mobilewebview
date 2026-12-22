@@ -156,3 +156,19 @@ cmake --build build/linux --parallel
 ```
 
 - Both put the test-app in `bin/` of the build directory.
+
+---
+
+## Tests
+
+`./run_tests.sh` runs everything on a Mac: the scripts (Node), the library (ctest) and the
+Android Java code. On Windows and Linux configure with `-DBUILD_TESTING=ON` and run ctest in the
+library's build directory:
+
+```bash
+ctest --test-dir build/linux/mobilewebview -C Release --output-on-failure
+```
+
+Tests that drive a live view derive from `EngineTest` (`mobilewebview/tests/enginetest.h`) and are
+the same on every platform. Without an engine they are skipped. What the engine of one platform
+cannot do yet stands in `mobilewebview/tests/engine_skips.txt` with the reason.

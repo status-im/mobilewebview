@@ -7,7 +7,7 @@
 
   // Native code parses this in bridgemessage.cpp. The page cannot reach this
   // world, so it cannot name another origin.
-  function describe(body) {
+  function withSender(body) {
     var frame = window === window.top ? 'main' : 'sub';
     return location.origin + '\n' + frame + '\n' + body;
   }
@@ -16,9 +16,9 @@
   function send(body) {
     var handlers = typeof webkit !== 'undefined' && webkit.messageHandlers;
     if (handlers && handlers.qtbridge) {
-      handlers.qtbridge.postMessage(describe(body));
+      handlers.qtbridge.postMessage(withSender(body));
     } else if (typeof qtbridge === 'function') {
-      qtbridge(describe(body));
+      qtbridge(withSender(body));
     } else {
       console.error(TAG, 'Message handler not available');
     }
