@@ -181,6 +181,19 @@ private:
     const QString m_host;
 };
 
+// QTest::qWaitFor() with the event loop running. In a polled one WebKit takes very long to start the
+// process of another site while the page on show keeps calling.
+static bool waitFor(const std::function<bool()> &done, int timeout = 10000)
+{
+    const QDeadlineTimer deadline(timeout);
+    while (!done()) {
+        if (deadline.hasExpired())
+            return false;
+        QTestEventLoop().enterLoopMSecs(10);
+    }
+    return true;
+}
+
 static void attachToWindow(MobileWebViewBackend &backend, QQuickWindow &window)
 {
     window.setGeometry(0, 0, 480, 320);
@@ -203,7 +216,7 @@ static QString runJs(MobileWebViewBackend &backend, const QString &script)
 static bool leaveTo(MobileWebViewBackend &backend, const OriginServer &site)
 {
     runJs(backend, QStringLiteral("location.href = '%1'").arg(site.url().toString()));
-    return QTest::qWaitFor([&]() { return backend.url() == site.url() && backend.loaded(); }, 10000);
+    return waitFor([&]() { return backend.url() == site.url() && backend.loaded(); });
 }
 
 // The numbers of the calls the host got from the site's page.
@@ -229,7 +242,7 @@ static int callsMade(MobileWebViewBackend &backend)
 static bool pageKeepsCalling(MobileWebViewBackend &backend, int more = 5)
 {
     const int before = callsMade(backend);
-    return QTest::qWaitFor([&]() { return callsMade(backend) > before + more; }, 5000);
+    return waitFor([&]() { return callsMade(backend) > before + more; }, 5000);
 }
 
 // An app that answers every call, and checks that it hears each one once, from the page that url
@@ -246,10 +259,10 @@ public:
     // Whether the n-th page is on show, and all it has called so far was heard and answered.
     bool servesPage(int n)
     {
-        if (!QTest::qWaitFor([&]() { return m_pages == n; }, 10000) || !pageKeepsCalling(m_backend))
+        if (!waitFor([&]() { return m_pages == n; }) || !pageKeepsCalling(m_backend))
             return false;
         const int made = callsMade(m_backend);
-        return QTest::qWaitFor([&]() { return m_calls >= made; }, 5000) && m_pages == n && wrong.isEmpty()
+        return waitFor([&]() { return m_calls >= made; }, 5000) && m_pages == n && wrong.isEmpty()
             && runJs(m_backend, QStringLiteral("document.documentElement.dataset.got")) == QStringLiteral("answer");
     }
 
@@ -304,6 +317,7 @@ private slots:
     void pagesInAHurryAreHeardAsWell();
     void pageThatStaysIsStillHeard_data();
     void pageThatStaysIsStillHeard();
+    void framesGetTheirScriptsButNoBridge_data();
     void framesGetTheirScriptsButNoBridge();
     void defaultHttpUserAgentIsTheEngineDefault();
     void utf8PlainTextFileReadsAsUtf8();
@@ -397,7 +411,7 @@ void MobileWebViewE2ETest::listedOriginsHoldWhenThePageLeaves()
 
     // The host opening the page itself lists nothing either.
     backend.loadUrl(QUrl(other.origin() + QStringLiteral("/again")));
-    QTRY_VERIFY_WITH_TIMEOUT(backend.loaded(), 10000);
+    QTRY_COMPARE_WITH_TIMEOUT(runJs(backend, QStringLiteral("location.pathname")), QStringLiteral("/again"), 10000);
     QVERIFY(pageKeepsCalling(backend));
     QCOMPARE(heardFrom(messages, other), QStringList());
 
@@ -650,11 +664,13 @@ void MobileWebViewE2ETest::siteSeenBeforeIsHeardAgain()
     QVERIFY2(app.servesPage(2), qPrintable(app.state()));
     QVERIFY(leaveTo(backend, first));
     QVERIFY2(app.servesPage(3), qPrintable(app.state()));
-    backend.goBack();
+    backend.loadUrl(second.url());
     QVERIFY2(app.servesPage(4), qPrintable(app.state()));
-    QCOMPARE(backend.url(), second.url());
-    backend.reload();
+    backend.goBack();
     QVERIFY2(app.servesPage(5), qPrintable(app.state()));
+    QCOMPARE(backend.url(), first.url());
+    backend.reload();
+    QVERIFY2(app.servesPage(6), qPrintable(app.state()));
 }
 
 void MobileWebViewE2ETest::pagesInAHurryAreHeardAsWell()
@@ -701,8 +717,18 @@ void MobileWebViewE2ETest::pageThatStaysIsStillHeard()
     QCOMPARE(backend.url(), first.url());
 }
 
+void MobileWebViewE2ETest::framesGetTheirScriptsButNoBridge_data()
+{
+    QTest::addColumn<bool>("sameSite");
+
+    QTest::newRow("of the same site") << true;
+    QTest::newRow("of another site") << false;
+}
+
 void MobileWebViewE2ETest::framesGetTheirScriptsButNoBridge()
 {
+    QFETCH(bool, sameSite);
+
     QTemporaryDir dir;
     const auto script = [&dir](const QString &name, const QByteArray &source, bool runOnSubFrames) {
         QFile file(dir.filePath(name));
@@ -724,7 +750,8 @@ void MobileWebViewE2ETest::framesGetTheirScriptsButNoBridge()
     attachToWindow(backend, window);
     QSignalSpy messages(&backend, &MobileWebViewBackend::webMessageReceived);
 
-    backend.loadUrl(QUrl(site.origin() + QStringLiteral("/framing?") + other.origin() + QStringLiteral("/framed")));
+    backend.loadUrl(QUrl(site.origin() + QStringLiteral("/framing?")
+                         + (sameSite ? site : other).origin() + QStringLiteral("/framed")));
 
     QTRY_COMPARE_WITH_TIMEOUT(runJs(backend, QStringLiteral("document.documentElement.dataset.framed")),
                               QStringLiteral("undefined, everywhere"), 10000);

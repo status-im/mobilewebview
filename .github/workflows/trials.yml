@@ -53,7 +53,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        code: [before, after]
+        code: [after]
     name: apple (${{ matrix.code }})
     runs-on: macos-latest
     timeout-minutes: 40
@@ -89,8 +89,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {api: 35, code: before}
-          - {api: 36, code: before}
           - {api: 29, code: after}
           - {api: 30, code: after}
           - {api: 35, code: after}

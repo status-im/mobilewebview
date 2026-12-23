@@ -22,6 +22,7 @@ SOURCES=(
   "$JVM_SHADOW/android/webkit/WebStorage.java"
   "$JVM_SHADOW/androidx/webkit/WebViewFeature.java"
   "$JVM_SHADOW/androidx/webkit/WebViewCompat.java"
+  "$JVM_SHADOW/androidx/webkit/ScriptHandler.java"
   "$JVM_SHADOW/androidx/webkit/WebMessageCompat.java"
   "$JVM_SHADOW/androidx/webkit/JavaScriptReplyProxy.java"
   "$JVM_SHADOW/androidx/webkit/WebStorageCompat.java"

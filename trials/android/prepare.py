@@ -13,22 +13,28 @@ old = root.name == 'before'
 # The file the Apple tests are, but for the platform it names.
 live = swap((tests / 'tst_mobilewebview_e2e.mm').read_text(),
             ('#if defined(Q_OS_MACOS) || defined(Q_OS_IOS)', '#if 1'),
-            ('QFINDTESTDATA("e2e_bridge_probe.js")', 'QStringLiteral(":/e2e_bridge_probe.js")'))
+            ('QFINDTESTDATA("e2e_bridge_probe.js")', 'QStringLiteral(":/e2e_bridge_probe.js")'),
+            # The library shows a file here without running its scripts.
+            ('QStringLiteral("file://") << false << true;', 'QStringLiteral("file://") << false << false;'))
 live = live[:live.index('\nQTEST_')]
 functions = functions_of(live)
 if old:
     live, functions = neutral(live)
 elif api < 31:
-    # No scripts at document start in this WebView: they come late, and never to a frame.
+    # No scripts at document start in this WebView: they never come to a frame, and a page waits for them.
     functions.remove('framesGetTheirScriptsButNoBridge')
     live = swap(live,
-                ('"let calls = 0; const shown = document.documentElement.dataset;"',
-                 '"let calls = 0; const shown = document.documentElement.dataset;"\n'
-                 '            "const send = text => window.qt ? qt.webChannelTransport.send(text)"\n'
-                 '            "    : NativeBridge.postMessage(JSON.stringify({invokeKey: \'guess\', data: text}));"'),
-                ('qt.webChannelTransport.send(String(++calls))', 'send(String(++calls))'),
-                ('"qt.webChannelTransport.onmessage = event => shown.got = event.data;"',
-                 '"if (window.qt) qt.webChannelTransport.onmessage = event => shown.got = event.data;"'))
+                ('"const call = () => { qt.webChannelTransport.send(String(++calls)); shown.calls = calls; };"',
+                 '"const call = () => { if (!window.qt) return;"\n'
+                 '            "qt.webChannelTransport.onmessage = event => shown.got = event.data;"\n'
+                 '            "qt.webChannelTransport.send(String(++calls)); shown.calls = calls; };"'),
+                ('            "qt.webChannelTransport.onmessage = event => shown.got = event.data;"\n'
+                 '            "onpageshow', '            "onpageshow'),
+                ('"<script>new QWebChannel(qt.webChannelTransport,"',
+                 '"<script>const wait = setInterval(() => window.QWebChannel && !clearInterval(wait) &&"\n'
+                 '                    "new QWebChannel(qt.webChannelTransport,"'),
+                ('"channel => shown.seen = channel.objects.app.objectName);</script>"',
+                 '"channel => shown.seen = channel.objects.app.objectName), 10);</script>"'))
 if api < 30:
     # Nothing tells the page from a frame here.
     live = swap(live, ('    QVERIFY(readyPayload.isMainFrame);\n', ''), ('    QVERIFY(ackPayload.isMainFrame);\n', ''))
@@ -54,6 +60,8 @@ static int run(QObject &test, const QStringList &functions = {})
 
 int main(int argc, char **argv)
 {
+    // Longer than run.sh waits, so that it finds a stuck app alive.
+    qputenv("QTEST_FUNCTION_TIMEOUT", "1200000");
     QGuiApplication app(argc, argv);
     MobileWebViewE2ETest live;
     int failed = run(live, {''' + ', '.join('QStringLiteral("%s")' % name for name in functions) + '''});

@@ -3,12 +3,14 @@ package org.mobilewebview;
 import android.util.Log;
 import android.webkit.WebView;
 
-import java.lang.reflect.Method;
+import androidx.webkit.ScriptHandler;
+import androidx.webkit.WebViewCompat;
+import androidx.webkit.WebViewFeature;
+
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
-import java.util.Set;
 
 /**
  * Runs the scripts of the bridge and of the host in every page: together with the page where the
@@ -25,7 +27,7 @@ final class BridgeScriptInjector {
         "(function(){return !!window.__SQ_USER_SCRIPTS_LOADED__;})();";
 
     private final BridgeInjectorHost mHost;
-    private final List<Object> mDocumentStartScriptHandlers = new ArrayList<>();
+    private final List<ScriptHandler> mDocumentStartScripts = new ArrayList<>();
     private boolean mScriptsStartWithThePage = false;
     /** The number of the page on show: an answer of the page before it says nothing about it. */
     private int mPage = 0;
@@ -60,7 +62,7 @@ final class BridgeScriptInjector {
         }
         clearDocumentStartScripts();
         mScriptsStartWithThePage = mHost.hearsPagesFromTheStart()
-            && supportsDocumentStartScript()
+            && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
             && registerDocumentStartScripts();
         if (!mScriptsStartWithThePage) {
             Log.i(TAG, "No scripts at document start in this WebView; they run once a page has begun");
@@ -69,15 +71,14 @@ final class BridgeScriptInjector {
 
     void clearDocumentStartScripts() {
         mScriptsStartWithThePage = false;
-        for (Object handler : mDocumentStartScriptHandlers) {
+        for (ScriptHandler script : mDocumentStartScripts) {
             try {
-                Method remove = handler.getClass().getMethod("remove");
-                remove.invoke(handler);
-            } catch (Exception e) {
+                script.remove();
+            } catch (RuntimeException e) {
                 Log.w(TAG, "Failed to remove document-start script", e);
             }
         }
-        mDocumentStartScriptHandlers.clear();
+        mDocumentStartScripts.clear();
     }
 
     /** A page may have begun before the scripts were there to start with it. */
@@ -130,43 +131,19 @@ final class BridgeScriptInjector {
         }
         scripts.add(MARK_LOADED_JS);
 
-        for (String script : scripts) {
-            if (script.isEmpty()) {
-                continue;
-            }
-            Object handler = addDocumentStartJavaScript(script);
-            if (handler == null) {
-                clearDocumentStartScripts();
-                return false;
-            }
-            mDocumentStartScriptHandlers.add(handler);
-        }
-        return true;
-    }
-
-    private static boolean supportsDocumentStartScript() {
         try {
-            Class<?> featureClass = Class.forName("androidx.webkit.WebViewFeature");
-            Object featureName = featureClass.getField("DOCUMENT_START_SCRIPT").get(null);
-            Object supported = featureClass
-                .getMethod("isFeatureSupported", String.class)
-                .invoke(null, featureName);
-            return supported instanceof Boolean && (Boolean) supported;
-        } catch (Throwable t) {
+            for (String script : scripts) {
+                if (!script.isEmpty()) {
+                    // For every page: the list of the host is kept by the bridge script and by the C++ side.
+                    mDocumentStartScripts.add(WebViewCompat.addDocumentStartJavaScript(
+                            mHost.webView(), script, Collections.singleton("*")));
+                }
+            }
+            return true;
+        } catch (RuntimeException e) {
+            Log.w(TAG, "addDocumentStartJavaScript failed", e);
+            clearDocumentStartScripts();
             return false;
-        }
-    }
-
-    /** For every page: the host's list is kept by the bridge script and by the C++ side. */
-    private Object addDocumentStartJavaScript(String script) {
-        try {
-            Class<?> compatClass = Class.forName("androidx.webkit.WebViewCompat");
-            return compatClass
-                .getMethod("addDocumentStartJavaScript", WebView.class, String.class, Set.class)
-                .invoke(null, mHost.webView(), script, Collections.singleton("*"));
-        } catch (Throwable t) {
-            Log.w(TAG, "addDocumentStartJavaScript failed", t);
-            return null;
         }
     }
 }

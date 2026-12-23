@@ -99,7 +99,7 @@ SCRIPTS = [
     ('the WebView accepts the rule', JAVA + 'BridgeScriptInjector.java', 'Collections.singleton("*")', 'Collections.singleton("https://*")'),
     ('scripts that start with the page do not run again', JAVA + 'BridgeScriptInjector.java', 'if (!mScriptsStartWithThePage) {\n                    inject', 'if (true) {\n                    inject'),
     ('scripts start with the page only if it is heard', JAVA + 'BridgeScriptInjector.java', 'mHost.hearsPagesFromTheStart()\n            && ', ''),
-    ('all scripts or none', JAVA + 'BridgeScriptInjector.java', '                clearDocumentStartScripts();\n                return false;', '                return false;'),
+    ('all scripts or none', JAVA + 'BridgeScriptInjector.java', '            clearDocumentStartScripts();\n            return false;', '            return false;'),
     ('new scripts replace the old', JAVA + 'BridgeScriptInjector.java', '        clearDocumentStartScripts();\n        mScripts', '        mScripts'),
     ('an answer of the page before is no answer', JAVA + 'BridgeScriptInjector.java', 'page == mPage && ', ''),
     ('a page that has the scripts gets no more', JAVA + 'BridgeScriptInjector.java', ' && !"true".equals(loaded)', ''),

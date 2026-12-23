@@ -9,7 +9,7 @@ import java.util.Map;
 
 /** Fake WebView for JVM unit tests; not used on device. */
 public class WebView {
-    private final List<DocumentStartScriptHandler> mDocumentStartScripts = new ArrayList<>();
+    private final List<String> mDocumentStartScripts = new ArrayList<>();
     private final Map<String, Object> mWebMessageListeners = new HashMap<>();
     private final WebSettings mSettings = new WebSettings();
 
@@ -52,18 +52,14 @@ public class WebView {
 
     public void evaluateJavascript(String script, ValueCallback<String> callback) {}
 
-    public Object addDocumentStartJavaScript(String script) {
-        DocumentStartScriptHandler handler = new DocumentStartScriptHandler(script);
-        mDocumentStartScripts.add(handler);
-        return handler;
+    /** Returns what removes the script. */
+    public Runnable addDocumentStartJavaScript(String script) {
+        mDocumentStartScripts.add(script);
+        return () -> mDocumentStartScripts.remove(script);
     }
 
     public List<String> documentStartScripts() {
-        List<String> scripts = new ArrayList<>();
-        for (DocumentStartScriptHandler handler : mDocumentStartScripts) {
-            scripts.add(handler.mScript);
-        }
-        return scripts;
+        return mDocumentStartScripts;
     }
 
     public void addWebMessageListener(String jsObjectName, Object listener) {
@@ -72,17 +68,5 @@ public class WebView {
 
     public Object webMessageListener(String jsObjectName) {
         return mWebMessageListeners.get(jsObjectName);
-    }
-
-    public final class DocumentStartScriptHandler {
-        private final String mScript;
-
-        private DocumentStartScriptHandler(String script) {
-            mScript = script;
-        }
-
-        public void remove() {
-            mDocumentStartScripts.remove(this);
-        }
     }
 }

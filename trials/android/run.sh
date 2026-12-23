@@ -10,12 +10,24 @@ adb shell monkey -p "$app" -c android.intent.category.LAUNCHER 1 > /dev/null
 for _ in $(seq 300); do
   adb logcat -d -s LIVE:I | grep -q "DONE, failed" && break
   sleep 2
+  [ -n "$(adb shell pidof "$app")" ] || { sleep 3; break; }
 done
 adb logcat -d -v raw -s LIVE:I
 if ! adb logcat -d -s LIVE:I | grep -q "DONE, failed"; then
-  echo "== no end in sight; crash log and the last lines"
-  adb logcat -d -b crash | tail -60
-  adb logcat -d -v time | grep -vE "chatty|ConnectivityService" | tail -150
+  echo "== no end in sight; what the tests said so far"
+  adb root > /dev/null; sleep 3
+  adb shell "cat /data/data/$app/cache/live.txt" | tail -60
+  pid=$(adb shell pidof "$app")
+  echo "== where the app is, pid $pid"
+  adb shell dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity|ResumedActivity:" | head -5
+  adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp" | head -5
+  adb shell "debuggerd -j $pid" | grep -A45 '^"main"'
+  adb shell "debuggerd -b $pid" > stacks.txt
+  grep -E -A40 '^"(qtMainLoopThread|QtThread|main|bileWebViewTest|.*qtMainLoop.*)"' stacks.txt | cut -c1-220 | head -150
+  grep -E '^"' stacks.txt | head -80
+  echo "== crash log and the last lines"
+  adb logcat -d -b crash | tail -40
+  adb logcat -d -v time | grep -vE "chatty|ConnectivityService|logd" | tail -120
   exit 1
 fi
 echo "== what the library said about its scripts"
