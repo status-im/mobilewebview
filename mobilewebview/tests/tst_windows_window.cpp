@@ -16,6 +16,7 @@ private slots:
     void pageFollowsQtScaleFactor();
     void programStaysActiveWhilePageHasTheKeyboard();
     void pageGetsTheKeyboardBackWithTheProgram();
+    void lastPageGetsTheKeyboardBackWithTheProgram();
     void clickInTheSceneTakesTheKeyboard();
     void clickThatBringsTheProgramBackTakesTheKeyboard();
     void hiddenPageGivesTheKeyboardAway();
@@ -112,6 +113,28 @@ void WindowsWindowTest::pageGetsTheKeyboardBackWithTheProgram()
     SetActiveWindow(view.host);
     QTRY_VERIFY(view.window.isActive());
     QTRY_VERIFY(view.pageHasKeyboard());
+}
+
+void WindowsWindowTest::lastPageGetsTheKeyboardBackWithTheProgram()
+{
+    Shown view;
+    QVERIFY(view.ready);
+    MobileWebViewBackend next;
+    attachToWindow(next, view.window);
+    QVERIFY(loadUrl(next, view.server.url("/")));
+    const auto nextIsFocused = [&next]() { return runJs(next, QStringLiteral("String(document.hasFocus())")); };
+    HWND nextPage = GetWindow(view.host, GW_CHILD);
+    if (nextPage == view.page)
+        nextPage = GetWindow(nextPage, GW_HWNDNEXT);
+
+    QVERIFY(view.giveKeyboardToPage());
+    SetFocus(nextPage);
+    QTRY_COMPARE(nextIsFocused(), QStringLiteral("true"));
+
+    OtherWindow other;
+    QTRY_COMPARE(nextIsFocused(), QStringLiteral("false"));
+    SetActiveWindow(view.host);
+    QTRY_COMPARE(nextIsFocused(), QStringLiteral("true"));
 }
 
 void WindowsWindowTest::clickInTheSceneTakesTheKeyboard()

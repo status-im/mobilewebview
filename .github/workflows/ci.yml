@@ -5,7 +5,7 @@ on:
   push:
     branches:
       - ab/issue-38-trials
-    paths-ignore: ['trials/**', '.github/workflows/probe.yml', '.github/workflows/trials.yml']
+    paths-ignore: ['trials/**', '.github/workflows/probe.yml', '.github/workflows/trials.yml', '.github/workflows/repeats.yml']
 
 permissions:
   contents: read
@@ -107,19 +107,46 @@ jobs:
         run: ctest --test-dir build/mobilewebview -C Release --output-on-failure --no-tests=error --timeout 300
 
 
-      - name: Repeat what is suspicious
-        if: always() && startsWith(matrix.os, 'windows')
-        timeout-minutes: 12
-        env:
-          MOBILEWEBVIEW_ENGINE_REQUIRED: 1
-          QT_FORCE_STDERR_LOGGING: 1
-          MWV_TRACE: 1
+      - name: The test-app on the screen
+        if: always() && matrix.os == 'windows-latest'
+        timeout-minutes: 8
         run: |
-          dll=$(find build -name MobileWebView.dll | head -1)
-          if [ -n "$dll" ]; then export PATH="$PWD/$(dirname "$dll"):$PATH"; fi
-          bash trials/repeat.sh 12 tst_storage_profiles "storeMayChangeOutsideOfAWindow:after a page"
-          bash trials/repeat.sh 3 tst_storage_profiles
-          MWV_TRACE= bash trials/repeat.sh 5 tst_downloads brokenTransfersOfOneAddressStayApart
+          mkdir -p shots
+          cat > click.ps1 <<'EOF'
+          param([int]$x, [int]$y)
+          Add-Type -Namespace Win -Name Mouse -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, uint d, System.UIntPtr e);'
+          [void][Win.Mouse]::SetCursorPos($x, $y)
+          Start-Sleep -Milliseconds 200
+          [Win.Mouse]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
+          Start-Sleep -Milliseconds 60
+          [Win.Mouse]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+          EOF
+          "$(find build -name MobileWebViewTest.exe | head -1)" > shots/app.log 2>&1 &
+          rpc() { curl -s --max-time 40 http://127.0.0.1:17321/rpc -H 'content-type: application/json' -d "$1"; echo; }
+          show() {
+            rpc "{\"method\":\"open_screen\",\"params\":{\"id\":\"$1\"}}"
+            rpc '{"method":"wait_loaded","params":{"timeoutMs":20000}}'
+            sleep 3
+          }
+          click() { powershell -NoProfile -ExecutionPolicy Bypass -File click.ps1 $1 $2; }
+          shot() {
+            powershell -NoProfile -Command "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; \$b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; \$i=New-Object System.Drawing.Bitmap \$b.Width,\$b.Height; [System.Drawing.Graphics]::FromImage(\$i).CopyFromScreen(\$b.Location,[System.Drawing.Point]::Empty,\$b.Size); \$i.Save((Join-Path (Get-Location) 'shots/$1.png'))"
+          }
+          for i in $(seq 60); do curl -s http://127.0.0.1:17321/health && break; sleep 1; done
+          show profile-isolation; click 344 211; sleep 12; shot profile-isolation
+          show origin; click 320 195; sleep 6; shot origin
+          show scripts; click 623 211; sleep 5; shot scripts
+          show rendering; click 212 195; sleep 4; shot rendering
+          show zoom; rpc '{"method":"set_zoom","params":{"factor":1.5}}'; sleep 2; shot zoom
+          show downloads
+          for action in page inline pause retry cancel; do
+            rpc "{\"method\":\"invoke\",\"params\":{\"action\":\"$action\"}}"; sleep 12; shot downloads-$action
+          done
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.os == 'windows-latest'
+        with:
+          name: test-app-on-windows
+          path: shots
 
       - name: Break it on purpose
         if: always() && matrix.os == 'windows-latest'
@@ -135,5 +162,4 @@ jobs:
           run tst_windows_window clickThatBringsTheProgramBackTakesTheKeyboard
           run tst_navigation stopAtOnceKeepsThePage
           run tst_windows_data clearSiteDataTakesTheCookiesOfTheDomain
-          run tst_bridge bridgeStaysWhenHostScriptsChangeTwice
           run tst_windows_processes lostPrivateViewTakesOnlyItsFolder

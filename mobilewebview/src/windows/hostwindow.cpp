@@ -76,6 +76,9 @@ public:
         case WM_ACTIVATE:
             if (LOWORD(event->wParam) == WA_INACTIVE && it->page && !it->left) {
                 it->left = true;
+                // It may have gone from page to page.
+                if (const HWND last = GetFocus(); IsChild(event->hwnd, last) && qEnvironmentVariable("MWV_VARIANT") != QLatin1String("firstpage"))
+                    it->page = last;
                 SendMessageW(event->hwnd, WM_KILLFOCUS, 0, 0);
             }
             return false;
@@ -108,7 +111,7 @@ private:
     {
         const auto it = m_windows.find(window);
         const HWND page = it == m_windows.end() ? nullptr : std::exchange(it->page, nullptr);
-        if (IsChild(window, page) && IsWindowVisible(page))
+        if (GetFocus() == window && IsChild(window, page) && IsWindowVisible(page))
             SetFocus(page);
     }
 

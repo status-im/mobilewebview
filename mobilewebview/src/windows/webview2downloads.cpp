@@ -68,6 +68,17 @@ WebView2Downloads::WebView2Downloads(MobileWebViewBackendPrivate *backend, ICore
         args->put_Handled(TRUE); // no panel of the engine over the page
         ComPtr<ICoreWebView2DownloadOperation> operation;
         args->get_DownloadOperation(&operation);
+        trace(QStringLiteral("dl: starting op %1 state %2 reason %3 at %4").arg(quintptr(operation.Get()), 0, 16)
+                  .arg(int(valueOf(operation.Get(), &ICoreWebView2DownloadOperation::get_State)))
+                  .arg(int(valueOf(operation.Get(), &ICoreWebView2DownloadOperation::get_InterruptReason)))
+                  .arg(valueOf(operation.Get(), &ICoreWebView2DownloadOperation::get_BytesReceived)));
+        for (auto it = m_transfers.cbegin(); it != m_transfers.cend(); ++it) {
+            ICoreWebView2DownloadOperation *each = it.value()->operation.Get();
+            trace(QStringLiteral("dl:   has %1 op %2 state %3 reason %4 at %5 waits %6").arg(it.key()).arg(quintptr(each), 0, 16)
+                      .arg(int(valueOf(each, &ICoreWebView2DownloadOperation::get_State)))
+                      .arg(int(valueOf(each, &ICoreWebView2DownloadOperation::get_InterruptReason)))
+                      .arg(valueOf(each, &ICoreWebView2DownloadOperation::get_BytesReceived)).arg(bool(it.value()->deferral)));
+        }
         if (isBroken(operation.Get())) {
             if (const auto id = brokenTransfer(operation.Get()))
                 start(*id, args);
@@ -111,6 +122,9 @@ bool WebView2Downloads::accept(quint64 id, const QString &path)
     const auto transfer = m_transfers.value(id);
     if (!transfer || !transfer->deferral)
         return false;
+    trace(QStringLiteral("dl: accept %1 state %2 reason %3").arg(id)
+              .arg(int(valueOf(transfer->operation.Get(), &ICoreWebView2DownloadOperation::get_State)))
+              .arg(int(valueOf(transfer->operation.Get(), &ICoreWebView2DownloadOperation::get_InterruptReason))));
     transfer->path = QDir::toNativeSeparators(path);
     setPath(id, transfer->request.Get());
     const ComPtr<ICoreWebView2Deferral> deferral = std::exchange(transfer->deferral, nullptr);
@@ -247,6 +261,7 @@ void WebView2Downloads::start(quint64 id, ICoreWebView2DownloadStartingEventArgs
 void WebView2Downloads::follow(quint64 id, ICoreWebView2DownloadOperation *operation)
 {
     const auto transfer = m_transfers.value(id);
+    trace(QStringLiteral("dl: %1 follows op %2, path %3").arg(id).arg(quintptr(operation), 0, 16).arg(transfer->path));
     if (transfer->operation && transfer->operation.Get() != operation) {
         m_replaced.push_back(transfer->operation);
         ++transfer->continued;
@@ -278,6 +293,10 @@ void WebView2Downloads::onStateChanged(quint64 id)
     if (!transfer)
         return;
     ICoreWebView2DownloadOperation *operation = transfer->operation.Get();
+    trace(QStringLiteral("dl: %1 op %2 changed, state %3 reason %4 at %5").arg(id).arg(quintptr(operation), 0, 16)
+              .arg(int(valueOf(operation, &ICoreWebView2DownloadOperation::get_State)))
+              .arg(int(valueOf(operation, &ICoreWebView2DownloadOperation::get_InterruptReason)))
+              .arg(valueOf(operation, &ICoreWebView2DownloadOperation::get_BytesReceived)));
     switch (valueOf(operation, &ICoreWebView2DownloadOperation::get_State)) {
     case COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED:
         m_guard.post([this, id]() { finish(id, {}); });
@@ -305,6 +324,7 @@ std::shared_ptr<WebView2Downloads::Transfer> WebView2Downloads::take(quint64 id)
 void WebView2Downloads::finish(quint64 id, const QString &error)
 {
     const auto transfer = take(id);
+    trace(QStringLiteral("dl: %1 ends '%2'").arg(id).arg(error));
     if (transfer)
         m_backend->onDownloadFinished(id, error.isEmpty(), error);
 }

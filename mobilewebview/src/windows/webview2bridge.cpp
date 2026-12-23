@@ -121,10 +121,15 @@ void WebView2Bridge::install(const QList<PageScript> &scripts, std::function<voi
     const auto keep = [this, guard = m_guard, installation, end](const Installed &script) {
         if (!guard.alive() || script.id.isEmpty())
             return;
-        if (installation == m_installation)
+        const QString variant = qEnvironmentVariable("MWV_VARIANT");
+        if (variant == QLatin1String("sweep") || installation == m_installation)
             m_installed.append(script);
-        else
+        else if (variant != QLatin1String("leave"))
             remove(script); // others are there meanwhile
+        if (variant == QLatin1String("sweep") && installation != m_installation) {
+            for (const Installed &each : std::exchange(m_installed, {}))
+                remove(each);
+        }
     };
 
     for (const PageScript &script : scripts) {

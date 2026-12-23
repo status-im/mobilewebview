@@ -14,7 +14,6 @@ class WindowsDataTest : public EngineTest
     Q_OBJECT
 
 private slots:
-    void initTestCase();
     void whatACrashLeftGoes();
     void privateViewLeavesNothing();
     void engineStartsAgainAfterTheLastView();
@@ -64,12 +63,6 @@ bool waitForTheEnd()
 }
 
 } // namespace
-
-void WindowsDataTest::initTestCase()
-{
-    // Gives the engine sites with the names that a test needs.
-    qputenv("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--host-resolver-rules=\"MAP *.example.com 127.0.0.1\"");
-}
 
 void WindowsDataTest::whatACrashLeftGoes()
 {
@@ -124,29 +117,25 @@ void WindowsDataTest::engineStartsAgainAfterTheLastView()
 
 void WindowsDataTest::clearSiteDataTakesTheCookiesOfTheDomain_data()
 {
-    QTest::addColumn<QByteArray>("domain");
-    QTest::newRow("plain") << QByteArray("site.example.com");
-    QTest::newRow("in another script") << QByteArray("xn--bcher-kva.example.com");
+    QTest::addColumn<QString>("domain");
+    QTest::newRow("plain") << QStringLiteral("example.com");
+    QTest::newRow("in another script") << QStringLiteral("xn--bcher-kva.example.com");
 }
 
 void WindowsDataTest::clearSiteDataTakesTheCookiesOfTheDomain()
 {
-    QFETCH(QByteArray, domain);
+    QFETCH(QString, domain);
     QQuickWindow window;
     MobileWebViewBackend backend;
     backend.setOffTheRecord(true);
     attachToWindow(backend, window);
-    PageServer server;
-    const QString host = QStringLiteral("www.") + QString::fromLatin1(domain);
-    server.setPage("/login", "page", "Set-Cookie: shared=1; Domain=" + domain + "; Max-Age=3600\r\n");
-    server.setPage("/", "page");
-    QVERIFY(loadUrl(backend, server.url("/login", host)));
-    QVERIFY(loadUrl(backend, server.url("/", host)));
-    QCOMPARE(server.lastHeader("/", "cookie"), QByteArray("shared=1"));
+    const auto cookies = [&backend]() { return runJs(backend, QStringLiteral("'cookies: ' + document.cookie")); };
+    QVERIFY(loadHtml(backend, QStringLiteral("page"), QUrl(QStringLiteral("http://www.%1/").arg(domain))));
+    runJs(backend, QStringLiteral("document.cookie = 'shared=1; Domain=%1; Max-Age=3600'").arg(domain));
+    QCOMPARE(cookies(), QStringLiteral("cookies: shared=1"));
 
     QVERIFY(load(backend, [&]() { backend.clearSiteData(); }));
-    QCOMPARE(server.requestCount("/"), 2);
-    QCOMPARE(server.lastHeader("/", "cookie"), QByteArray());
+    QCOMPARE(cookies(), QStringLiteral("cookies: "));
 }
 
 QTEST_MAIN(WindowsDataTest)

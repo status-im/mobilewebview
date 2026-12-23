@@ -1,0 +1,91 @@
+name: Repeats for issue 38
+
+on:
+  push:
+    branches: [ab/issue-38-trials]
+    paths: [trials/repeats/**, .github/workflows/repeats.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: repeats
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  QT_VERSION: "6.12.1"
+  AQT_SOURCE: git+https://github.com/miurahr/aqtinstall@4c759852b1108cc801d8e24979136b895b5155d4
+  MOBILEWEBVIEW_ENGINE_REQUIRED: 1
+  QT_FORCE_STDERR_LOGGING: 1
+  MWV_TRACE: 1
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          aqtsource: ${{ env.AQT_SOURCE }}
+          arch: win64_msvc2022_64
+          modules: qthttpserver qtwebchannel qtwebsockets
+          cache: true
+      - name: Build
+        run: |
+          cmake -S test-app -B build -DMOBILEWEBVIEW_STATIC_LIB=ON -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+          cmake --build build --config Release --parallel
+          mkdir bin
+          for test in tst_storage_profiles tst_downloads tst_bridge tst_windows_window tst_windows_data; do
+            cp "$(find build -name $test.exe | head -1)" bin/
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tests
+          path: bin
+
+  repeat:
+    needs: build
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        include:
+          - { name: store 1, variant: "", run: "35 tst_storage_profiles" }
+          - { name: store 2, variant: "", run: "35 tst_storage_profiles" }
+          - { name: store late 1, variant: late, run: "35 tst_storage_profiles" }
+          - { name: store late 2, variant: late, run: "35 tst_storage_profiles" }
+          - { name: store coalesce 1, variant: coalesce, run: "35 tst_storage_profiles" }
+          - { name: store coalesce 2, variant: coalesce, run: "35 tst_storage_profiles" }
+          - { name: downloads 1, variant: "", run: "60 tst_downloads brokenTransfersOfOneAddressStayApart" }
+          - { name: downloads 2, variant: "", run: "60 tst_downloads brokenTransfersOfOneAddressStayApart" }
+          - { name: scripts swept, variant: sweep, run: "3 tst_bridge bridgeStaysWhenHostScriptsChangeTwice" }
+          - { name: scripts left, variant: leave, run: "3 tst_bridge bridgeStaysWhenHostScriptsChangeTwice" }
+          - { name: first page, variant: firstpage, run: "3 tst_windows_window lastPageGetsTheKeyboardBackWithTheProgram" }
+          - { name: page, variant: "", run: "20 tst_windows_window" }
+    name: ${{ matrix.name }}
+    runs-on: windows-2022
+    timeout-minutes: 28
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          aqtsource: ${{ env.AQT_SOURCE }}
+          arch: win64_msvc2022_64
+          modules: qthttpserver qtwebchannel qtwebsockets
+          cache: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: tests
+          path: bin
+      - name: Repeat
+        timeout-minutes: 24
+        env:
+          MWV_VARIANT: ${{ matrix.variant }}
+        run: bash trials/repeats/run.sh ${{ matrix.run }}

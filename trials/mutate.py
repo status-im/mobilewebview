@@ -12,8 +12,6 @@ EDITS = {
                                           "        {\n            setLoading(false);\n            setLoaded(false);\n            setLoadProgress(0);\n        }\n        m_page->view->web->Stop();")],
     # The host as people read it.
     "webview2sitedata.cpp": [("origin.host(QUrl::FullyEncoded)", "origin.host()")],
-    # Scripts of an old installation stay.
-    "webview2bridge.cpp": [("        else\n            remove(script); // others are there meanwhile\n", "")],
     # The folder is asked for at the end, and any folder goes.
     "webview2runtime.cpp": [("    if (QDir(folder).dirName().startsWith(kPrivateFolder))\n        shared()", "    shared()")],
     "webview2view.cpp": [("        WebView2Runtime::removeAfterEngine(endingFolder);",

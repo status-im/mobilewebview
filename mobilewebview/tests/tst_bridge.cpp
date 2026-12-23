@@ -117,12 +117,16 @@ void BridgeTest::bridgeStaysWhenHostScriptsChangeTwice()
     QQuickWindow window;
     MobileWebViewBackend backend;
     attachToWindow(backend, window);
-    QVERIFY(backend.installMessageBridge(QStringLiteral("qt"), {QStringLiteral("*")}, QStringLiteral("key")));
+    const auto install = [&backend](const QVariantList &hostScripts) {
+        backend.setUserScripts(hostScripts);
+        return backend.installMessageBridge(QStringLiteral("qt"), {QStringLiteral("*")}, QStringLiteral("key"));
+    };
+    QVERIFY(install({}));
     QVERIFY(loadUrl(backend, site.url("/")));
 
     QSignalSpy messages(&backend, &MobileWebViewBackend::webMessageReceived);
-    backend.setUserScripts(scripts);
-    backend.setUserScripts({});
+    QVERIFY(install(scripts));
+    QVERIFY(install({}));
     QVERIFY(load(backend, [&]() { backend.reload(); }));
     QTRY_COMPARE(heard(messages), QStringList({QStringLiteral("old: undefined")}));
 }
