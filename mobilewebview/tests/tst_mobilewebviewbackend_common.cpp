@@ -158,7 +158,7 @@ public:
     void setupNativeViewImpl() override
     {
         ++setupNativeViewCalls;
-        m_nativeViewSetup = true;
+        m_nativeViewSetup = inWindow;
     }
 
     void updateAllowedOriginsImpl(const QStringList &origins) override
@@ -256,6 +256,7 @@ public:
     int installBridgeCalls = 0;
     int postMessageCalls = 0;
     int setupNativeViewCalls = 0;
+    bool inWindow = true;
     int updateAllowedOriginsCalls = 0;
     int freezeCaptureCalls = 0;
     int initNativeViewCalls = 0;
@@ -345,6 +346,8 @@ private slots:
     void offTheRecordSameValueDoesNotRecreateNativeView();
     void storageNameChangeRecreatesNativeViewInStandardMode();
     void storageNameChangeIgnoredInIncognitoMode();
+    void storeSwitchOutsideOfAWindowIsNotTheLast();
+    void storeSwitchBeforeTheFirstWindowMakesTheViewAgain();
     void recreateReinstallsBridgeAndPreservesUserScripts();
     void httpUserAgentDefaultsEmptyAndAppliesWithoutRecreate();
     void httpUserAgentSurvivesStoreRecreate();
@@ -1413,6 +1416,40 @@ void MobileWebViewBackendCommonTest::storageNameChangeIgnoredInIncognitoMode()
     QCOMPARE(d->destroyNativeViewCalls, destroyBefore);
     QCOMPARE(d->initNativeViewCalls, initBefore);
     QCOMPARE(d->loadUrlCalls, loadUrlBefore);
+}
+
+void MobileWebViewBackendCommonTest::storeSwitchOutsideOfAWindowIsNotTheLast()
+{
+    g_lastCreatedPrivate = nullptr;
+    MobileWebViewBackend backend;
+    QVERIFY(g_lastCreatedPrivate != nullptr);
+    auto *d = g_lastCreatedPrivate;
+    d->m_nativeViewSetup = true;
+
+    d->inWindow = false;
+    backend.setStorageName(QStringLiteral("Profile_A"));
+    QVERIFY(!d->m_nativeViewSetup);
+    const int initBefore = d->initNativeViewCalls;
+    backend.setOffTheRecord(true);
+    QCOMPARE(d->initNativeViewCalls, initBefore + 1);
+    QVERIFY(d->nativeViewStoreMatches());
+}
+
+void MobileWebViewBackendCommonTest::storeSwitchBeforeTheFirstWindowMakesTheViewAgain()
+{
+    g_lastCreatedPrivate = nullptr;
+    MobileWebViewBackend backend;
+    QVERIFY(g_lastCreatedPrivate != nullptr);
+    auto *d = g_lastCreatedPrivate;
+
+    // The item left its window before the view was set up.
+    d->inWindow = false;
+    QQuickWindow window;
+    backend.setParentItem(window.contentItem());
+    backend.setParentItem(nullptr);
+    QTRY_COMPARE(d->setupNativeViewCalls, 1);
+    backend.setOffTheRecord(true);
+    QVERIFY(d->nativeViewStoreMatches());
 }
 
 void MobileWebViewBackendCommonTest::recreateReinstallsBridgeAndPreservesUserScripts()

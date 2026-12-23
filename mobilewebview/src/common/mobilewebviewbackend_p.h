@@ -263,6 +263,7 @@ public:
     bool m_loading = false;
     bool m_loaded = false;
     bool m_nativeViewSetup = false;
+    bool m_viewAwaitsWindow = false; // may be there already, with its store
     bool m_bridgeInstalled = false;
     int m_pendingClears = 0;
     bool m_interactionEnabled = true;
@@ -326,6 +327,7 @@ public:
     void appendAllowedOrigin(const QString &origin);
     void ensureBridgeInstalled();
     void setupTransport();
+    void setupNativeView();
     void recreateNativeViewForStore();
     void beginClear();
     void endClear();
