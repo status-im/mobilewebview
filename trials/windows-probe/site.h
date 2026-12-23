@@ -151,6 +151,8 @@ private:
             return slow(socket, text);
         if (path == "/breaks.bin")
             return slow(socket, text, true);
+        if (path == "/breaks-first.bin")
+            return slow(socket, text, count(path) == 1);
         if (path == "/breaks-once.bin") {
             if (count(path) > 1)
                 return socket->abort();
@@ -166,7 +168,7 @@ private:
         const qsizetype range = text.toLower().indexOf("range: bytes=");
         if (range >= 0)
             first = text.mid(range + 13).split('-').value(0).toLongLong();
-        const QByteArray common = "Content-Type: application/octet-stream\r\nAccept-Ranges: bytes\r\nETag: \"one\"\r\n"
+        const QByteArray common = "Content-Type: application/octet-stream\r\nAccept-Ranges: bytes\r\nETag: \"one\"\r\nCache-Control: no-store\r\n"
                                   "Content-Disposition: attachment; filename=slow.bin\r\nConnection: close\r\nContent-Length: "
             + QByteArray::number(slowSize - first) + "\r\n";
         if (range >= 0)

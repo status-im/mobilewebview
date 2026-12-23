@@ -25,6 +25,7 @@ struct Shared
 {
     ComPtr<ICoreWebView2Environment10> environment;
     std::vector<Ready> waiting;
+    QStringList foldersToRemove;
 };
 
 Shared &shared()
@@ -40,7 +41,8 @@ void giveEnvironment(HRESULT code)
         ready(code, shared().environment.Get());
 }
 
-void removeLeftPrivateProfiles()
+// What a crash left of private views and of downloads without an answer.
+void removeLeftovers()
 {
     QDir folder(WebView2Runtime::dataFolder() + QStringLiteral("/EBWebView"));
     if (folder.exists(QStringLiteral("lockfile")))
@@ -48,13 +50,35 @@ void removeLeftPrivateProfiles()
     const QStringList left = folder.entryList({QStringLiteral("WV2Profile_") + kPrivatePrefix + QLatin1Char('*')}, QDir::Dirs);
     for (const QString &name : left)
         QDir(folder.filePath(name)).removeRecursively();
+    QDir(WebView2Runtime::waitingDownloadsFolder()).removeRecursively();
+}
+
+void removeFolders()
+{
+    const QStringList folders = std::exchange(shared().foldersToRemove, {});
+    for (const QString &folder : folders) {
+        if (!QDir(folder).removeRecursively())
+            shared().foldersToRemove.append(folder);
+    }
+}
+
+void useEnvironment(ICoreWebView2Environment10 *environment)
+{
+    shared().environment = environment;
+    // The engine ends a while after its last view.
+    EventRegistrationToken token = {};
+    environment->add_BrowserProcessExited(Callback<ICoreWebView2BrowserProcessExitedEventHandler>(
+        [](ICoreWebView2Environment *, ICoreWebView2BrowserProcessExitedEventArgs *) -> HRESULT {
+            removeFolders();
+            return S_OK;
+        }).Get(), &token);
 }
 
 void createEnvironment()
 {
     // Qt does this for its windows platform, but not for the offscreen one.
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-    removeLeftPrivateProfiles();
+    removeLeftovers();
 
     // Crash reports stay on this machine.
     const auto options = Make<CoreWebView2EnvironmentOptions>();
@@ -67,8 +91,11 @@ void createEnvironment()
         nullptr, wide(folder), options.Get(),
         Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(
             [](HRESULT code, ICoreWebView2Environment *created) -> HRESULT {
+                ComPtr<ICoreWebView2Environment10> environment;
                 if (created)
-                    code = created->QueryInterface(IID_PPV_ARGS(&shared().environment));
+                    code = created->QueryInterface(IID_PPV_ARGS(&environment));
+                if (environment)
+                    useEnvironment(environment.Get());
                 giveEnvironment(code);
                 return S_OK;
             }).Get());
@@ -102,9 +129,19 @@ QString dataFolder()
         + QStringLiteral("/WebView2");
 }
 
+QString waitingDownloadsFolder()
+{
+    return dataFolder() + QStringLiteral("/Downloads");
+}
+
 QString newPrivateProfile()
 {
     return kPrivatePrefix + QUuid::createUuid().toString(QUuid::WithoutBraces);
+}
+
+void removeAfterEngine(const QString &folder)
+{
+    shared().foldersToRemove.append(folder);
 }
 
 void withEnvironment(std::function<void(HRESULT, ICoreWebView2Environment10 *)> ready)

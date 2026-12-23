@@ -46,6 +46,7 @@ private:
     int m_load = 0;
     UINT64 m_navigation = 0; // the one whose events are reported
     UINT64 m_document = 0; // the one that led to the page on show
+    bool m_documentLoads = false;
     bool m_documentLoaded = false;
     QString m_address;
     bool m_refreshQueued = false;

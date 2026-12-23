@@ -878,7 +878,7 @@ void downloads(View &v, const QString &folder)
 // A transfer that the server breaks off: what is told, and when.
 void broken(const QString &folder)
 {
-    const auto watchOne = [&folder](const QString &label, const QString &path, bool asked) {
+    const auto watchOne = [&folder](const QString &label, const QString &path, bool asked, bool keepEarlier, bool setPathAgain) {
         scene(qPrintable(label));
         auto helper = createView(QStringLiteral("helper"), QStringLiteral("probe"), false, parking);
         if (!helper)
@@ -901,11 +901,16 @@ void broken(const QString &folder)
             return QStringLiteral("state %1 reason %2 received %3 can resume %4 path %5").arg(int(state)).arg(int(reason)).arg(received).arg(can).arg(take(path));
         };
         EventRegistrationToken token = {};
-        helper4->add_DownloadStarting(Callback<ICoreWebView2DownloadStartingEventHandler>([operation, tell, folder, label](ICoreWebView2 *, ICoreWebView2DownloadStartingEventArgs *args) -> HRESULT {
+        const auto earlier = std::make_shared<std::vector<ComPtr<ICoreWebView2DownloadOperation>>>();
+        helper4->add_DownloadStarting(Callback<ICoreWebView2DownloadStartingEventHandler>([=, first = true](ICoreWebView2 *, ICoreWebView2DownloadStartingEventArgs *args) mutable -> HRESULT {
             args->put_Handled(TRUE);
-            args->put_ResultFilePath(wide(QDir::toNativeSeparators(folder + QStringLiteral("/broken/") + label + QStringLiteral(".bin"))));
-            args->get_DownloadOperation(operation->GetAddressOf());
+            if (keepEarlier && *operation)
+                earlier->push_back(*operation);
+            args->get_DownloadOperation(operation->ReleaseAndGetAddressOf());
             say(QStringLiteral("starts: ") + tell(operation->Get()));
+            if (first || setPathAgain)
+                args->put_ResultFilePath(wide(QDir::toNativeSeparators(folder + QStringLiteral("/broken/") + label + QStringLiteral(".bin"))));
+            first = false;
             EventRegistrationToken changes = {};
             (*operation)->add_StateChanged(Callback<ICoreWebView2StateChangedEventHandler>([tell](ICoreWebView2DownloadOperation *sender, IUnknown *) -> HRESULT {
                 say(QStringLiteral("now ") + tell(sender));
@@ -934,7 +939,7 @@ void broken(const QString &folder)
         site->requests.clear();
         helper->web->Navigate(wide(site->url(path)));
         qsizetype told = 0;
-        for (int i = 0; i < 40; ++i) {
+        for (int i = 0; i < 16; ++i) {
             settle(500);
             for (; told < site->requests.size(); ++told) {
                 const QByteArray text = site->requests.at(told).text.toLower();
@@ -947,10 +952,88 @@ void broken(const QString &folder)
         helper->receivers.clear();
         helper->controller->Close();
     };
-    watchOne(QStringLiteral("link, breaks always"), QStringLiteral("/breaks.bin"), false);
-    watchOne(QStringLiteral("link, breaks and is gone"), QStringLiteral("/breaks-once.bin"), false);
-    watchOne(QStringLiteral("asked, breaks always"), QStringLiteral("/breaks.bin"), true);
-    watchOne(QStringLiteral("asked, breaks and is gone"), QStringLiteral("/breaks-once.bin"), true);
+    watchOne(QStringLiteral("kept, path once, breaks always"), QStringLiteral("/breaks.bin"), true, true, false);
+    watchOne(QStringLiteral("dropped, path once, breaks always"), QStringLiteral("/breaks.bin"), true, false, false);
+    watchOne(QStringLiteral("dropped, path again, breaks always"), QStringLiteral("/breaks.bin"), true, false, true);
+    watchOne(QStringLiteral("kept, path once, breaks first"), QStringLiteral("/breaks-first.bin"), true, true, false);
+    watchOne(QStringLiteral("dropped, path once, breaks first"), QStringLiteral("/breaks-first.bin"), true, false, false);
+
+    // As a page's download: the host answers later, through the deferral.
+    struct Held
+    {
+        ComPtr<ICoreWebView2DownloadStartingEventArgs> args;
+        ComPtr<ICoreWebView2Deferral> deferral;
+        ComPtr<ICoreWebView2DownloadOperation> first, newest;
+    };
+    const auto held = [&folder](const QString &label, const QString &path, int answerAfterMs) {
+        scene(qPrintable(label));
+        auto helper = createView(QStringLiteral("helper"), QStringLiteral("probe"), false, parking);
+        if (!helper)
+            return;
+        helper->loud = false;
+        ComPtr<ICoreWebView2_4> helper4;
+        helper->web.As(&helper4);
+        const auto state = std::make_shared<Held>();
+        const auto tell = [](ICoreWebView2DownloadOperation *one) {
+            COREWEBVIEW2_DOWNLOAD_STATE state = {};
+            COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON reason = {};
+            INT64 received = 0;
+            LPWSTR path = nullptr;
+            one->get_State(&state);
+            one->get_InterruptReason(&reason);
+            one->get_BytesReceived(&received);
+            one->get_ResultFilePath(&path);
+            return QStringLiteral("state %1 reason %2 received %3 path %4").arg(int(state)).arg(int(reason)).arg(received).arg(take(path));
+        };
+        EventRegistrationToken token = {};
+        helper4->add_DownloadStarting(Callback<ICoreWebView2DownloadStartingEventHandler>([state, tell](ICoreWebView2 *, ICoreWebView2DownloadStartingEventArgs *args) -> HRESULT {
+            ComPtr<ICoreWebView2DownloadOperation> operation;
+            args->get_DownloadOperation(&operation);
+            say(QStringLiteral("starts: ") + tell(operation.Get()));
+            args->put_Handled(TRUE);
+            state->newest = operation;
+            if (!state->args) {
+                state->args = args;
+                state->first = operation;
+                args->GetDeferral(&state->deferral);
+            }
+            EventRegistrationToken changes = {};
+            operation->add_StateChanged(Callback<ICoreWebView2StateChangedEventHandler>([tell](ICoreWebView2DownloadOperation *sender, IUnknown *) -> HRESULT {
+                say(QStringLiteral("now ") + tell(sender));
+                return S_OK;
+            }).Get(), &changes);
+            return S_OK;
+        }).Get(), &token);
+        site->requests.clear();
+        helper->web->Navigate(wide(site->url(path)));
+        waitFor([&] { return bool(state->args); }, 10000);
+        settle(answerAfterMs);
+        if (!state->args)
+            return;
+        const QString file = folder + QStringLiteral("/held/") + label + QStringLiteral(".bin");
+        say(QStringLiteral("before the answer, first ") + tell(state->first.Get()));
+        say(QStringLiteral("before the answer, newest ") + tell(state->newest.Get()));
+        say(QStringLiteral("path %1").arg(hex(state->args->put_ResultFilePath(wide(QDir::toNativeSeparators(file))))));
+        say(QStringLiteral("complete %1").arg(hex(state->deferral->Complete())));
+        say(QStringLiteral("after the answer, newest ") + tell(state->newest.Get()));
+        settle(8000);
+        for (const auto &request : site->requests) {
+            const QByteArray text = request.text.toLower();
+            const qsizetype range = text.indexOf("range: ");
+            say(QStringLiteral("request ") + (range < 0 ? QStringLiteral("whole") : QString::fromUtf8(text.mid(range, 40).split('\r').value(0))));
+        }
+        say(QStringLiteral("in the end, first ") + tell(state->first.Get()));
+        say(QStringLiteral("in the end, newest ") + tell(state->newest.Get()));
+        const QFileInfo result(file);
+        say(QStringLiteral("file %1 %2 bytes").arg(result.exists() ? QStringLiteral("there") : QStringLiteral("not there")).arg(result.size()));
+        helper->receivers.clear();
+        helper->controller->Close();
+    };
+    held(QStringLiteral("held a moment, breaks first"), QStringLiteral("/breaks-first.bin"), 100);
+    held(QStringLiteral("held 4 s, breaks first"), QStringLiteral("/breaks-first.bin"), 4000);
+    held(QStringLiteral("held 4 s, breaks always"), QStringLiteral("/breaks.bin"), 4000);
+    held(QStringLiteral("held 1.2 s, breaks always"), QStringLiteral("/breaks.bin"), 1200);
+    held(QStringLiteral("held 4 s, breaks and is gone"), QStringLiteral("/breaks-once.bin"), 4000);
 }
 
 void profilesAndClearing(View &v, const QString &data)

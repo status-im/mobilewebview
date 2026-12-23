@@ -9,6 +9,8 @@
 #include <QFileInfo>
 #include <QJsonArray>
 
+#include <vector>
+
 using Microsoft::WRL::ComPtr;
 
 /// Ends the transfer with itself, unless the file is complete.
@@ -30,6 +32,7 @@ struct WebView2Downloads::Transfer
     ComPtr<ICoreWebView2Deferral> deferral;
 
     ComPtr<ICoreWebView2DownloadOperation> operation;
+    std::vector<ComPtr<ICoreWebView2DownloadOperation>> earlier;
     bool paused = false;
 
     // Loads an address that the host named.
@@ -62,12 +65,14 @@ WebView2Downloads::WebView2Downloads(MobileWebViewBackendPrivate *backend, ICore
 {
     on(web, &ICoreWebView2_4::add_DownloadStarting, guard, [this](ICoreWebView2DownloadStartingEventArgs *args) {
         args->put_Handled(TRUE); // no panel of the engine over the page
-        const auto transfer = std::make_shared<Transfer>();
-        args->get_DownloadOperation(&transfer->operation);
-        if (isContinuation(transfer->operation.Get())) {
-            args->put_Cancel(!goOn(transfer->operation.Get()));
+        ComPtr<ICoreWebView2DownloadOperation> operation;
+        args->get_DownloadOperation(&operation);
+        if (isContinuation(operation.Get())) {
+            args->put_Cancel(!goOn(operation.Get()));
             return;
         }
+        const auto transfer = std::make_shared<Transfer>();
+        transfer->operation = operation;
         transfer->request = args;
         args->GetDeferral(&transfer->deferral);
         m_guard.post([this, transfer]() { offer(transfer); });
@@ -206,6 +211,8 @@ bool WebView2Downloads::goOn(ICoreWebView2DownloadOperation *operation)
 void WebView2Downloads::follow(quint64 id, ICoreWebView2DownloadOperation *operation)
 {
     const auto transfer = m_transfers.value(id);
+    if (transfer->operation && transfer->operation.Get() != operation)
+        transfer->earlier.push_back(transfer->operation);
     transfer->operation = operation;
     if (transfer->paused)
         operation->Pause();

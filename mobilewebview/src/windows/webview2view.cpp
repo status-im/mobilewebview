@@ -84,9 +84,7 @@ void createInEnvironment(ICoreWebView2Environment10 *environment, const WebView2
         shutDefaults(view->settings.Get());
         if (defaultUserAgent.isEmpty())
             defaultUserAgent = textOf(view->settings.Get(), &ICoreWebView2Settings2::get_UserAgent);
-        // Downloads wait here until the host says where they go.
-        const QString downloads = WebView2Runtime::dataFolder() + QStringLiteral("/Downloads");
-        view->profile->put_DefaultDownloadFolderPath(wide(QDir::toNativeSeparators(downloads)));
+        view->profile->put_DefaultDownloadFolderPath(wide(QDir::toNativeSeparators(WebView2Runtime::waitingDownloadsFolder())));
         ready(S_OK, view);
     };
     const auto answer = std::make_shared<Answer<ICoreWebView2Controller *>>(created);
@@ -127,19 +125,9 @@ WebView2View::~WebView2View()
     if (!controller)
         return;
     if (profileEndsHere && profile) {
-        // The view goes a moment later, with its profile: closed right now it
-        // would keep the profile.
-        const auto last = std::make_shared<std::pair<ComPtr<ICoreWebView2Controller>, ComPtr<ICoreWebView2Profile>>>(controller, profile);
-        EventRegistrationToken token = {};
-        profile->add_Deleted(Callback<ICoreWebView2ProfileDeletedEventHandler>(
-            [last](ICoreWebView2Profile *, IUnknown *) -> HRESULT {
-                *last = {};
-                return S_OK;
-            }).Get(), &token);
-        controller->put_IsVisible(FALSE);
-        controller->put_ParentWindow(parkingWindow());
-        if (SUCCEEDED(profile->Delete()))
-            return;
+        // Delete() alone leaves the folder of the last view.
+        WebView2Runtime::removeAfterEngine(textOf(profile.Get(), &ICoreWebView2Profile::get_ProfilePath));
+        profile->Delete();
     }
     controller->Close();
 }

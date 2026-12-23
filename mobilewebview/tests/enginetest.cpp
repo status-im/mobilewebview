@@ -1,7 +1,6 @@
 #include "enginetest.h"
 
 #include <QFile>
-#include <QTcpSocket>
 
 namespace {
 
@@ -80,6 +79,11 @@ void PageServer::setPage(const QByteArray &path, const QByteArray &body, const Q
                                   ? QByteArray()
                                   : QByteArrayLiteral("Content-Type: text/html; charset=utf-8\r\n"))
                            + headers + "\r\n" + body);
+    const auto waiting = m_held.take(path);
+    for (QTcpSocket *socket : waiting) {
+        if (socket)
+            answer(socket, path);
+    }
 }
 
 QUrl PageServer::url(const QByteArray &path, const QString &host) const
@@ -113,11 +117,19 @@ void PageServer::serve()
                 return;
             const QByteArray path = request.split(' ').value(1);
             m_requests[path].append(request);
-            socket->write(m_responses.value(
-                path, "HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"));
-            socket->disconnectFromHost();
+            if (const auto held = m_held.find(path); held != m_held.end())
+                held->append(socket);
+            else
+                answer(socket, path);
         });
     }
+}
+
+void PageServer::answer(QTcpSocket *socket, const QByteArray &path)
+{
+    socket->write(m_responses.value(
+        path, "HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"));
+    socket->disconnectFromHost();
 }
 
 namespace EngineTesting {

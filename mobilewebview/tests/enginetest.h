@@ -5,9 +5,11 @@
 #include <QByteArray>
 #include <QHash>
 #include <QList>
+#include <QPointer>
 #include <QQuickWindow>
 #include <QSignalSpy>
 #include <QTcpServer>
+#include <QTcpSocket>
 #include <QUrl>
 
 #include <functional>
@@ -38,6 +40,8 @@ public:
 
     void setPage(const QByteArray &path, const QByteArray &body,
                  const QByteArray &headers = QByteArray(), const QByteArray &status = "200 OK");
+    /// Requests for the path wait until setPage() gives it a page.
+    void hold(const QByteArray &path) { m_held.insert(path, {}); }
     QUrl url(const QByteArray &path, const QString &host = QStringLiteral("127.0.0.1")) const;
 
     int requestCount(const QByteArray &path) const { return m_requests.value(path).size(); }
@@ -46,8 +50,10 @@ public:
 
 private:
     void serve();
+    void answer(QTcpSocket *socket, const QByteArray &path);
 
     QHash<QByteArray, QByteArray> m_responses;
+    QHash<QByteArray, QList<QPointer<QTcpSocket>>> m_held;
     QHash<QByteArray, QList<QByteArray>> m_requests;
 };
 

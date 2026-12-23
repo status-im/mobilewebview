@@ -18,6 +18,7 @@ private slots:
     void pageGetsTheKeyboardBackWithTheProgram();
     void clickInTheSceneTakesTheKeyboard();
     void hiddenPageGivesTheKeyboardAway();
+    void closedViewGivesTheKeyboardAway();
 };
 
 namespace {
@@ -124,6 +125,23 @@ void WindowsWindowTest::hiddenPageGivesTheKeyboardAway()
     view.backend.setInteractionEnabled(true);
     QVERIFY(view.giveKeyboardToPage());
     view.backend.setVisible(false);
+    QTRY_COMPARE(GetFocus(), view.host);
+    QVERIFY(view.window.isActive());
+}
+
+void WindowsWindowTest::closedViewGivesTheKeyboardAway()
+{
+    Shown view;
+    QVERIFY(view.ready);
+    QVERIFY(view.giveKeyboardToPage());
+    view.backend.setParentItem(nullptr);
+    QTRY_COMPARE(GetFocus(), view.host);
+
+    view.backend.setParentItem(view.window.contentItem());
+    QTRY_VERIFY(GetWindow(view.host, GW_CHILD));
+    view.page = GetWindow(view.host, GW_CHILD);
+    QVERIFY(view.giveKeyboardToPage());
+    view.backend.setOffTheRecord(true); // makes a new view
     QTRY_COMPARE(GetFocus(), view.host);
     QVERIFY(view.window.isActive());
 }

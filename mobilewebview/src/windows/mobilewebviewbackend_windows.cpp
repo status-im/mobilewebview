@@ -210,6 +210,8 @@ bool WindowsWebViewPrivate::initNativeView()
 void WindowsWebViewPrivate::destroyNativeView()
 {
     m_guard.end();
+    if (m_page && m_host)
+        m_host->takeKeyboard();
     m_page.reset();
     m_viewExists = false;
     m_waiting.clear();

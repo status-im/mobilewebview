@@ -29,6 +29,7 @@ private slots:
     void failedLoadIsNotLoaded();
     void stopEndsALoad();
     void navigationWithoutAPageKeepsTheLastOne();
+    void pageGoesOnLoadingAfterADownload();
     void urlFollowsTheNavigationsOfThePage();
     void urlFollowsPushState();
     void titleFollowsThePage();
@@ -110,6 +111,28 @@ void NavigationTest::navigationWithoutAPageKeepsTheLastOne()
         QCOMPARE(backend.title(), QStringLiteral("First"));
         QVERIFY(backend.loaded());
     }
+}
+
+void NavigationTest::pageGoesOnLoadingAfterADownload()
+{
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    attachToWindow(backend, window);
+    PageServer server;
+    server.setPage("/", "<title>First</title><img src=/late>");
+    server.hold("/late");
+    server.setPage("/file", "content", "Content-Disposition: attachment\r\n");
+    QSignalSpy downloads(&backend, &MobileWebViewBackend::downloadRequested);
+
+    backend.loadUrl(server.url("/"));
+    QTRY_COMPARE_WITH_TIMEOUT(server.requestCount("/late"), 1, kTimeoutMs);
+    backend.runJavaScript(QStringLiteral("location.href = '/file'"));
+    QTRY_COMPARE_WITH_TIMEOUT(downloads.size(), 1, kTimeoutMs);
+
+    server.setPage("/late", QByteArray());
+    QTRY_VERIFY_WITH_TIMEOUT(backend.loaded() && !backend.loading(), kTimeoutMs);
+    QCOMPARE(backend.url(), server.url("/"));
+    QCOMPARE(backend.title(), QStringLiteral("First"));
 }
 
 void NavigationTest::urlFollowsTheNavigationsOfThePage()

@@ -114,6 +114,7 @@ void WebView2Navigation::onContentLoading(ICoreWebView2ContentLoadingEventArgs *
 {
     m_rendererGone = false;
     m_document = valueOf(args, &ICoreWebView2ContentLoadingEventArgs::get_NavigationId);
+    m_documentLoads = true;
     m_documentLoaded = false;
     m_bridge->connectDocument();
     if (m_document == m_navigation)
@@ -127,16 +128,20 @@ void WebView2Navigation::onCompleted(ICoreWebView2NavigationCompletedEventArgs *
         ComPtr<ICoreWebView2NavigationCompletedEventArgs2> more;
         args->QueryInterface(IID_PPV_ARGS(&more));
         // The page of an HTTP error is a page too.
+        m_documentLoads = false;
         m_documentLoaded = valueOf(args, &ICoreWebView2NavigationCompletedEventArgs::get_IsSuccess)
             || valueOf(more.Get(), &ICoreWebView2NavigationCompletedEventArgs2::get_HttpStatusCode) >= 400;
     }
     if (navigation != m_navigation)
         return;
+    // After one that led to no page, like a download, the last one is still on show.
+    m_navigation = m_document;
+    if (m_documentLoads)
+        return;
     // The title and the history are known when the host hears of the end.
-    refreshHistory([this, navigation]() {
+    refreshHistory([this, navigation = m_navigation]() {
         if (navigation != m_navigation)
             return;
-        // After one that led to no page, like a download, the last one is still on show.
         m_backend->setLoading(false);
         m_backend->setLoaded(m_documentLoaded);
         m_backend->setLoadProgress(m_documentLoaded ? kFinished : 0);
@@ -236,5 +241,6 @@ void WebView2Navigation::rendererGone()
 {
     m_rendererGone = true;
     m_navigation = 0;
+    m_documentLoads = false;
     m_documentLoaded = false;
 }

@@ -96,6 +96,7 @@ HostWindow::HostWindow(QQuickWindow *window, std::function<void()> changed, std:
 
 HostWindow::~HostWindow()
 {
+    takeKeyboard();
     setHandle(nullptr);
 }
 

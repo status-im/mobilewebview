@@ -14,22 +14,44 @@ class WindowsDataTest : public EngineTest
     Q_OBJECT
 
 private slots:
-    void whatACrashLeftOfPrivateViewsGoes();
+    void whatACrashLeftGoes();
     void privateViewLeavesNothing();
     void engineStartsAgainAfterTheLastView();
 };
 
 namespace {
 
+QDir dataFolder()
+{
+    return QDir(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + QStringLiteral("/WebView2"));
+}
+
 QDir engineFolder()
 {
-    return QDir(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)
-                + QStringLiteral("/WebView2/EBWebView"));
+    return QDir(dataFolder().filePath(QStringLiteral("EBWebView")));
 }
 
 QStringList privateFolders()
 {
     return engineFolder().entryList({QStringLiteral("WV2Profile_otr-*")}, QDir::Dirs);
+}
+
+QStringList filesWith(const QByteArray &secret, int *searched)
+{
+    const QString text = QString::fromLatin1(secret);
+    const QByteArray wide(reinterpret_cast<const char *>(text.utf16()), text.size() * 2);
+    QDirIterator files(dataFolder().path(), QDir::Files | QDir::Hidden, QDirIterator::Subdirectories);
+    QStringList found;
+    while (files.hasNext()) {
+        QFile file(files.next());
+        if (!file.open(QIODevice::ReadOnly))
+            continue;
+        ++*searched;
+        const QByteArray content = file.readAll();
+        if (content.contains(secret) || content.contains(wide))
+            found.append(file.fileName());
+    }
+    return found;
 }
 
 // It ends a while after its last view.
@@ -40,11 +62,12 @@ bool waitForTheEnd()
 
 } // namespace
 
-void WindowsDataTest::whatACrashLeftOfPrivateViewsGoes()
+void WindowsDataTest::whatACrashLeftGoes()
 {
     QVERIFY(waitForTheEnd()); // of an earlier run
     QVERIFY(engineFolder().mkpath(QStringLiteral("WV2Profile_otr-left/Cache")));
     QVERIFY(engineFolder().mkpath(QStringLiteral("WV2Profile_kept/Cache")));
+    QVERIFY(dataFolder().mkpath(QStringLiteral("Downloads/left")));
 
     QQuickWindow window;
     MobileWebViewBackend backend;
@@ -54,11 +77,13 @@ void WindowsDataTest::whatACrashLeftOfPrivateViewsGoes()
     QVERIFY(loadUrl(backend, server.url("/")));
     QVERIFY(privateFolders().isEmpty());
     QVERIFY(engineFolder().exists(QStringLiteral("WV2Profile_kept")));
+    QVERIFY(!dataFolder().exists(QStringLiteral("Downloads/left")));
 }
 
 void WindowsDataTest::privateViewLeavesNothing()
 {
     const QByteArray secret = QUuid::createUuid().toByteArray(QUuid::Id128);
+    int searched = 0;
     {
         QQuickWindow window;
         MobileWebViewBackend backend;
@@ -69,22 +94,11 @@ void WindowsDataTest::privateViewLeavesNothing()
         QVERIFY(loadUrl(backend, server.url('/' + secret)));
         QCOMPARE(runJs(backend, QStringLiteral("localStorage.secret = document.title")), QString::fromLatin1(secret));
         QCOMPARE(privateFolders().size(), 1);
+        QCOMPARE(filesWith(secret, &searched), QStringList());
     }
     QVERIFY(waitForTheEnd());
     QTRY_COMPARE(privateFolders(), QStringList());
-
-    const QString text = QString::fromLatin1(secret);
-    const QByteArray wide(reinterpret_cast<const char *>(text.utf16()), text.size() * 2);
-    QDirIterator files(engineFolder().path(), QDir::Files | QDir::Hidden, QDirIterator::Subdirectories);
-    int searched = 0;
-    while (files.hasNext()) {
-        QFile file(files.next());
-        if (!file.open(QIODevice::ReadOnly))
-            continue;
-        ++searched;
-        const QByteArray content = file.readAll();
-        QVERIFY2(!content.contains(secret) && !content.contains(wide), qPrintable(file.fileName()));
-    }
+    QCOMPARE(filesWith(secret, &searched), QStringList());
     QVERIFY(searched > 0);
 }
 

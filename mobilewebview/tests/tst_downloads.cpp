@@ -30,6 +30,7 @@ public:
 
     QByteArray content;
     int breaks = 0; // this many times in the middle
+    int requests = 0;
     int transfers = 0; // running now
 
 private:
@@ -58,6 +59,7 @@ private:
                         "Last-Modified: Wed, 21 Oct 2015 07:28:00 GMT\r\nContent-Length: "
                       + QByteArray::number(content.size() - first) + "\r\n\r\n");
 
+        ++requests;
         ++transfers;
         connect(socket, &QTcpSocket::disconnected, this, [this]() { --transfers; });
         auto *step = new QTimer(socket);
@@ -147,6 +149,7 @@ private slots:
     void brokenTransferIsInterrupted();
     void transferThatBreaksOnceEnds_data();
     void transferThatBreaksOnceEnds();
+    void transferMayBreakBeforeTheHostAnswers();
     void runningDownloadEndsWithTheView();
     void everyDownloadOfAScriptIsAsked();
 };
@@ -320,13 +323,33 @@ void DownloadsTest::transferThatBreaksOnceEnds()
     const QString path = browser.path(QStringLiteral("broken once.bin"));
     browser.download->accept(path);
 
-    // Some engines go on where the transfer broke off.
+    // An engine that asks for the rest of the file completes it.
     QTRY_VERIFY_WITH_TIMEOUT(browser.end != State::Requested, kTimeoutMs);
+    QCOMPARE(browser.end, slow.requests > 1 ? State::Completed : State::Interrupted);
     if (browser.end == State::Completed)
         QVERIFY(contentOf(path) == slow.content);
-    else
-        QCOMPARE(browser.end, State::Interrupted);
     QTest::qWait(500);
+    QCOMPARE(browser.requests, 1);
+}
+
+void DownloadsTest::transferMayBreakBeforeTheHostAnswers()
+{
+    Browser browser;
+    SlowFile slow(1024 * 1024);
+    slow.breaks = 1;
+    QVERIFY(browser.showPage());
+    browser.startDownload(slow.url(), true);
+    QTRY_VERIFY_WITH_TIMEOUT(browser.download, kTimeoutMs);
+    QTRY_COMPARE_WITH_TIMEOUT(slow.breaks, 0, kTimeoutMs);
+    QTest::qWait(1000);
+    const QString path = browser.path(QStringLiteral("late answer.bin"));
+    if (browser.end == State::Requested)
+        browser.download->accept(path);
+
+    QTRY_VERIFY_WITH_TIMEOUT(browser.end != State::Requested, kTimeoutMs);
+    QCOMPARE(browser.end, slow.requests > 1 ? State::Completed : State::Interrupted);
+    if (browser.end == State::Completed)
+        QVERIFY(contentOf(path) == slow.content);
     QCOMPARE(browser.requests, 1);
 }
 
@@ -355,13 +378,21 @@ void DownloadsTest::runningDownloadEndsWithTheView()
 void DownloadsTest::everyDownloadOfAScriptIsAsked()
 {
     Browser browser;
-    for (const char *path : {"/one", "/two", "/three"})
-        browser.site.setPage(path, "content", "Content-Disposition: attachment\r\n");
+    browser.site.setPage("/next", QByteArray());
     browser.site.setPage("/page",
-        "<script>['/one', '/two', '/three'].forEach((path, i) => setTimeout(() => { location.href = path }, i * 500))</script>");
-
+        "<script>let last = '';"
+        "setInterval(() => fetch('/next', {cache: 'no-store'}).then(answer => answer.text())"
+        ".then(path => { if (path !== last) location.href = last = path }).catch(() => {}), 100)</script>");
     QVERIFY(browser.showPage());
-    QTRY_COMPARE_WITH_TIMEOUT(browser.requests, 3, kTimeoutMs);
+
+    // The page goes on by itself, so no click allows the later ones.
+    int asked = 0;
+    for (const char *path : {"/one", "/two", "/three"}) {
+        browser.site.setPage(path, "content", "Content-Disposition: attachment\r\n");
+        browser.site.setPage("/next", path);
+        ++asked;
+        QTRY_COMPARE_WITH_TIMEOUT(browser.requests, asked, kTimeoutMs);
+    }
 }
 
 QTEST_MAIN(DownloadsTest)

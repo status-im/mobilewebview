@@ -16,9 +16,14 @@ QString version();
 /// Holds the profiles of the views. WEBVIEW2_USER_DATA_FOLDER replaces it.
 QString dataFolder();
 
-/// A name for the profile of one private view. What a crash leaves of it on the
-/// disk goes with the next start of the engine.
+/// Holds what arrives of a download until the host says where it goes.
+QString waitingDownloadsFolder();
+
+/// A name for the profile of one private view.
 QString newPrivateProfile();
+
+/// Removes the folder of a closed profile as soon as the engine has let it go.
+void removeAfterEngine(const QString &folder);
 
 /// Gives the environment, now or when it is created, or null and the reason.
 void withEnvironment(std::function<void(HRESULT, ICoreWebView2Environment10 *)> ready);
