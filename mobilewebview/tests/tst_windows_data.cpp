@@ -17,6 +17,7 @@ private slots:
     void whatACrashLeftGoes();
     void privateViewLeavesNothing();
     void engineStartsAgainAfterTheLastView();
+    void clearSiteDataTakesTheCookiesOfTheDomain();
 };
 
 namespace {
@@ -76,7 +77,7 @@ void WindowsDataTest::whatACrashLeftGoes()
     server.setPage("/", "page");
     QVERIFY(loadUrl(backend, server.url("/")));
     QVERIFY(privateFolders().isEmpty());
-    QVERIFY(engineFolder().exists(QStringLiteral("WV2Profile_kept")));
+    QVERIFY(engineFolder().rmpath(QStringLiteral("WV2Profile_kept/Cache")));
     QVERIFY(!dataFolder().exists(QStringLiteral("Downloads/left")));
 }
 
@@ -111,6 +112,25 @@ void WindowsDataTest::engineStartsAgainAfterTheLastView()
     PageServer server;
     server.setPage("/", "page");
     QVERIFY(loadUrl(backend, server.url("/")));
+}
+
+void WindowsDataTest::clearSiteDataTakesTheCookiesOfTheDomain()
+{
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    backend.setOffTheRecord(true);
+    attachToWindow(backend, window);
+    PageServer server;
+    const QString host = QStringLiteral("www.site.localhost");
+    server.setPage("/login", "page", "Set-Cookie: shared=1; Domain=site.localhost; Max-Age=3600\r\n");
+    server.setPage("/", "page");
+    QVERIFY(loadUrl(backend, server.url("/login", host)));
+    QVERIFY(loadUrl(backend, server.url("/", host)));
+    QCOMPARE(server.lastHeader("/", "cookie"), QByteArray("shared=1"));
+
+    QVERIFY(load(backend, [&]() { backend.clearSiteData(); }));
+    QCOMPARE(server.requestCount("/"), 2);
+    QCOMPARE(server.lastHeader("/", "cookie"), QByteArray());
 }
 
 QTEST_MAIN(WindowsDataTest)

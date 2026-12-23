@@ -97,8 +97,9 @@ private:
 class Browser
 {
 public:
-    Browser()
+    explicit Browser(bool offTheRecord = false)
     {
+        backend.setOffTheRecord(offTheRecord);
         attachToWindow(backend, window);
         site.setPage("/page", "<a id=save href='/file'>save</a>");
         QObject::connect(&backend, &MobileWebViewBackend::downloadRequested, &backend,
@@ -109,6 +110,7 @@ public:
             QObject::connect(requested, &MobileWebViewDownload::finished, &backend, [this, requested]() {
                 end = requested->state();
                 ends.append(end);
+                received = requested->receivedBytes();
                 error = requested->errorString();
             });
         });
@@ -134,6 +136,7 @@ public:
     int requests = 0;
     State end = State::Requested;
     QList<State> ends;
+    qint64 received = 0;
     QString error;
 };
 
@@ -155,7 +158,10 @@ private slots:
     void unrenderableTypeIsSaved();
     void cancelEndsTheTransfer();
     void cancelledDownloadLeavesNoFile();
+    void refusedDownloadEnds();
+    void addressIsSavedOnRequest_data();
     void addressIsSavedOnRequest();
+    void errorOfTheServerIsNoFile();
     void pausedDownloadGoesOn_data();
     void pausedDownloadGoesOn();
     void brokenTransferIsInterrupted_data();
@@ -164,7 +170,6 @@ private slots:
     void transferThatBreaksOnceEnds();
     void transferMayBreakBeforeTheHostAnswers();
     void brokenTransfersOfOneAddressStayApart();
-    void interruptedDownloadLeavesNoFile();
     void runningDownloadEndsWithTheView();
     void everyDownloadOfAScriptIsAsked();
 };
@@ -190,6 +195,7 @@ void DownloadsTest::attachmentIsSavedWhereTheHostSays()
     browser.download->accept(browser.path(QStringLiteral("chosen name.txt")));
     QTRY_COMPARE_WITH_TIMEOUT(browser.end, State::Completed, kTimeoutMs);
     QCOMPARE(contentOf(browser.path(QStringLiteral("chosen name.txt"))), QByteArray("the report"));
+    QCOMPARE(browser.received, 10);
 
     // The view keeps its page.
     QCOMPARE(browser.requests, 1);
@@ -246,12 +252,36 @@ void DownloadsTest::cancelledDownloadLeavesNoFile()
     QTRY_COMPARE(QDir(browser.dir.path()).entryList(QDir::Files), QStringList());
 }
 
+void DownloadsTest::refusedDownloadEnds()
+{
+    Browser browser;
+    SlowFile slow(64 * 1024 * 1024);
+    QVERIFY(browser.showPage());
+    browser.startDownload(slow.url(), true);
+    QTRY_VERIFY_WITH_TIMEOUT(browser.download, kTimeoutMs);
+    QCOMPARE(browser.download->state(), State::Requested);
+
+    browser.download->cancel();
+    QCOMPARE(browser.end, State::Cancelled);
+    QTRY_COMPARE_WITH_TIMEOUT(slow.transfers, 0, kTimeoutMs);
+    QCOMPARE(browser.requests, 1);
+}
+
+void DownloadsTest::addressIsSavedOnRequest_data()
+{
+    QTest::addColumn<bool>("offTheRecord");
+    QTest::newRow("standard") << false;
+    QTest::newRow("private") << true;
+}
+
 void DownloadsTest::addressIsSavedOnRequest()
 {
     // With the user's cookies, and saved even though the view could show it.
-    Browser browser;
+    QFETCH(bool, offTheRecord);
+    Browser browser(offTheRecord);
     browser.site.setPage("/page", "hello", "Set-Cookie: session=1; HttpOnly; Max-Age=3600\r\n");
     browser.site.setPage("/file", "<p>a page</p>");
+    browser.backend.setHttpUserAgent(QStringLiteral("Host/1.0"));
     QVERIFY(browser.showPage());
 
     browser.backend.downloadUrl(browser.site.url("/file"), QStringLiteral("name.html"), QStringLiteral("token"));
@@ -263,8 +293,23 @@ void DownloadsTest::addressIsSavedOnRequest()
     QCOMPARE(contentOf(browser.path(QStringLiteral("name.html"))), QByteArray("<p>a page</p>"));
 
     QCOMPARE(browser.site.lastHeader("/file", "cookie"), QByteArray("session=1"));
+    QCOMPARE(browser.site.lastHeader("/file", "user-agent"), QByteArray("Host/1.0"));
     QCOMPARE(browser.requests, 1);
     QCOMPARE(browser.backend.url(), browser.site.url("/page"));
+}
+
+void DownloadsTest::errorOfTheServerIsNoFile()
+{
+    Browser browser;
+    browser.site.setPage("/gone", "not here", QByteArray(), "404 Not Found");
+    QVERIFY(browser.showPage());
+    browser.backend.downloadUrl(browser.site.url("/gone"));
+    QTRY_VERIFY_WITH_TIMEOUT(browser.download, kTimeoutMs);
+    browser.download->accept(browser.path(QStringLiteral("gone.html")));
+
+    QTRY_COMPARE_WITH_TIMEOUT(browser.end, State::Interrupted, kTimeoutMs);
+    QVERIFY2(browser.error.contains(QLatin1String("404")), qPrintable(browser.error));
+    QVERIFY(!QFile::exists(browser.path(QStringLiteral("gone.html"))));
 }
 
 static void addWhoStarts()
@@ -289,7 +334,7 @@ void DownloadsTest::pausedDownloadGoesOn()
     QFETCH(bool, byPage);
     QFETCH(bool, serverLeaves);
     Browser browser;
-    SlowFile slow(4 * 1024 * 1024);
+    SlowFile slow(2 * 1024 * 1024);
     QVERIFY(browser.showPage());
     browser.startDownload(slow.url(), byPage);
     QTRY_VERIFY_WITH_TIMEOUT(browser.download, kTimeoutMs);
@@ -300,7 +345,8 @@ void DownloadsTest::pausedDownloadGoesOn()
 
     browser.download->pause();
     QVERIFY(browser.download->isPaused());
-    QTest::qWait(1000);
+    QTest::qWait(3000); // the server is done long before
+    QCOMPARE(browser.end, State::Requested);
     QVERIFY(browser.download->isPaused());
     const qint64 received = browser.download->receivedBytes();
     if (serverLeaves)
@@ -355,6 +401,9 @@ void DownloadsTest::transferThatBreaksOnceEnds()
 
     // An engine that asks for the rest of the file completes it.
     QTRY_VERIFY_WITH_TIMEOUT(browser.end != State::Requested, kTimeoutMs);
+#ifdef Q_OS_WIN
+    QVERIFY(slow.requests > 1);
+#endif
     QCOMPARE(browser.end, slow.requests > 1 ? State::Completed : State::Interrupted);
     if (browser.end == State::Completed)
         QVERIFY(contentOf(path) == slow.content);
@@ -405,19 +454,6 @@ void DownloadsTest::brokenTransfersOfOneAddressStayApart()
             QVERIFY(contentOf(path) == slow.content);
     }
     QCOMPARE(browser.requests, 2);
-}
-
-void DownloadsTest::interruptedDownloadLeavesNoFile()
-{
-    Browser browser;
-    SlowFile slow(1024 * 1024);
-    slow.breaks = SlowFile::Always;
-    QVERIFY(browser.showPage());
-    browser.startDownload(slow.url(), true);
-    QTRY_VERIFY_WITH_TIMEOUT(browser.download, kTimeoutMs);
-    browser.download->accept(browser.path(QStringLiteral("broken.bin")));
-    QTRY_COMPARE_WITH_TIMEOUT(browser.end, State::Interrupted, kTimeoutMs);
-    QTRY_COMPARE(QDir(browser.dir.path()).entryList(QDir::Files), QStringList());
 }
 
 void DownloadsTest::runningDownloadEndsWithTheView()

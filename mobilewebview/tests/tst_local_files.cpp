@@ -110,7 +110,9 @@ void LocalFilesTest::plainUrlOpensNoFile()
     MobileWebViewBackend backend;
     attachToWindow(backend, window);
 
+    QSignalSpy loadingSpy(&backend, &MobileWebViewBackend::loadingChanged);
     QVERIFY(!loadUrl(backend, page));
+    QCOMPARE(loadingSpy.count(), 2);
 }
 
 void LocalFilesTest::fileNameMayHoldAnything()

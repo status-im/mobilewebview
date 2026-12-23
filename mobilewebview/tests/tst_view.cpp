@@ -19,11 +19,15 @@ private slots:
     void scriptThatFailsGivesTheError_data();
     void scriptThatFailsGivesTheError();
     void scriptActsForTheUser();
+    void loadedPageHasSeenNoClick();
     void pageFillsTheItem();
     void pageStaysWhenTheItemMovesToAnotherWindow();
     void hiddenItemHidesThePage();
     void lastLoadWins();
     void htmlHasTheOriginOfItsAddress();
+    void htmlNeedsNoAddress();
+    void htmlTakesThePlaceOfThePageAtItsAddress();
+    void addressOfHtmlStillLeadsToTheServer();
     void errorPageOfTheServerIsShown();
     void hostScriptsRunBeforeThePage();
     void hostScriptsRunInFramesWhenAsked();
@@ -43,6 +47,11 @@ QUrl writeScript(const QTemporaryDir &dir, const QString &name, const QByteArray
     if (!file.open(QIODevice::WriteOnly) || file.write(source) != source.size())
         qFatal("cannot write %s", qPrintable(file.fileName()));
     return QUrl::fromLocalFile(file.fileName());
+}
+
+QString visibility(MobileWebViewBackend &backend)
+{
+    return runJs(backend, QStringLiteral("document.visibilityState"));
 }
 
 QString shownText(MobileWebViewBackend &backend)
@@ -125,6 +134,8 @@ void ViewTest::scriptThatFailsGivesTheError_data()
     QTest::newRow("exception") << "throw new Error('broken')";
     QTest::newRow("syntax") << "this is no script";
     QTest::newRow("function") << "(function() {})";
+    QTest::newRow("thrown null") << "throw null";
+    QTest::newRow("thrown empty text") << "throw ''";
 }
 
 void ViewTest::scriptThatFailsGivesTheError()
@@ -155,6 +166,24 @@ void ViewTest::scriptActsForTheUser()
 
     // Without a click a page may not play sound or go to full screen.
     QCOMPARE(runJs(backend, QStringLiteral("String(navigator.userActivation.isActive)")), QStringLiteral("true"));
+}
+
+void ViewTest::loadedPageHasSeenNoClick()
+{
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    attachToWindow(backend, window);
+    PageServer server;
+    server.setPage("/", "<script>onload = () => setTimeout(() => {"
+                        "document.title = 'active: ' + navigator.userActivation.isActive;"
+                        "window.open('/other') }, 700)</script>");
+    QSignalSpy newWindow(&backend, &MobileWebViewBackend::newWindowRequested);
+    QVERIFY(loadUrl(backend, server.url("/")));
+
+    // The engine has run scripts of its own by then.
+    QTRY_COMPARE_WITH_TIMEOUT(backend.title(), QStringLiteral("active: false"), kTimeoutMs);
+    QTRY_COMPARE_WITH_TIMEOUT(newWindow.size(), 1, kTimeoutMs);
+    QCOMPARE(newWindow.at(0).at(1).toBool(), false);
 }
 
 void ViewTest::pageFillsTheItem()
@@ -204,8 +233,12 @@ void ViewTest::hiddenItemHidesThePage()
     server.setPage("/", "page");
     QVERIFY(loadUrl(backend, server.url("/")));
 
+    // macOS calls a page hidden as well when another program covers its window.
+    const QString shown = visibility(backend);
     backend.setVisible(false);
-    QTRY_COMPARE(runJs(backend, QStringLiteral("document.visibilityState")), QStringLiteral("hidden"));
+    QTRY_COMPARE(visibility(backend), QStringLiteral("hidden"));
+    backend.setVisible(true);
+    QTRY_COMPARE(visibility(backend), shown);
 }
 
 void ViewTest::lastLoadWins()
@@ -243,6 +276,45 @@ void ViewTest::htmlHasTheOriginOfItsAddress()
     QCOMPARE(backend.url(), address);
     QTRY_COMPARE(backend.title(), QStringLiteral("data"));
     QCOMPARE(server.requestCount("/app/page"), 0);
+}
+
+void ViewTest::htmlNeedsNoAddress()
+{
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    attachToWindow(backend, window);
+
+    QVERIFY(loadHtml(backend, QStringLiteral("from the host"), QUrl()));
+    QCOMPARE(shownText(backend), QStringLiteral("from the host"));
+}
+
+void ViewTest::htmlTakesThePlaceOfThePageAtItsAddress()
+{
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    attachToWindow(backend, window);
+    PageServer server;
+    server.setPage("/page", "from the server");
+    QVERIFY(loadUrl(backend, server.url("/page#part")));
+
+    QVERIFY(loadHtml(backend, QStringLiteral("from the host"), server.url("/page#part")));
+    QCOMPARE(shownText(backend), QStringLiteral("from the host"));
+}
+
+void ViewTest::addressOfHtmlStillLeadsToTheServer()
+{
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    attachToWindow(backend, window);
+    PageServer server;
+    server.setPage("/page", "from the server");
+    QVERIFY(loadHtml(backend, QStringLiteral("from the host"), server.url("/page")));
+    QCOMPARE(shownText(backend), QStringLiteral("from the host"));
+
+    QVERIFY(loadUrl(backend, server.url("/page")));
+    QCOMPARE(shownText(backend), QStringLiteral("from the server"));
+    QVERIFY(load(backend, [&]() { backend.reload(); }));
+    QCOMPARE(shownText(backend), QStringLiteral("from the server"));
 }
 
 void ViewTest::errorPageOfTheServerIsShown()
@@ -343,12 +415,12 @@ void ViewTest::snapshotShowsAHiddenView()
     server.setPage("/", "<body style='background: #00ff00'></body>");
     QVERIFY(loadUrl(backend, server.url("/")));
     backend.setVisible(false);
-    QTRY_COMPARE(runJs(backend, QStringLiteral("document.visibilityState")), QStringLiteral("hidden"));
+    QTRY_COMPARE(visibility(backend), QStringLiteral("hidden"));
 
     const QImage image = takeSnapshot(backend, window);
     QCOMPARE(image.size(), QSize(320, 240) * window.devicePixelRatio());
     QVERIFY(isGreen(image.pixelColor(image.rect().center())));
-    QTRY_COMPARE(runJs(backend, QStringLiteral("document.visibilityState")), QStringLiteral("hidden"));
+    QTRY_COMPARE(visibility(backend), QStringLiteral("hidden"));
 }
 
 void ViewTest::frozenViewThaws()
@@ -360,27 +432,35 @@ void ViewTest::frozenViewThaws()
     server.setPage("/", "page");
     QVERIFY(loadUrl(backend, server.url("/")));
 
+    const QString shown = visibility(backend);
     backend.setFreeze(true);
     QVERIFY(backend.freeze());
     // The native view leaves once its picture is up.
-    QTRY_COMPARE_WITH_TIMEOUT(runJs(backend, QStringLiteral("document.visibilityState")), QStringLiteral("hidden"), kTimeoutMs);
+    QTRY_COMPARE_WITH_TIMEOUT(visibility(backend), QStringLiteral("hidden"), kTimeoutMs);
     QVERIFY(!backend.childItems().isEmpty());
 
     backend.setFreeze(false);
     QVERIFY(!backend.freeze());
     QTRY_VERIFY(backend.childItems().isEmpty());
+    QTRY_COMPARE(visibility(backend), shown);
 }
 
 void ViewTest::findStepsThroughTheMatches()
 {
-    if (!MobileWebViewCapabilities::isFindSupported() || MobileWebViewCapabilities::hasNativeFindPanel())
-        QSKIP("This engine has no search that the host drives");
     QQuickWindow window;
     MobileWebViewBackend backend;
     attachToWindow(backend, window);
     PageServer server;
     server.setPage("/", "alpha beta Alpha gamma alpha");
     QVERIFY(loadUrl(backend, server.url("/")));
+#ifdef Q_OS_WIN
+    const QString agent = backend.defaultHttpUserAgent();
+    const int version = agent.mid(agent.indexOf(QLatin1String("Edg/")) + 4).section(QLatin1Char('.'), 0, 0).toInt();
+    QVERIFY2(version > 0, qPrintable(agent));
+    QCOMPARE(MobileWebViewCapabilities::isFindSupported(), version >= 139);
+#endif
+    if (!MobileWebViewCapabilities::isFindSupported() || MobileWebViewCapabilities::hasNativeFindPanel())
+        QSKIP("This engine has no search that the host drives");
 
     int active = -2;
     int count = -2;
@@ -404,6 +484,8 @@ void ViewTest::findStepsThroughTheMatches()
     QVERIFY(shows(0, 2));
     backend.findText(QStringLiteral("omega"));
     QVERIFY(shows(-1, 0));
+    backend.findText(QStringLiteral("alpha"), kBackwards);
+    QVERIFY(shows(2, 3));
     backend.findText(QStringLiteral("beta"));
     QVERIFY(shows(0, 1));
     backend.stopFind();
@@ -422,12 +504,18 @@ void ViewTest::playingAudioFollowsThePage()
     QVERIFY(loadUrl(backend, server.url("/")));
     QVERIFY(!backend.playingAudio());
 
-    backend.runJavaScript(QStringLiteral(
+    const QString play = QStringLiteral(
         "var sound = new AudioContext(); var tone = sound.createOscillator();"
-        "tone.connect(sound.destination); tone.start(); null"));
+        "tone.connect(sound.destination); tone.start(); null");
+    backend.runJavaScript(play);
     QTRY_VERIFY_WITH_TIMEOUT(backend.playingAudio(), kTimeoutMs);
     backend.runJavaScript(QStringLiteral("sound.close(); null"));
     QTRY_VERIFY_WITH_TIMEOUT(!backend.playingAudio(), kTimeoutMs);
+
+    backend.runJavaScript(play);
+    QTRY_VERIFY_WITH_TIMEOUT(backend.playingAudio(), kTimeoutMs);
+    backend.setOffTheRecord(true); // makes a new view
+    QVERIFY(!backend.playingAudio());
 }
 
 QTEST_MAIN(ViewTest)

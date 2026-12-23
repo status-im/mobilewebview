@@ -10,6 +10,7 @@ class DefaultUserAgentFirstLoadTest : public EngineTest
 
 private slots:
     void firstRequestCarriesTheOverrideBuiltFromTheDefault();
+    void userAgentStaysKnown();
 };
 
 void DefaultUserAgentFirstLoadTest::firstRequestCarriesTheOverrideBuiltFromTheDefault()
@@ -33,6 +34,12 @@ void DefaultUserAgentFirstLoadTest::firstRequestCarriesTheOverrideBuiltFromTheDe
     const QByteArray agent = server.lastHeader("/", "user-agent");
     QVERIFY2(agent.endsWith(" Probe/1"), agent.constData());
     QVERIFY2(agent.contains("AppleWebKit/"), agent.constData());
+}
+
+void DefaultUserAgentFirstLoadTest::userAgentStaysKnown()
+{
+    const MobileWebViewBackend backend;
+    QVERIFY(!backend.defaultHttpUserAgent().isEmpty());
 }
 
 QTEST_MAIN(DefaultUserAgentFirstLoadTest)

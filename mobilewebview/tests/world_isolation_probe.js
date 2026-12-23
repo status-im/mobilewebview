@@ -11,6 +11,8 @@
   function respond(root, nonce) {
     root.setAttribute("data-page-sees-bridge", typeof window.__bridgeVar);
     root.setAttribute("data-page-sees-userscript", typeof window.__userscriptVar);
+    var apple = window.webkit && window.webkit.messageHandlers;
+    root.setAttribute("data-page-sees-native", typeof window.qtbridge + " " + typeof (apple && apple.qtbridge));
     root.setAttribute("data-page-dom-marker", root.getAttribute("data-bridge-marker") || "null");
     root.setAttribute("data-page-nonce", nonce || "");
   }

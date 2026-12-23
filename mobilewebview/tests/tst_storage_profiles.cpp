@@ -29,6 +29,7 @@ private slots:
     void incognitoIsIsolatedFromStandardProfile();
     void threeSimultaneousProfilesIsolateLocalStorage();
     void newNameInALiveViewSwitchesTheStore();
+    void viewForgetsThePageOfTheStoreItLeaves();
 };
 
 void StorageProfilesE2ETest::threeSimultaneousProfilesIsolateLocalStorage()
@@ -142,6 +143,30 @@ void StorageProfilesE2ETest::newNameInALiveViewSwitchesTheStore()
 
     QVERIFY(load(backend, [&]() { backend.setStorageName(QStringLiteral("Profile_test_first")); }));
     QCOMPARE(stored(backend), QStringLiteral("first"));
+}
+
+void StorageProfilesE2ETest::viewForgetsThePageOfTheStoreItLeaves()
+{
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    backend.setOffTheRecord(true);
+    attachToWindow(backend, window);
+    PageServer server;
+    server.setPage("/1", "page");
+    server.setPage("/2", "<title>private</title><link rel=icon href=/icon.png>");
+    QVERIFY(loadUrl(backend, server.url("/1")));
+    QVERIFY(loadUrl(backend, server.url("/2")));
+    QTRY_COMPARE(backend.title(), QStringLiteral("private"));
+    QTRY_VERIFY(backend.canGoBack());
+    QTRY_VERIFY(!backend.favicon().isEmpty());
+
+    // The new view waits for the page.
+    server.hold("/2");
+    backend.setOffTheRecord(false);
+    QTRY_COMPARE(backend.title(), QString());
+    QTRY_VERIFY(!backend.canGoBack());
+    QTRY_COMPARE(backend.historyItems(), QVariantList());
+    QTRY_COMPARE(backend.favicon(), QString());
 }
 
 QTEST_MAIN(StorageProfilesE2ETest)

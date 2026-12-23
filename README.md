@@ -82,7 +82,7 @@ See [BUILD.md](BUILD.md) for details on building `MobileWebView` as a static or 
 `MobileWebViewBackend` exposes `offTheRecord` and `storageName` properties. Standard mode
 persists cookies, HTTP cache, and DOM storage per `storageName` partition. Incognito mode uses
 an ephemeral store (in-memory on Apple; a deletable Android profile or a WebView2 InPrivate
-profile that is removed on teardown and swept after crashes).
+profile that is removed after use and swept after crashes).
 
 Changing either property on a live webview recreates the native view and reloads the current URL.
 

@@ -78,6 +78,7 @@ void WorldIsolationTest::bridgeWorldIsolatedFromPageWorld()
         "  pageNonce: r.getAttribute('data-page-nonce'),"
         "  pageSeesBridgeVar: r.getAttribute('data-page-sees-bridge'),"
         "  pageSeesUserscriptVar: r.getAttribute('data-page-sees-userscript'),"
+        "  pageSeesNative: r.getAttribute('data-page-sees-native'),"
         "  pageDomMarker: r.getAttribute('data-page-dom-marker')"
         "});"
         "})()");
@@ -96,6 +97,8 @@ void WorldIsolationTest::bridgeWorldIsolatedFromPageWorld()
     QCOMPARE(pageView.value(QStringLiteral("pageNonce")).toString(), nonce);
     // Page world cannot see the isolated bridge global.
     QCOMPARE(pageView.value(QStringLiteral("pageSeesBridgeVar")).toString(), QStringLiteral("undefined"));
+    // Nor the way to the host, through which it could name any origin.
+    QCOMPARE(pageView.value(QStringLiteral("pageSeesNative")).toString(), QStringLiteral("undefined undefined"));
     // Page world sees its own user-script global (sanity check it ran in page world).
     QCOMPARE(pageView.value(QStringLiteral("pageSeesUserscriptVar")).toString(), QStringLiteral("string"));
     // DOM marker set from the isolated world is visible in the page world.

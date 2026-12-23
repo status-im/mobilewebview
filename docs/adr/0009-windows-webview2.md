@@ -39,8 +39,9 @@ view. The loader is linked in, so a program ships no DLL for it.
 A partition is a WebView2 profile named by the UUIDv5 of `storageName`, the one
 that Apple platforms use too. An incognito view is an InPrivate view with a random
 profile name of its own, since InPrivate views of one name share their data. The
-engine makes a folder for such a profile all the same; it goes with the view, and
-what a crash leaves goes with the next start of the engine.
+engine makes a folder for such a profile all the same. The library removes it when
+the browser process ends, which is shortly after the last view of the program, or
+at the next start of the engine.
 
 **What a browser does by itself is shut** before the first load: SmartScreen, crash
 reports, autofill, password saving, browser and zoom keys, swipe navigation, the
@@ -59,8 +60,9 @@ refuses such an address.
 **Downloads** (ADR 0005). A file of the page is held until the host accepts the
 Download Request. An address that the host names is loaded in a hidden view of the
 same Storage Profile that makes a file of any answer, so the request carries the
-cookies and the HTTP User Agent of a page. The engine tries a broken transfer again
-by itself; the host sees one Download all the while.
+cookies and the HTTP User Agent of a page. The engine goes on with a broken transfer
+by itself, up to five times and each time as a new download: the library puts them
+together, so the host sees one Download all the while.
 
 **Window.** The view is a child window of the Quick window. Without one it waits in a
 window that is never shown. A hidden view goes there for its Snapshot too, since

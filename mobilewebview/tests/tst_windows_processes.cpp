@@ -1,7 +1,11 @@
 #include "enginetest.h"
 
+#include "MobileWebView/mobilewebviewdownload.h"
+
 #include <QCoreApplication>
 #include <QProcess>
+#include <QRegularExpression>
+#include <QTemporaryDir>
 
 using namespace EngineTesting;
 
@@ -13,6 +17,8 @@ class WindowsProcessesTest : public EngineTest
 private slots:
     void lostRendererIsReported();
     void lostEngineIsReported();
+    void lostEngineEndsTheDownloads();
+    void lostEngineClearsNothing();
 };
 
 namespace {
@@ -80,6 +86,64 @@ void WindowsProcessesTest::lostEngineIsReported()
     QVERIFY(load(view.backend, [&]() { view.backend.reload(); }));
     QCOMPARE(runJs(view.backend, QStringLiteral("document.title")), QStringLiteral("First"));
     QCOMPARE(view.gone.size(), 1);
+}
+
+void WindowsProcessesTest::lostEngineEndsTheDownloads()
+{
+    Shown view;
+    QVERIFY(view.ready);
+    // Gives a part of a file and keeps the connection.
+    QTcpServer site;
+    connect(&site, &QTcpServer::newConnection, &site, [&site]() {
+        QTcpSocket *socket = site.nextPendingConnection();
+        connect(socket, &QTcpSocket::readyRead, socket, [socket]() {
+            socket->readAll();
+            socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n"
+                          "Content-Length: 1000000\r\n\r\n" + QByteArray(200000, 'x'));
+        });
+    });
+    QVERIFY(site.listen(QHostAddress::LocalHost));
+
+    QTemporaryDir dir;
+    QList<QPointer<MobileWebViewDownload>> downloads;
+    QList<MobileWebViewDownload::State> ends;
+    connect(&view.backend, &MobileWebViewBackend::downloadRequested, &view.backend, [&](MobileWebViewDownload *download) {
+        downloads.append(download);
+        connect(download, &MobileWebViewDownload::finished, &view.backend, [&ends, download]() { ends.append(download->state()); });
+    });
+    for (int i = 0; i < 3; ++i) {
+        view.backend.downloadUrl(QUrl(QStringLiteral("http://127.0.0.1:%1/%2.bin").arg(site.serverPort()).arg(i)));
+        QTRY_COMPARE_WITH_TIMEOUT(downloads.size(), i + 1, kTimeoutMs);
+    }
+    // One runs, one is paused, and one waits for the host.
+    for (int i = 0; i < 2; ++i) {
+        downloads.at(i)->accept(dir.filePath(QString::number(i)));
+        QTRY_VERIFY_WITH_TIMEOUT(downloads.at(i)->receivedBytes() > 0, kTimeoutMs);
+    }
+    downloads.at(1)->pause();
+
+    QVERIFY(endProcesses(QStringLiteral("$engine")));
+    QTRY_COMPARE_WITH_TIMEOUT(view.gone.size(), 1, kTimeoutMs);
+    QTRY_COMPARE(ends, QList<MobileWebViewDownload::State>(2, MobileWebViewDownload::State::Interrupted));
+
+    // The view is up again for the third one.
+    QVERIFY(load(view.backend, [&]() { view.backend.reload(); }));
+    downloads.at(2)->accept(dir.filePath(QStringLiteral("2")));
+    QTRY_VERIFY_WITH_TIMEOUT(downloads.at(2)->receivedBytes() > 0, kTimeoutMs);
+}
+
+void WindowsProcessesTest::lostEngineClearsNothing()
+{
+    Shown view;
+    QVERIFY(view.ready);
+    QVERIFY(endProcesses(QStringLiteral("$engine")));
+    QTRY_COMPARE_WITH_TIMEOUT(view.gone.size(), 1, kTimeoutMs);
+
+    // The host hears of the end, and the log says why nothing is gone.
+    QSignalSpy completed(&view.backend, &MobileWebViewBackend::deleteAllCookiesCompleted);
+    QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("nothing to clear without a view")));
+    view.backend.deleteAllCookies();
+    QTRY_COMPARE_WITH_TIMEOUT(completed.size(), 1, kTimeoutMs);
 }
 
 QTEST_MAIN(WindowsProcessesTest)
