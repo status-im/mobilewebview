@@ -30,6 +30,8 @@ final class BridgeScriptInjector {
     private final BridgeInjectorHost mHost;
     private final List<ScriptHandler> mDocumentStartScripts = new ArrayList<>();
     private boolean mScriptsStartWithThePage = false;
+    /** For a page that has begun already. Put together in advance: such a page does not wait. */
+    private List<String> mLateScripts = Collections.emptyList();
 
     BridgeScriptInjector(BridgeInjectorHost host) {
         mHost = host;
@@ -52,13 +54,16 @@ final class BridgeScriptInjector {
     }
 
     void configureInjectionMode() {
-        if (mHost.webView() == null || !mHost.snapshot().bridgeInstalled) {
+        final BridgeState state = mHost.snapshot();
+        if (mHost.webView() == null || !state.bridgeInstalled) {
             return;
         }
+        final List<PageScript> scripts = scriptsOf(state);
+        mLateScripts = ScriptGuard.later(scripts);
         clearDocumentStartScripts();
         mScriptsStartWithThePage = mHost.hearsPagesFromTheStart()
             && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
-            && registerDocumentStartScripts();
+            && registerDocumentStartScripts(scripts);
         if (!mScriptsStartWithThePage) {
             Log.i(TAG, "No scripts at document start in this WebView; they run once a page has begun");
         }
@@ -82,7 +87,7 @@ final class BridgeScriptInjector {
      */
     private void injectIfMissing() {
         WebView webView = mHost.webView();
-        if (webView == null || !mHost.snapshot().bridgeInstalled) {
+        if (webView == null || mLateScripts.isEmpty()) {
             return;
         }
         webView.evaluateJavascript(IS_MISSING_JS, missing -> {
@@ -93,12 +98,11 @@ final class BridgeScriptInjector {
     }
 
     private void injectScripts() {
-        BridgeState state = mHost.snapshot();
         WebView webView = mHost.webView();
-        if (webView == null || !state.bridgeInstalled) {
+        if (webView == null) {
             return;
         }
-        for (String script : ScriptGuard.later(scriptsOf(state))) {
+        for (String script : mLateScripts) {
             webView.evaluateJavascript(script, null);
         }
     }
@@ -116,9 +120,9 @@ final class BridgeScriptInjector {
         return scripts;
     }
 
-    private boolean registerDocumentStartScripts() {
+    private boolean registerDocumentStartScripts(List<PageScript> scripts) {
         try {
-            for (String script : ScriptGuard.atDocumentStart(scriptsOf(mHost.snapshot()))) {
+            for (String script : ScriptGuard.atDocumentStart(scripts)) {
                 // For every page: the list of the host is kept by the bridge script and by the C++ side.
                 mDocumentStartScripts.add(WebViewCompat.addDocumentStartJavaScript(
                         mHost.webView(), script, Collections.singleton("*")));

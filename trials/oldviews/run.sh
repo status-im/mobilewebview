@@ -4,7 +4,7 @@ set -u
 bad=0
 echo "== library: warm-up"
 trials/android/run.sh .
-for root in . before ahead sooner  sooner ahead before .  before sooner . ahead  ahead . sooner before; do
+for root in . before after  after before .  before . after  after . before; do
   echo "== library: $root"
   trials/android/run.sh "$root" || bad=1
 done

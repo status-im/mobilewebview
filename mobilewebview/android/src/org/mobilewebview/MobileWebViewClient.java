@@ -25,7 +25,7 @@ final class MobileWebViewClient extends WebViewClient {
     public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
         Log.d(TAG, "onPageStarted: " + url);
         mHost.onNavigationStarted(url);
-        mHost.onNavigationLifecycle(view, true, ScriptInjectionPhase.ON_PAGE_STARTED);
+        mHost.onNavigationLifecycle(view, true, ScriptInjectionPhase.NONE);
     }
 
     @Override

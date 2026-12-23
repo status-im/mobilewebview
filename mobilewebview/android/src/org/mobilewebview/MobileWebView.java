@@ -1141,6 +1141,8 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
     public void onNavigationStarted(String url) {
         final String navUrl = url != null ? url : "";
         mCurrentMainFrameOrigin = OriginUtils.extractOrigin(navUrl);
+        // Before the rest: scripts that cannot start with the page race with the page's own.
+        mBridgeInjector.injectOnce(ScriptInjectionPhase.ON_PAGE_STARTED);
         mRendererRecovery.onUrl(navUrl);
         if (mMediaPlayback.reset()) {
             applyRendererPriority();

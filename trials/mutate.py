@@ -101,6 +101,7 @@ SCRIPTS = [
     ('scripts start with the page only if it is heard', JAVA + 'BridgeScriptInjector.java', 'mHost.hearsPagesFromTheStart()\n            && ', ''),
     ('all scripts or none', JAVA + 'BridgeScriptInjector.java', '            clearDocumentStartScripts();\n            return false;', '            return false;'),
     ('new scripts replace the old', JAVA + 'BridgeScriptInjector.java', '        clearDocumentStartScripts();\n        mScripts', '        mScripts'),
+    ('... and the late ones as well', JAVA + 'BridgeScriptInjector.java', '        mLateScripts = ScriptGuard', '        if (mLateScripts.isEmpty()) mLateScripts = ScriptGuard'),
     ('a late script does not come twice', JAVA + 'ScriptGuard.java', ' + "\\n;let " + NAME + i + value + ";"', ''),
     ('scripts start again with a page written anew', JAVA + 'ScriptGuard.java', '"\\n;function " + NAME + i + "(){}"', '"\\n;let " + NAME + i + "=1;"'),
     ('... and so do those for the page alone', JAVA + 'ScriptGuard.java', '"===\'number\')(function(){"', '"===\'never\')(function(){"'),

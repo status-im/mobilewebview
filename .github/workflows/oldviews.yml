@@ -20,6 +20,8 @@ jobs:
           - {api: 30, machine: 1}
           - {api: 30, machine: 2}
           - {api: 30, machine: 3}
+          - {api: 29, machine: 1}
+          - {api: 29, machine: 2}
     name: android ${{ matrix.api }}, machine ${{ matrix.machine }}
     runs-on: ubuntu-24.04
     timeout-minutes: 70
@@ -31,10 +33,7 @@ jobs:
           path: before
       - uses: actions/checkout@v4
         with:
-          path: ahead
-      - uses: actions/checkout@v4
-        with:
-          path: sooner
+          path: after
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -51,7 +50,7 @@ jobs:
           echo "$RUNNER_TEMP/qt/6.11.0/gcc_64/bin" >> "$GITHUB_PATH"
       - name: Build the apps
         run: |
-          for root in . before ahead sooner; do
+          for root in . before after; do
             python3 trials/oldviews/prepare.py "$root" ${{ matrix.api }}
             make -C "$root" build TARGET_OS=android-emulator
           done

@@ -1,0 +1,26 @@
+diff --git b/mobilewebview/android/src/org/mobilewebview/MobileWebView.java a/mobilewebview/android/src/org/mobilewebview/MobileWebView.java
+index 5dc0f14..0efd378 100644
+--- b/mobilewebview/android/src/org/mobilewebview/MobileWebView.java
++++ a/mobilewebview/android/src/org/mobilewebview/MobileWebView.java
+@@ -1141,8 +1141,6 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
+     public void onNavigationStarted(String url) {
+         final String navUrl = url != null ? url : "";
+         mCurrentMainFrameOrigin = OriginUtils.extractOrigin(navUrl);
+-        // Before the rest: scripts that cannot start with the page race with the page's own.
+-        mBridgeInjector.injectOnce(ScriptInjectionPhase.ON_PAGE_STARTED);
+         mRendererRecovery.onUrl(navUrl);
+         if (mMediaPlayback.reset()) {
+             applyRendererPriority();
+diff --git b/mobilewebview/android/src/org/mobilewebview/MobileWebViewClient.java a/mobilewebview/android/src/org/mobilewebview/MobileWebViewClient.java
+index c44f616..742132c 100644
+--- b/mobilewebview/android/src/org/mobilewebview/MobileWebViewClient.java
++++ a/mobilewebview/android/src/org/mobilewebview/MobileWebViewClient.java
+@@ -25,7 +25,7 @@ final class MobileWebViewClient extends WebViewClient {
+     public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+         Log.d(TAG, "onPageStarted: " + url);
+         mHost.onNavigationStarted(url);
+-        mHost.onNavigationLifecycle(view, true, ScriptInjectionPhase.NONE);
++        mHost.onNavigationLifecycle(view, true, ScriptInjectionPhase.ON_PAGE_STARTED);
+     }
+ 
+     @Override

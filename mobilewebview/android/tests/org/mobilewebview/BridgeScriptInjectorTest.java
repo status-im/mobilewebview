@@ -153,18 +153,22 @@ public final class BridgeScriptInjectorTest {
     }
 
     private static void newScriptsReplaceTheOldOnes() {
-        FakeBridgeInjectorHost host = new FakeBridgeInjectorHost();
-        BridgeScriptInjector injector = new BridgeScriptInjector(host);
-        injector.configureInjectionMode();
+        for (boolean startWithThePage : new boolean[] {true, false}) {
+            FakeBridgeInjectorHost host = new FakeBridgeInjectorHost();
+            host.hearsPagesFromTheStart = startWithThePage;
+            BridgeScriptInjector injector = new BridgeScriptInjector(host);
+            injector.configureInjectionMode();
 
-        host.state = stateWith(new PageScript("new", true));
-        injector.configureInjectionMode();
-        host.pages.open();
-        TestAssert.assertEquals("page bridge download media new loaded", ran(host));
+            host.state = stateWith(new PageScript("new", true));
+            injector.configureInjectionMode();
+            host.pages.open();
+            begins(injector);
+            TestAssert.assertEquals("page bridge download media new loaded", ran(host));
 
-        injector.clearDocumentStartScripts();
-        host.pages.open();
-        TestAssert.assertEquals(NOTHING, ran(host));
+            injector.clearDocumentStartScripts();
+            host.pages.open();
+            TestAssert.assertEquals(NOTHING, ran(host));
+        }
     }
 
     private static void emptyScriptsAreLeftOut() {
