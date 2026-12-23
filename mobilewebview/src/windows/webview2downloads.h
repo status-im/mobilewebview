@@ -1,0 +1,42 @@
+#pragma once
+
+#include "webview2support.h"
+#include "webview2view.h"
+
+#include <QHash>
+#include <QJsonObject>
+#include <QUrl>
+
+class MobileWebViewBackendPrivate;
+
+/// The files a view downloads. A file waits for the host to say where it goes.
+class WebView2Downloads
+{
+public:
+    WebView2Downloads(MobileWebViewBackendPrivate *backend, ICoreWebView2_27 *web, const ViewGuard &guard);
+
+    /// Lets a file that the page offered go to the path; false when there is none.
+    bool accept(quint64 id, const QString &path);
+
+    /// Downloads an address that the host names, as a page of the profile would.
+    void fetch(quint64 id, const QUrl &url, const QString &path,
+               const WebView2Profile &profile, const QString &userAgent);
+
+    void cancel(quint64 id);
+    void pause(quint64 id);
+    void resume(quint64 id);
+
+private:
+    struct Transfer;
+
+    void offer(const std::shared_ptr<Transfer> &transfer);
+    void load(quint64 id, const QUrl &url, const QString &path);
+    void answerAsFile(quint64 id, const QJsonObject &response);
+    void follow(quint64 id);
+    void onStateChanged(quint64 id);
+    void finish(quint64 id, const QString &error);
+
+    MobileWebViewBackendPrivate *m_backend;
+    ViewGuard m_guard;
+    QHash<quint64, std::shared_ptr<Transfer>> m_transfers;
+};

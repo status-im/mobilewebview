@@ -46,8 +46,11 @@ QHash<QString, QString> readSkips(QString *error)
 
 void EngineTest::init()
 {
-    if (!MobileWebViewCapabilities::isAvailable())
+    if (!MobileWebViewCapabilities::isAvailable()) {
+        if (qEnvironmentVariableIntValue("MOBILEWEBVIEW_ENGINE_REQUIRED"))
+            QFAIL("This machine is said to have a web engine, and the library finds none");
         QSKIP("No web engine on this system");
+    }
 
     static QString error;
     static const QHash<QString, QString> skips = readSkips(&error);

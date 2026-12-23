@@ -9,16 +9,18 @@ using Capabilities = MobileWebViewCapabilities;
 
 namespace {
 
+enum Expected { No, Yes, VersionDecides };
+
 struct Answer
 {
     const char *property;
     bool (*withoutInstance)();
-    bool onMacos;
-    bool onIos;
-    bool onWindows;
-    bool onLinux;
+    Expected onMacos;
+    Expected onIos;
+    Expected onWindows;
+    Expected onLinux;
 
-    bool expected() const
+    Expected expected() const
     {
 #if defined(Q_OS_IOS)
         return onIos;
@@ -33,18 +35,19 @@ struct Answer
 };
 
 // What each platform tells its host, which decides by these answers and keeps
-// no platform table of its own. iOS: from 17.4 on.
+// no platform table of its own. iOS: from 17.4 on. Windows: with a WebView2
+// Runtime, which can search from version 139 on.
 constexpr Answer kAnswers[] = {
-    //                                                                            macOS  iOS    Win    Linux
-    {"available",                    &Capabilities::isAvailable,                  true,  true,  false, false},
-    {"findSupported",                &Capabilities::isFindSupported,              false, true,  false, false},
-    {"hasNativeFindPanel",           &Capabilities::hasNativeFindPanel,           false, true,  false, false},
-    {"clearSiteDataSupported",       &Capabilities::isClearSiteDataSupported,     true,  true,  false, false},
-    {"inPageMediaPlaybackSupported", &Capabilities::isInPageMediaPlaybackSupported, true, true, false, false},
-    {"pdfViewerSupported",           &Capabilities::isPdfViewerSupported,         true,  true,  false, false},
-    {"playingAudioSupported",        &Capabilities::isPlayingAudioSupported,      false, false, false, false},
-    {"stateRestoreSupported",        &Capabilities::isStateRestoreSupported,      false, false, false, false},
-    {"terminateRendererSupported",   &Capabilities::isTerminateRendererSupported, false, false, false, false},
+    //                                                                              macOS iOS  Windows         Linux
+    {"available",                    &Capabilities::isAvailable,                    Yes,  Yes, Yes,            No},
+    {"findSupported",                &Capabilities::isFindSupported,                No,   Yes, VersionDecides, No},
+    {"hasNativeFindPanel",           &Capabilities::hasNativeFindPanel,             No,   Yes, No,             No},
+    {"clearSiteDataSupported",       &Capabilities::isClearSiteDataSupported,       Yes,  Yes, Yes,            No},
+    {"inPageMediaPlaybackSupported", &Capabilities::isInPageMediaPlaybackSupported, Yes,  Yes, Yes,            No},
+    {"pdfViewerSupported",           &Capabilities::isPdfViewerSupported,           Yes,  Yes, Yes,            No},
+    {"playingAudioSupported",        &Capabilities::isPlayingAudioSupported,        No,   No,  Yes,            No},
+    {"stateRestoreSupported",        &Capabilities::isStateRestoreSupported,        No,   No,  No,             No},
+    {"terminateRendererSupported",   &Capabilities::isTerminateRendererSupported,   No,   No,  No,             No},
 };
 
 } // namespace
@@ -77,15 +80,17 @@ void CapabilitiesTest::answers()
     QFETCH(int, row);
     const Answer &answer = kAnswers[row];
 
-    QCOMPARE(answer.withoutInstance(), answer.expected());
+    const bool actual = answer.withoutInstance();
+    if (answer.expected() != VersionDecides)
+        QCOMPARE(actual, answer.expected() == Yes);
 
     const Capabilities singleton;
-    QCOMPARE(singleton.property(answer.property), QVariant(answer.expected()));
+    QCOMPARE(singleton.property(answer.property), QVariant(actual));
 
     // A view repeats some of them as properties of its own.
     const MobileWebViewBackend view;
     if (view.metaObject()->indexOfProperty(answer.property) >= 0)
-        QCOMPARE(view.property(answer.property), QVariant(answer.expected()));
+        QCOMPARE(view.property(answer.property), QVariant(actual));
 }
 
 QTEST_MAIN(CapabilitiesTest)

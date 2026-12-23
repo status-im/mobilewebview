@@ -82,6 +82,8 @@ set(MOBILEWEBVIEW_COMMON_SOURCES
     src/common/freezecontroller.cpp
     src/common/userscript_utils.h
     src/common/userscript_utils.cpp
+    src/common/pagescripts.h
+    src/common/pagescripts.cpp
     src/common/webchanneltransport.h
     src/common/webchanneltransport.cpp
     src/common/storage_profile_utils.h
@@ -133,9 +135,43 @@ elseif(CMAKE_SYSTEM_NAME MATCHES "Android")
         src/android/mobilewebviewcapabilities_android.cpp
     )
 
+elseif(MSVC)
+    include(cmake/WebView2.cmake)
+    list(APPEND MOBILEWEBVIEW_PLATFORM_LIBS WebView2Loader)
+    list(APPEND MOBILEWEBVIEW_PLATFORM_SOURCES
+        src/unavailable/unavailablebackend.h
+        src/unavailable/unavailablebackend.cpp
+        src/windows/hostwindow.h
+        src/windows/hostwindow.cpp
+        src/windows/mobilewebviewbackend_windows.cpp
+        src/windows/mobilewebviewcapabilities_windows.cpp
+        src/windows/webview2bridge.h
+        src/windows/webview2bridge.cpp
+        src/windows/webview2content.h
+        src/windows/webview2content.cpp
+        src/windows/webview2devtools.h
+        src/windows/webview2devtools.cpp
+        src/windows/webview2downloads.h
+        src/windows/webview2downloads.cpp
+        src/windows/webview2find.h
+        src/windows/webview2find.cpp
+        src/windows/webview2headers.h
+        src/windows/webview2navigation.h
+        src/windows/webview2navigation.cpp
+        src/windows/webview2runtime.h
+        src/windows/webview2runtime.cpp
+        src/windows/webview2sitedata.h
+        src/windows/webview2sitedata.cpp
+        src/windows/webview2support.h
+        src/windows/webview2view.h
+        src/windows/webview2view.cpp
+    )
+
 else()
     # No engine here yet: the library builds, and isAvailable() says no.
     list(APPEND MOBILEWEBVIEW_PLATFORM_SOURCES
+        src/unavailable/unavailablebackend.h
+        src/unavailable/unavailablebackend.cpp
         src/unavailable/mobilewebviewbackend_unavailable.cpp
         src/unavailable/mobilewebviewcapabilities_unavailable.cpp
     )

@@ -1,0 +1,51 @@
+#pragma once
+
+#include "webview2support.h"
+
+#include <QJsonObject>
+
+class MobileWebViewBackendPrivate;
+class WebView2Bridge;
+class WebView2Content;
+class WebView2DevTools;
+
+/// Follows the loads and the history of a view and reports them to the backend.
+class WebView2Navigation
+{
+public:
+    WebView2Navigation(MobileWebViewBackendPrivate *backend, ICoreWebView2_27 *web,
+                       WebView2DevTools *devTools, WebView2Bridge *bridge,
+                       WebView2Content *content, const ViewGuard &guard);
+
+    /// The host starts a load: nothing more is reported about the ones before.
+    void beginLoad();
+    void failLoad();
+
+    void goBackOrForward(int offset);
+    void reload(bool pastCache);
+    void clearHistory();
+    void rendererGone();
+
+private:
+    void onStarting(ICoreWebView2NavigationStartingEventArgs *args);
+    void onSourceChanged(ICoreWebView2SourceChangedEventArgs *args);
+    void onContentLoading(ICoreWebView2ContentLoadingEventArgs *args);
+    void onCompleted(ICoreWebView2NavigationCompletedEventArgs *args);
+    void report(std::function<void()> work);
+    void refreshHistoryLater();
+    void refreshHistory(std::function<void()> then = {});
+    void showHistory(const QJsonObject &history);
+    void findIcon();
+
+    MobileWebViewBackendPrivate *m_backend;
+    Microsoft::WRL::ComPtr<ICoreWebView2_27> m_web;
+    WebView2DevTools *m_devTools;
+    WebView2Bridge *m_bridge;
+    WebView2Content *m_content;
+    ViewGuard m_guard;
+    int m_load = 0;
+    UINT64 m_navigation = 0; // the one whose events are reported
+    QString m_address;
+    bool m_refreshQueued = false;
+    bool m_rendererGone = false;
+};

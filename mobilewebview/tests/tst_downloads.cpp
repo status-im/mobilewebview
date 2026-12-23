@@ -1,0 +1,302 @@
+#include "enginetest.h"
+
+#include "MobileWebView/mobilewebviewdownload.h"
+
+#include <QFile>
+#include <QTcpSocket>
+#include <QTemporaryDir>
+#include <QTimer>
+
+using namespace EngineTesting;
+using State = MobileWebViewDownload::State;
+
+namespace {
+
+// Gives one file in small steps, whole or from where a range starts, and can
+// break off in the middle.
+class SlowFile : public QTcpServer
+{
+public:
+    explicit SlowFile(int size)
+    {
+        for (int i = 0; i < size; ++i)
+            content.append(char('a' + i % 26));
+        connect(this, &QTcpServer::newConnection, this, &SlowFile::serve);
+        if (!listen(QHostAddress::LocalHost))
+            qFatal("SlowFile: %s", qPrintable(errorString()));
+    }
+
+    QUrl url() const { return QUrl(QStringLiteral("http://127.0.0.1:%1/slow.bin").arg(serverPort())); }
+
+    QByteArray content;
+    bool breaksOff = false;
+    int transfers = 0; // running now
+
+private:
+    void serve()
+    {
+        while (QTcpSocket *socket = nextPendingConnection()) {
+            connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+            connect(socket, &QTcpSocket::readyRead, this, [this, socket]() {
+                const QByteArray request = socket->readAll().toLower();
+                if (request.startsWith("get "))
+                    answer(socket, request);
+            });
+        }
+    }
+
+    void answer(QTcpSocket *socket, const QByteArray &request)
+    {
+        const qsizetype range = request.indexOf("\r\nrange: bytes=");
+        const int first = range < 0 ? 0 : request.mid(range + 15).split('-').value(0).toInt();
+        const QByteArray last = QByteArray::number(content.size() - 1);
+        socket->write((range < 0 ? QByteArray("HTTP/1.1 200 OK\r\n")
+                                 : "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes " + QByteArray::number(first)
+                                       + '-' + last + '/' + QByteArray::number(content.size()) + "\r\n")
+                      + "Connection: close\r\nContent-Type: application/octet-stream\r\n"
+                        "Accept-Ranges: bytes\r\nETag: \"one\"\r\n"
+                        "Last-Modified: Wed, 21 Oct 2015 07:28:00 GMT\r\nContent-Length: "
+                      + QByteArray::number(content.size() - first) + "\r\n\r\n");
+
+        ++transfers;
+        connect(socket, &QTcpSocket::disconnected, this, [this]() { --transfers; });
+        auto *step = new QTimer(socket);
+        const auto sent = std::make_shared<int>(first);
+        connect(step, &QTimer::timeout, socket, [this, socket, step, sent]() {
+            if (breaksOff && *sent > content.size() / 2) {
+                step->stop();
+                socket->abort();
+                return;
+            }
+            const QByteArray part = content.mid(*sent, 32 * 1024);
+            *sent += int(part.size());
+            socket->write(part);
+            if (*sent == content.size()) {
+                step->stop();
+                socket->disconnectFromHost();
+            }
+        });
+        step->start(20);
+    }
+};
+
+// A view that shows a page of a site, and the download it asked the host for.
+class Browser
+{
+public:
+    Browser()
+    {
+        attachToWindow(backend, window);
+        site.setPage("/page", "<a id=save href='/file'>save</a>");
+        QObject::connect(&backend, &MobileWebViewBackend::downloadRequested, &backend,
+                         [this](MobileWebViewDownload *requested, const QString &requestToken) {
+            ++requests;
+            download = requested;
+            token = requestToken;
+            QObject::connect(requested, &MobileWebViewDownload::finished, &backend, [this, requested]() {
+                end = requested->state();
+                error = requested->errorString();
+            });
+        });
+    }
+
+    bool showPage() { return loadUrl(backend, site.url("/page")); }
+    void clickSave() { runJs(backend, QStringLiteral("document.getElementById('save').click(); 'clicked'")); }
+    QString path(const QString &name) const { return dir.filePath(name); }
+
+    QTemporaryDir dir;
+    PageServer site;
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    QPointer<MobileWebViewDownload> download;
+    QString token;
+    int requests = 0;
+    State end = State::Requested;
+    QString error;
+};
+
+QByteArray contentOf(const QString &path)
+{
+    QFile file(path);
+    return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray("no file");
+}
+
+} // namespace
+
+// What a page or the host saves over the network.
+class DownloadsTest : public EngineTest
+{
+    Q_OBJECT
+
+private slots:
+    void attachmentIsSavedWhereTheHostSays();
+    void unrenderableTypeIsSaved();
+    void cancelEndsTheTransfer();
+    void cancelledDownloadLeavesNoFile();
+    void addressIsSavedOnRequest();
+    void pausedDownloadGoesOn();
+    void brokenTransferIsInterrupted();
+    void runningDownloadEndsWithTheView();
+};
+
+void DownloadsTest::attachmentIsSavedWhereTheHostSays()
+{
+    Browser browser;
+    browser.site.setPage("/file", "the report",
+                         "Content-Type: text/plain\r\nContent-Disposition: attachment; filename=\"report 1.txt\"\r\n");
+    QVERIFY(browser.showPage());
+
+    browser.clickSave();
+    QTRY_VERIFY_WITH_TIMEOUT(browser.download, kTimeoutMs);
+    QCOMPARE(browser.download->url(), browser.site.url("/file"));
+    QCOMPARE(browser.download->suggestedFileName(), QStringLiteral("report 1.txt"));
+    QCOMPARE(browser.download->mimeType(), QStringLiteral("text/plain"));
+    QCOMPARE(browser.download->totalBytes(), 10);
+    QCOMPARE(browser.token, QString());
+
+    // The host may take its time.
+    QTest::qWait(300);
+    QCOMPARE(browser.download->state(), State::Requested);
+    browser.download->accept(browser.path(QStringLiteral("chosen name.txt")));
+    QTRY_COMPARE_WITH_TIMEOUT(browser.end, State::Completed, kTimeoutMs);
+    QCOMPARE(contentOf(browser.path(QStringLiteral("chosen name.txt"))), QByteArray("the report"));
+
+    // The view keeps its page.
+    QCOMPARE(browser.requests, 1);
+    QTRY_VERIFY(!browser.backend.loading());
+    QCOMPARE(browser.backend.url(), browser.site.url("/page"));
+    QCOMPARE(runJs(browser.backend, QStringLiteral("document.body.innerText")), QStringLiteral("save"));
+}
+
+void DownloadsTest::unrenderableTypeIsSaved()
+{
+    Browser browser;
+    browser.site.setPage("/file", "odd bytes", "Content-Type: application/x-odd\r\n");
+    QVERIFY(browser.showPage());
+
+    browser.clickSave();
+    QTRY_VERIFY_WITH_TIMEOUT(browser.download, kTimeoutMs);
+    browser.download->accept(browser.path(QStringLiteral("odd")));
+    QTRY_COMPARE_WITH_TIMEOUT(browser.end, State::Completed, kTimeoutMs);
+    QCOMPARE(contentOf(browser.path(QStringLiteral("odd"))), QByteArray("odd bytes"));
+}
+
+void DownloadsTest::cancelEndsTheTransfer()
+{
+    Browser browser;
+    SlowFile slow(64 * 1024 * 1024);
+    QVERIFY(browser.showPage());
+
+    browser.backend.downloadUrl(slow.url());
+    QTRY_VERIFY_WITH_TIMEOUT(browser.download, kTimeoutMs);
+    browser.download->accept(browser.path(QStringLiteral("cancelled.bin")));
+    QTRY_VERIFY_WITH_TIMEOUT(browser.download->receivedBytes() > 0, kTimeoutMs);
+    QCOMPARE(slow.transfers, 1);
+
+    browser.download->cancel();
+    QCOMPARE(browser.end, State::Cancelled);
+    QTRY_COMPARE(slow.transfers, 0);
+}
+
+void DownloadsTest::cancelledDownloadLeavesNoFile()
+{
+    Browser browser;
+    SlowFile slow(4 * 1024 * 1024);
+    QVERIFY(browser.showPage());
+
+    browser.backend.downloadUrl(slow.url());
+    QTRY_VERIFY_WITH_TIMEOUT(browser.download, kTimeoutMs);
+    const QString path = browser.path(QStringLiteral("cancelled.bin"));
+    browser.download->accept(path);
+    QTRY_VERIFY_WITH_TIMEOUT(browser.download->receivedBytes() > 0, kTimeoutMs);
+
+    browser.download->cancel();
+    QCOMPARE(browser.end, State::Cancelled);
+    QTRY_VERIFY(!QFile::exists(path));
+    QTRY_COMPARE(QDir(browser.dir.path()).entryList(QDir::Files), QStringList());
+}
+
+void DownloadsTest::addressIsSavedOnRequest()
+{
+    // With the user's cookies, and saved even though the view could show it.
+    Browser browser;
+    browser.site.setPage("/page", "hello", "Set-Cookie: session=1; HttpOnly; Max-Age=3600\r\n");
+    browser.site.setPage("/file", "<p>a page</p>");
+    QVERIFY(browser.showPage());
+
+    browser.backend.downloadUrl(browser.site.url("/file"), QStringLiteral("name.html"), QStringLiteral("token"));
+    QTRY_VERIFY_WITH_TIMEOUT(browser.download, kTimeoutMs);
+    QCOMPARE(browser.token, QStringLiteral("token"));
+    QCOMPARE(browser.download->suggestedFileName(), QStringLiteral("name.html"));
+    browser.download->accept(browser.path(QStringLiteral("name.html")));
+    QTRY_COMPARE_WITH_TIMEOUT(browser.end, State::Completed, kTimeoutMs);
+    QCOMPARE(contentOf(browser.path(QStringLiteral("name.html"))), QByteArray("<p>a page</p>"));
+
+    QCOMPARE(browser.site.lastHeader("/file", "cookie"), QByteArray("session=1"));
+    QCOMPARE(browser.requests, 1);
+    QCOMPARE(browser.backend.url(), browser.site.url("/page"));
+}
+
+void DownloadsTest::pausedDownloadGoesOn()
+{
+    Browser browser;
+    SlowFile slow(4 * 1024 * 1024);
+    QVERIFY(browser.showPage());
+    browser.backend.downloadUrl(slow.url());
+    QTRY_VERIFY_WITH_TIMEOUT(browser.download, kTimeoutMs);
+    const QString path = browser.path(QStringLiteral("paused.bin"));
+    browser.download->accept(path);
+    QTRY_VERIFY_WITH_TIMEOUT(browser.download->receivedBytes() > 0, kTimeoutMs);
+    QCOMPARE(browser.download->totalBytes(), qint64(slow.content.size()));
+
+    browser.download->pause();
+    QVERIFY(browser.download->isPaused());
+    QTest::qWait(1000);
+    QVERIFY(browser.download->isPaused());
+    const qint64 received = browser.download->receivedBytes();
+    QTest::qWait(300);
+    QCOMPARE(browser.download->receivedBytes(), received);
+
+    browser.download->resume();
+    QTRY_COMPARE_WITH_TIMEOUT(browser.end, State::Completed, 2 * kTimeoutMs);
+    QVERIFY(contentOf(path) == slow.content);
+}
+
+void DownloadsTest::brokenTransferIsInterrupted()
+{
+    Browser browser;
+    SlowFile slow(1024 * 1024);
+    slow.breaksOff = true;
+    QVERIFY(browser.showPage());
+    browser.backend.downloadUrl(slow.url());
+    QTRY_VERIFY_WITH_TIMEOUT(browser.download, kTimeoutMs);
+    browser.download->accept(browser.path(QStringLiteral("broken.bin")));
+
+    QTRY_COMPARE_WITH_TIMEOUT(browser.end, State::Interrupted, 2 * kTimeoutMs);
+    QVERIFY(!browser.error.isEmpty());
+}
+
+void DownloadsTest::runningDownloadEndsWithTheView()
+{
+    SlowFile slow(64 * 1024 * 1024);
+    State end = State::Requested;
+    QTemporaryDir dir;
+    {
+        QQuickWindow window;
+        MobileWebViewBackend backend;
+        attachToWindow(backend, window);
+        QPointer<MobileWebViewDownload> download;
+        connect(&backend, &MobileWebViewBackend::downloadRequested, &backend, [&](MobileWebViewDownload *requested) {
+            download = requested;
+            connect(requested, &MobileWebViewDownload::finished, this, [&end, requested]() { end = requested->state(); });
+            requested->accept(dir.filePath(QStringLiteral("file.bin")));
+        });
+        backend.downloadUrl(slow.url());
+        QTRY_VERIFY_WITH_TIMEOUT(download && download->receivedBytes() > 0, kTimeoutMs);
+    }
+    QCOMPARE(end, State::Cancelled);
+    QTRY_COMPARE(slow.transfers, 0);
+}
+
+QTEST_MAIN(DownloadsTest)
+#include "tst_downloads.moc"

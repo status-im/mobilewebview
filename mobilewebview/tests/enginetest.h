@@ -16,8 +16,9 @@
 #include "MobileWebView/mobilewebviewcapabilities.h"
 
 /// Base of the tests that drive a live engine. They are the same on every
-/// platform: without an engine they are skipped, and what the engine of this
-/// platform cannot do is listed in engine_skips.txt with the reason.
+/// platform: without an engine they are skipped, or fail where
+/// MOBILEWEBVIEW_ENGINE_REQUIRED=1 says that there is one. What the engine of
+/// this platform cannot do is listed in engine_skips.txt with the reason.
 class EngineTest : public QObject
 {
     Q_OBJECT
@@ -52,7 +53,8 @@ private:
 
 namespace EngineTesting {
 
-constexpr int kTimeoutMs = 10000;
+// The first view of a program can take seconds.
+constexpr int kTimeoutMs = 30000;
 
 /// Shows the view in a window, which is where it gets its native view.
 void attachToWindow(MobileWebViewBackend &backend, QQuickWindow &window);
