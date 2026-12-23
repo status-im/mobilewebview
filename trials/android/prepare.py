@@ -67,3 +67,11 @@ manifest = app / 'android/AndroidManifest.xml'
 manifest.write_text(swap(manifest.read_text(),
                          ('<application\n', '<application\n        android:usesCleartextTraffic="true"\n'),
                          ('org.mobilewebview.testapp.TestAppActivity', 'org.qtproject.qt.android.bindings.QtActivity')))
+# What if the WebView accepted the rule for scripts at document start?
+if len(sys.argv) > 2:
+    java = pathlib.Path(sys.argv[1]) / 'mobilewebview/android/src/org/mobilewebview/BridgeScriptInjector.java'
+    java.write_text(swap(java.read_text(),
+                         ('allowedOriginRules.add("https://*");', 'allowedOriginRules.add("*");'),
+                         ('        allowedOriginRules.add("http://*");\n', ''),
+                         ('            if (origin != null && !origin.isEmpty()) {\n                allowedOriginRules.add(origin);',
+                          '            if (false) {\n                allowedOriginRules.add(origin);')))

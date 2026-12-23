@@ -18,4 +18,6 @@ if ! adb logcat -d -s LIVE:I | grep -q "DONE, failed"; then
   adb logcat -d -v time | grep -vE "chatty|ConnectivityService" | tail -150
   exit 1
 fi
+echo "== what the library said about document start"
+adb logcat -d -v raw -s MobileWebView:V BridgeScriptInjector:V | grep -iE "document.start" | sort | uniq -c
 adb logcat -d -s LIVE:I | grep -q "DONE, failed: 0"

@@ -18,7 +18,7 @@ jobs:
       fail-fast: false
       matrix:
         api: [35, 36]
-        code: [before, after]
+        code: [after, accepted rule]
     name: android ${{ matrix.api }} (${{ matrix.code }})
     env:
       ROOT: ${{ matrix.code == 'before' && 'before' || '.' }}
@@ -44,7 +44,7 @@ jobs:
           chmod +x "$RUNNER_TEMP"/qt/6.11.0/android_x86_64/bin/* || true
       - name: Build the app
         run: |
-          python3 trials/android/prepare.py "$ROOT"
+          python3 trials/android/prepare.py "$ROOT" ${{ matrix.code == 'accepted rule' && 'accepted' || '' }}
           export QTDIR="$RUNNER_TEMP/qt/6.11.0/android_x86_64" QT_HOST_PATH="$RUNNER_TEMP/qt/6.11.0/gcc_64"
           export PATH="$QT_HOST_PATH/bin:$PATH"
           make -C "$ROOT" build TARGET_OS=android-emulator
