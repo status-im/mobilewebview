@@ -17,6 +17,34 @@ QString extractOrigin(const QUrl &url)
     return origin;
 }
 
+QString locationOrigin(const QUrl &url)
+{
+    const QString scheme = url.scheme();
+    const bool https = scheme == QLatin1String("https");
+    if (!https && scheme != QLatin1String("http")) {
+        return scheme.isEmpty() ? QString() : scheme + QStringLiteral("://");
+    }
+
+    QUrl origin = url.adjusted(QUrl::RemoveUserInfo | QUrl::RemovePath | QUrl::RemoveQuery
+                               | QUrl::RemoveFragment);
+    if (origin.port() == (https ? 443 : 80)) {
+        origin.setPort(-1);
+    }
+    return origin.toString(QUrl::FullyEncoded);
+}
+
+QStringList originSpellings(const QString &entry)
+{
+    const QUrl url(entry);
+    const QString origin = extractOrigin(url);
+    if (origin.isEmpty()) {
+        return {entry.toLower()};
+    }
+    QStringList spellings{origin, locationOrigin(url)};
+    spellings.removeDuplicates();
+    return spellings;
+}
+
 bool isOriginAllowed(const QString &origin, const QStringList &allowedOrigins)
 {
     // If no allowlist is set, reject all

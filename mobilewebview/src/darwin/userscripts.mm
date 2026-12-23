@@ -4,7 +4,6 @@
 
 #include "userscripts.h"
 #include "../common/inlinedownloadcodec.h"
-#include "../common/inlinedownloadmessage.h"
 #include "../common/origin_utils.h"
 #include "../common/userscript_utils.h"
 #include "origin_utils.h"
@@ -59,11 +58,14 @@ public:
     void deliverMessage(WKWebView *webView,
                        const QString &escapedJson,
                        const QString &bridgeNamespace,
+                       const QString &recipient,
                        void (^completionHandler)(id, NSError *)) override
     {
         // Inline deliver_direct.js - delivers message directly to __deliverMessage in page world
         static const char* kDeliverScript =
-            "(function(ns, msg) {"
+            "(function(ns, msg, recipient) {"
+            "  var web = location.protocol === 'https:' || location.protocol === 'http:';"
+            "  if (recipient && recipient !== (web ? location.origin : location.protocol + '//')) return 'other_page';"
             "  var t = window[ns] && window[ns].__deliverMessage;"
             "  if (typeof t === 'function') {"
             "    try { t(msg); return 'ok'; }"
@@ -72,9 +74,9 @@ public:
             "    console.warn('[QtBridge] No __deliverMessage function');"
             "    return 'no_transport';"
             "  }"
-            "})('%1', '%2');";
+            "})('%1', '%2', '%3');";
 
-        QString script = QString::fromLatin1(kDeliverScript).arg(bridgeNamespace, escapedJson);
+        QString script = QString::fromLatin1(kDeliverScript).arg(bridgeNamespace, escapedJson, recipient);
         evaluateScript(webView, script.toNSString(), completionHandler);
     }
 
@@ -151,11 +153,14 @@ public:
     void deliverMessage(WKWebView *webView,
                        const QString &escapedJson,
                        const QString &bridgeNamespace,
+                       const QString &recipient,
                        void (^completionHandler)(id, NSError *)) override
     {
         // Inline deliver_push.js - dispatches DOM event from bridge world to page world
         static const char* kDeliverScript =
-            "(function(msg) {"
+            "(function(msg, recipient) {"
+            "  var web = location.protocol === 'https:' || location.protocol === 'http:';"
+            "  if (recipient && recipient !== (web ? self.origin : location.protocol + '//')) return 'other_page';"
             "  try {"
             "    document.dispatchEvent(new CustomEvent('__sq_push__', { detail: msg }));"
             "    return 'ok';"
@@ -163,9 +168,9 @@ public:
             "    console.error('[QtBridge/bridge] Error dispatching push event:', e);"
             "    return 'error: ' + e.message;"
             "  }"
-            "})('%1');";
+            "})('%1', '%2');";
 
-        QString script = QString::fromLatin1(kDeliverScript).arg(escapedJson);
+        QString script = QString::fromLatin1(kDeliverScript).arg(escapedJson, recipient);
         evaluateScript(webView, script.toNSString(), completionHandler);
     }
 
@@ -227,12 +232,8 @@ static std::unique_ptr<WorldContext> createWorldContext()
     QString qBody = QString::fromNSString(body);
 
     runOnMainThread(^{
-        if (!backend)
-            return;
-        // Inline Download envelopes bypass WebChannel entirely.
-        if (MobileWebView::tryHandleInlineDownloadMessage(backend, qBody))
-            return;
-        emit backend->webMessageReceived(qBody, qOrigin, true);
+        if (backend)
+            backend->receivePageMessage(qBody, qOrigin, true);
     });
 }
 
@@ -359,7 +360,7 @@ bool UserScriptsManager::installMessageBridge(const QString &ns,
     return true;
 }
 
-void UserScriptsManager::postMessageToJavaScript(const QString &json)
+void UserScriptsManager::postMessageToJavaScript(const QString &json, const QString &recipient)
 {
     if (!m_webView || !m_bridgeInstalled) {
         qWarning() << "[UserScriptsManager] Cannot post message: bridge not installed";
@@ -370,7 +371,8 @@ void UserScriptsManager::postMessageToJavaScript(const QString &json)
     QString escapedJson = escapeJsonForJs(json);
     
     // Delegate to WorldContext - it knows how to deliver messages in its world
-    m_worldContext->deliverMessage(m_webView, escapedJson, m_bridgeNs, ^(id result, NSError *error) {
+    m_worldContext->deliverMessage(m_webView, escapedJson, m_bridgeNs, escapeJsonForJs(recipient),
+                                   ^(id result, NSError *error) {
         if (error) {
             qWarning() << "[UserScriptsManager] postMessageToJavaScript error:"
                        << QString::fromNSString(error.localizedDescription);

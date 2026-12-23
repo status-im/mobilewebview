@@ -190,6 +190,7 @@ if(APPLE)
         MobileWebView
         Qt::Core
         Qt::Gui
+        Qt::Network
         Qt::Qml
         Qt::Quick
         Qt::WebChannel

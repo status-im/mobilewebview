@@ -955,7 +955,7 @@ void DarwinWebViewPrivate::postMessageToJavaScript(const QString &json)
         return;
     }
 
-    m_userScriptsManager->postMessageToJavaScript(json);
+    m_userScriptsManager->postMessageToJavaScript(json, messageRecipient());
 }
 
 void DarwinWebViewPrivate::updateAllowedOriginsImpl(const QStringList &origins)

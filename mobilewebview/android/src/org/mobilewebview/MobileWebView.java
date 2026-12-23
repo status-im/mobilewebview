@@ -730,13 +730,15 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
 
     /**
      * Post message to JavaScript WebChannel transport
+     *
+     * @param recipient the only origin whose page may get it; empty for any page
      */
-    public void postMessageToJavaScript(String json) {
+    public void postMessageToJavaScript(String json, String recipient) {
         final String namespace;
         synchronized (mBridgeLock) {
             namespace = mBridgeNamespace;
         }
-        String deliverScript = BridgeScriptBuilder.buildDeliverScript(namespace, json);
+        String deliverScript = BridgeScriptBuilder.buildDeliverScript(namespace, json, recipient);
 
         runOnMainThread(() -> {
             if (mWebView == null) return;
