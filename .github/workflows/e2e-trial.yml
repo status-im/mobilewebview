@@ -28,18 +28,35 @@ jobs:
       matrix:
         include:
           - os: macos-latest
+            part: 1
             arch: clang_64
             options: -G Ninja -DCMAKE_OSX_DEPLOYMENT_TARGET=14.4
             program: build/MobileWebViewTest.app/Contents/MacOS/MobileWebViewTest
           - os: windows-latest
+            part: 1
             arch: win64_msvc2022_64
             program: build/bin/Release/MobileWebViewTest.exe
           - os: windows-2022
+            part: 1
+            arch: win64_msvc2022_64
+            options: -DMOBILEWEBVIEW_STATIC_LIB=ON
+            program: build/bin/Release/MobileWebViewTest.exe
+          - os: macos-latest
+            part: 2
+            arch: clang_64
+            options: -G Ninja -DCMAKE_OSX_DEPLOYMENT_TARGET=14.4
+            program: build/MobileWebViewTest.app/Contents/MacOS/MobileWebViewTest
+          - os: windows-latest
+            part: 2
+            arch: win64_msvc2022_64
+            program: build/bin/Release/MobileWebViewTest.exe
+          - os: windows-2022
+            part: 2
             arch: win64_msvc2022_64
             options: -DMOBILEWEBVIEW_STATIC_LIB=ON
             program: build/bin/Release/MobileWebViewTest.exe
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    timeout-minutes: 110
 
     steps:
       - uses: actions/checkout@v4
@@ -62,13 +79,16 @@ jobs:
           cmake --build build --config Release --parallel
       - name: Run the scenarios
         run: |
-          for i in $(seq 1); do
+          for i in $(seq 10); do
             echo "REPEAT $i"
             uv run --directory test-app/e2e pytest -v --durations=8 --desktop --app="$PWD/${{ matrix.program }}" --results="$PWD/results/$i"  || echo "REPEAT $i FAILED"
           done
           ls -R results
+      - name: Run in the background
+        if: always() && matrix.os == 'macos-latest' && matrix.part == 1
+        run: bash trials/background.sh "$PWD/${{ matrix.program }}"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: results-${{ matrix.os }}
+          name: results-${{ matrix.os }}-${{ matrix.part }}
           path: results

@@ -327,6 +327,7 @@ ScreenScaffold {
 
     ColumnLayout {
         width: parent.width
+        height: parent.height
         spacing: Theme.spacingSm
 
         Label {

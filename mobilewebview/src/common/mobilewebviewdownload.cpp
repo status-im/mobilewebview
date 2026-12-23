@@ -55,6 +55,7 @@ void MobileWebViewDownload::pause()
     if (m_state != State::InProgress || !m_hooks.pause)
         return;
 
+    m_hooks.pause(m_id);
     setPaused();
 }
 
@@ -75,6 +76,7 @@ void MobileWebViewDownload::retry()
         return;
     if (!m_hooks.retryRequest)
         return;
+    m_hooks.retryRequest(this);
 }
 
 void MobileWebViewDownload::setInProgress()
