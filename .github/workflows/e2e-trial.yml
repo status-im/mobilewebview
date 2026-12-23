@@ -1,10 +1,6 @@
 name: E2E trial
 
-on:
-  push:
-    branches:
-      - ab/issue-38-trials
-    paths: ['test-app/**', 'mobilewebview/src/**', '.github/workflows/e2e-trial.yml']
+on: workflow_dispatch
 
 permissions:
   contents: read

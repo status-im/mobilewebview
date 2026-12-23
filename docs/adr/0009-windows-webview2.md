@@ -47,8 +47,9 @@ at the next start of the engine.
 **A Storage Profile stays open** for ten seconds after its last view. The engine closes
 a profile with its last view and writes the newest cookies to the disk only then: a view
 that opens it again at once would miss them. So an empty view, which comes up before the
-first one of the host and is never shown, keeps the profile open. It costs a process
-more for each Storage Profile in use. An incognito profile has none.
+first one of the host and is never shown, keeps the profile open. It costs one process
+more for each Storage Profile in use, with some 20 MB of its own. An incognito profile
+has none.
 
 **What a browser does by itself is shut** before the first load: SmartScreen, crash
 reports, autofill, password saving, browser and zoom keys, swipe navigation, the
@@ -120,5 +121,10 @@ the view and the running Downloads with it, and the next load makes a new view.
 - A page can tell that it is in a WebView2: `chrome.webview` is there even with web
   messages shut.
 - QML shortcuts do not fire while the page has the keyboard, as on macOS.
-- The first view of a program takes longest, since it starts the browser process:
-  7 s were measured on a CI machine, and up to 0.1 s for the next ones.
+- The first view of a program takes longest, since it starts the browser process: 2 s
+  were usual on a CI machine, and 23 s the most on one that had never run the engine.
+  A next one takes some 0.1 s, an incognito one 0.2 to 0.7 s.
+- A page in a new incognito view waits while the engine deletes the profile of one that
+  was just closed: on the CI machines it took 3 to 4 s in place of 0.3 to 1, and a
+  minute once in some 400 times. Without the deletion each closed view would leave 4 MB
+  in the memory of the engine.

@@ -195,7 +195,7 @@ WebView2View::~WebView2View()
     if (!controller)
         return;
     if (!endingFolder.isEmpty()) {
-        // Delete() alone leaves the folder of the last view.
+        // Delete() frees its memory, but leaves the folder of the last view.
         WebView2Runtime::removeAfterEngine(endingFolder);
         profile->Delete();
     }

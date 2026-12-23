@@ -4,7 +4,7 @@ import json
 import time
 
 import pytest
-from testapp import App, Launcher, wait_until
+from testapp import TIMEOUT, App, Launcher, wait_until
 
 KINDS = ("clearCache", "clearCookies", "clearDomStorage")
 
@@ -12,7 +12,8 @@ KINDS = ("clearCache", "clearCookies", "clearDomStorage")
 def test_profiles_share_nothing_and_a_private_one_forgets(app: App) -> None:
     app.open("profile-isolation")
     app.invoke("run_test")
-    wait_until(lambda: app.screen["verdict"] != "unknown", "the verdict")
+    # On Windows a new private page can wait a minute until the profile of the old one is gone.
+    wait_until(lambda: app.screen["verdict"] != "unknown", "the verdict", timeout=2 * TIMEOUT)
     assert app.screen["verdict"] == "pass", app.screen["detail"]
 
 
