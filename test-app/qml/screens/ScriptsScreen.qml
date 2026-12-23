@@ -159,7 +159,7 @@ ScreenScaffold {
                 return
             }
             attempts += 1
-            if (attempts > 20) {
+            if (attempts > 200) {
                 stop()
                 root.finalizeVerdict(null)
                 return

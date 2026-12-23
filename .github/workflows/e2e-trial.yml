@@ -64,7 +64,7 @@ jobs:
         run: |
           for i in $(seq 1); do
             echo "REPEAT $i"
-            uv run --directory test-app/e2e pytest -v --durations=8 --desktop --app="$PWD/${{ matrix.program }}" --results="$PWD/results/$i"  || echo "REPEAT $i FAILED"
+            uv run --directory test-app/e2e pytest -v --durations=8 --desktop --app="$PWD/${{ matrix.program }}" --results="$PWD/results/$i" --runxfail || echo "REPEAT $i FAILED"
           done
           ls -R results
       - uses: actions/upload-artifact@v4
