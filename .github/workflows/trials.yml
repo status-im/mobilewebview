@@ -4,6 +4,9 @@ on:
   push:
     branches:
       - ab/bridge-origin-trials
+    paths-ignore:
+      - ".github/workflows/**"
+      - "trials/apple/**"
 
 permissions:
   contents: read
