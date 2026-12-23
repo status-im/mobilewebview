@@ -78,7 +78,7 @@ final class BridgeScriptInjector {
 
     /**
      * A page may have begun before the scripts were there to start with it. Another one may be on
-     * show by the time of the answer; there ScriptGuard refuses them.
+     * show by the time of the answer; ScriptGuard keeps them out of it.
      */
     private void injectIfMissing() {
         WebView webView = mHost.webView();

@@ -124,6 +124,7 @@ public:
         QByteArray page =
             "<!doctype html><body><script>"
             "var calls = 0, shown = document.documentElement.dataset;"
+            "shown.ran = window.ran;"
             "var call = () => { qt.webChannelTransport.send(String(++calls)); shown.calls = calls; };"
             "qt.webChannelTransport.onmessage = event => shown.got = event.data;"
             "onpageshow = event => { if (event.persisted) calls = 0; };"
@@ -139,7 +140,7 @@ public:
                     "if (hops > 0) setTimeout(() => location.href = `${next}/hop?${hops - 1},${origin}`, 10);"
                     "</script>";
         if (target.startsWith("/framing"))
-            page += "<script>shown.ran = window.ran; onmessage = event => shown.framed = event.data;</script>"
+            page += "<script>onmessage = event => shown.framed = event.data;</script>"
                     "<iframe src='" + query(target) + "'></iframe>";
         return page;
     }
@@ -210,6 +211,16 @@ static QString runJs(MobileWebViewBackend &backend, const QString &script)
     QSignalSpy results(&backend, &MobileWebViewBackend::javaScriptResult);
     backend.runJavaScript(script);
     return results.wait(5000) ? results.first().at(0).toString() : QString();
+}
+
+// A script of the host. What it puts in window.ran a page shows.
+static QVariantMap userScript(const QTemporaryDir &dir, const QString &name, const QByteArray &source,
+                              bool runOnSubFrames)
+{
+    QFile file(dir.filePath(name));
+    if (!file.open(QIODevice::WriteOnly) || file.write(source) != source.size())
+        qFatal("Cannot write %s", qPrintable(file.fileName()));
+    return {{QStringLiteral("path"), file.fileName()}, {QStringLiteral("runOnSubFrames"), runOnSubFrames}};
 }
 
 // The page leaves by itself, as a link or a redirect does. True once the new page has loaded.
@@ -690,9 +701,14 @@ void MobileWebViewE2ETest::pagesInAHurryAreHeardAsWell()
 
 void MobileWebViewE2ETest::pageThatWritesItselfAnewIsHeard()
 {
+    QTemporaryDir dir;
     OriginServer site;
     QQuickWindow window;
     MobileWebViewBackend backend;
+    backend.setUserScripts({
+        userScript(dir, QStringLiteral("page.js"), "window.ran = (window.ran || '') + ' page';", false),
+        userScript(dir, QStringLiteral("everywhere.js"), "window.ran = (window.ran || '') + ' everywhere';", true),
+    });
     attachToWindow(backend, window);
     Host app(backend);
     backend.loadUrl(site.url());
@@ -703,6 +719,8 @@ void MobileWebViewE2ETest::pageThatWritesItselfAnewIsHeard()
                                          "document.open(); document.write(text); document.close(); })"));
 
     QVERIFY2(app.servesPage(2), qPrintable(app.state()));
+    QCOMPARE(runJs(backend, QStringLiteral("document.documentElement.dataset.ran")),
+             QStringLiteral(" page everywhere page everywhere"));
 }
 
 void MobileWebViewE2ETest::pageThatStaysIsStillHeard_data()
@@ -748,22 +766,15 @@ void MobileWebViewE2ETest::framesGetTheirScriptsButNoBridge()
     QFETCH(bool, sameSite);
 
     QTemporaryDir dir;
-    const auto script = [&dir](const QString &name, const QByteArray &source, bool runOnSubFrames) {
-        QFile file(dir.filePath(name));
-        if (!file.open(QIODevice::WriteOnly) || file.write(source) != source.size())
-            qFatal("Cannot write %s", qPrintable(file.fileName()));
-        return QVariantMap{{QStringLiteral("path"), file.fileName()},
-                           {QStringLiteral("runOnSubFrames"), runOnSubFrames}};
-    };
     OriginServer site;
     OriginServer other;
     QQuickWindow window;
     MobileWebViewBackend backend;
     backend.setUserScripts({
-        script(QStringLiteral("everywhere.js"), "const everywhere = 'everywhere';", true),
-        script(QStringLiteral("page.js"), "'use strict'; const inPage = everywhere + ', page';", false),
-        script(QStringLiteral("report.js"),
-               "window.ran = typeof inPage === 'undefined' ? everywhere : inPage;", true),
+        userScript(dir, QStringLiteral("everywhere.js"), "const everywhere = 'everywhere';", true),
+        userScript(dir, QStringLiteral("page.js"), "'use strict'; const inPage = everywhere + ', page';", false),
+        userScript(dir, QStringLiteral("report.js"),
+                   "window.ran = typeof inPage === 'undefined' ? everywhere : inPage;", true),
     });
     attachToWindow(backend, window);
     QSignalSpy messages(&backend, &MobileWebViewBackend::webMessageReceived);

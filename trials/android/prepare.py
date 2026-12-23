@@ -35,14 +35,27 @@ elif api < 31:
                  '            "qt.webChannelTransport.send(String(++calls)); shown.calls = calls; };"'),
                 ('            "qt.webChannelTransport.onmessage = event => shown.got = event.data;"\n'
                  '            "onpageshow', '            "onpageshow'),
+                ('"qt.webChannelTransport.onmessage ="\n', '"const wait = setInterval(() => { if (!window.qt) return; clearInterval(wait);"\n'
+                 '                            "qt.webChannelTransport.onmessage ="\n'),
+                ('"qt.webChannelTransport.send(\'hello\');"',
+                 '"qt.webChannelTransport.send(\'hello\'); document.documentElement.dataset.ready = 1; }, 10);"'),
+                ('    // The script runs after the message', '    // The page is ready now, and the script runs after the message'),
+                ('    QTRY_VERIFY_WITH_TIMEOUT(backend.loaded(), 10000);\n\n    backend.postMessageToJavaScript(QStringLiteral("answer"));',
+                 '    QTRY_VERIFY_WITH_TIMEOUT(backend.loaded(), 10000);\n'
+                 '    QTRY_VERIFY_WITH_TIMEOUT(baseUrl.isEmpty() || runJs(backend, QStringLiteral(\n'
+                 '        "document.documentElement.dataset.ready")) == QLatin1String("1"), 10000);\n\n'
+                 '    backend.postMessageToJavaScript(QStringLiteral("answer"));'),
                 ('"<script>new QWebChannel(qt.webChannelTransport,"',
                  '"<script>const wait = setInterval(() => window.QWebChannel && !clearInterval(wait) &&"\n'
                  '                    "new QWebChannel(qt.webChannelTransport,"'),
                 ('"channel => shown.seen = channel.objects.app.objectName);</script>"',
                  '"channel => shown.seen = channel.objects.app.objectName), 10);</script>"'))
 if api < 30:
-    # Nothing tells the page from a frame here.
-    live = swap(live, ('    QVERIFY(readyPayload.isMainFrame);\n', ''), ('    QVERIFY(ackPayload.isMainFrame);\n', ''))
+    # Nothing tells the page from a frame here, nor from the page before it: the WebView names the page
+    # the app has asked for at once, and the one on show goes on calling.
+    live = swap(live, ('    QVERIFY(readyPayload.isMainFrame);\n', ''), ('    QVERIFY(ackPayload.isMainFrame);\n', ''),
+                ('        else if (call != m_calls + 1)\n'
+                 '            wrong.append(QStringLiteral("call %1 came after call %2").arg(call).arg(m_calls));\n', ''))
 
 live = swap(live, ('static void attachToWindow(', '''constexpr int api = %d;
 
