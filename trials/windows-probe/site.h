@@ -10,8 +10,6 @@
 
 class Site : public QTcpServer
 {
-    Q_OBJECT
-
 public:
     struct Request
     {
