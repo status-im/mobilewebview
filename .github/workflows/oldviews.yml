@@ -16,8 +16,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [29, 30]
-        machine: [1, 2, 3]
+        include:
+          - {api: 30, machine: 1}
+          - {api: 30, machine: 2}
+          - {api: 30, machine: 3}
+          - {api: 29, machine: 1}
     name: android ${{ matrix.api }}, machine ${{ matrix.machine }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -27,6 +30,9 @@ jobs:
         with:
           ref: f9c6b692c3b1e65e503703389f39af5d88dfabc5
           path: before
+      - uses: actions/checkout@v4
+        with:
+          path: interface
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -41,9 +47,9 @@ jobs:
           echo "QTDIR=$RUNNER_TEMP/qt/6.11.0/android_x86_64" >> "$GITHUB_ENV"
           echo "QT_HOST_PATH=$RUNNER_TEMP/qt/6.11.0/gcc_64" >> "$GITHUB_ENV"
           echo "$RUNNER_TEMP/qt/6.11.0/gcc_64/bin" >> "$GITHUB_PATH"
-      - name: Build both apps
+      - name: Build the apps
         run: |
-          for root in . before; do
+          for root in . before interface; do
             python3 trials/oldviews/prepare.py "$root" ${{ matrix.api }}
             make -C "$root" build TARGET_OS=android-emulator
           done
