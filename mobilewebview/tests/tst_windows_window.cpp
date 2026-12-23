@@ -17,6 +17,7 @@ private slots:
     void programStaysActiveWhilePageHasTheKeyboard();
     void pageGetsTheKeyboardBackWithTheProgram();
     void lastPageGetsTheKeyboardBackWithTheProgram();
+    void browserKeysDoNothing();
     void clickInTheSceneTakesTheKeyboard();
     void clickThatBringsTheProgramBackTakesTheKeyboard();
     void hiddenPageGivesTheKeyboardAway();
@@ -135,6 +136,23 @@ void WindowsWindowTest::lastPageGetsTheKeyboardBackWithTheProgram()
     QTRY_COMPARE(nextIsFocused(), QStringLiteral("false"));
     SetActiveWindow(view.host);
     QTRY_COMPARE(nextIsFocused(), QStringLiteral("true"));
+}
+
+void WindowsWindowTest::browserKeysDoNothing()
+{
+    Shown view;
+    QVERIFY(view.ready);
+    QVERIFY(view.giveKeyboardToPage());
+    runJs(view.backend, QStringLiteral("addEventListener('keydown', e => window.pressed = e.key)"));
+
+    INPUT keys[2] = {};
+    keys[0].type = keys[1].type = INPUT_KEYBOARD;
+    keys[0].ki.wVk = keys[1].ki.wVk = VK_F5;
+    keys[1].ki.dwFlags = KEYEVENTF_KEYUP;
+    SendInput(2, keys, sizeof(INPUT));
+    QTRY_COMPARE(runJs(view.backend, QStringLiteral("window.pressed")), QStringLiteral("F5"));
+    QTest::qWait(500);
+    QCOMPARE(view.server.requestCount("/"), 1);
 }
 
 void WindowsWindowTest::clickInTheSceneTakesTheKeyboard()

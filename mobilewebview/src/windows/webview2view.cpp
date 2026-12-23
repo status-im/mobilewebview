@@ -35,7 +35,7 @@ void shutDefaults(ICoreWebView2Settings9 *settings)
     settings->put_IsGeneralAutofillEnabled(FALSE);
     settings->put_IsPasswordAutosaveEnabled(FALSE);
     // Keys, gestures and bars of a browser belong to the host.
-    settings->put_AreBrowserAcceleratorKeysEnabled(FALSE);
+    settings->put_AreBrowserAcceleratorKeysEnabled(qEnvironmentVariable("MWV_VARIANT") == QLatin1String("browserkeys"));
     settings->put_IsZoomControlEnabled(FALSE);
     settings->put_IsSwipeNavigationEnabled(FALSE);
     settings->put_IsStatusBarEnabled(FALSE);

@@ -6,7 +6,7 @@ export MWV_PUBLIC=1
 for variant in "" smartscreen; do
   export MWV_VARIANT=$variant
   file="$(cygpath "$LOCALAPPDATA")/net-${variant:-library}.json"
-  export WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--log-net-log=$(cygpath -w "$file") --net-log-capture-mode=IncludeSensitive"
+  export MWV_NETLOG="$(cygpath -w "$file")"
   echo "=== variant '$variant'"
   powershell -NoProfile -Command "Clear-DnsClientCache"
   bin/tst_view.exe publicPage > view.log 2>&1 &

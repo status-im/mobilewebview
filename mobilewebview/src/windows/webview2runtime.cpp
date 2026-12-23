@@ -94,6 +94,9 @@ void createEnvironment()
     if (SUCCEEDED(options.As(&crashOptions)))
         crashOptions->put_IsCustomCrashReportingEnabled(TRUE);
 
+    const QString netLog = qEnvironmentVariable("MWV_NETLOG");
+    if (!netLog.isEmpty())
+        options->put_AdditionalBrowserArguments(wide(QStringLiteral("--log-net-log=%1 --net-log-capture-mode=IncludeSensitive").arg(netLog)));
     const QString folder = QDir::toNativeSeparators(WebView2Runtime::dataFolder());
     const HRESULT code = CreateCoreWebView2EnvironmentWithOptions(
         nullptr, wide(folder), options.Get(),
