@@ -1,0 +1,13 @@
+cmake_minimum_required(VERSION 3.21)
+project(MobileWebViewTest VERSION 1.0.0 LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_AUTOMOC ON)
+set(CMAKE_AUTORCC ON)
+find_package(Qt6 REQUIRED COMPONENTS Core Gui Qml Quick WebChannel Network Test)
+qt_policy(SET QTP0002 NEW)
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../mobilewebview ${CMAKE_CURRENT_BINARY_DIR}/mobilewebview)
+qt_add_executable(MobileWebViewTest main.cpp)
+qt_add_resources(MobileWebViewTest pages PREFIX / FILES e2e_bridge_probe.js probe.js)
+target_link_libraries(MobileWebViewTest PRIVATE MobileWebView Qt::Quick Qt::WebChannel Qt::Network Qt::Test log)
+set_property(TARGET MobileWebViewTest APPEND PROPERTY
+    QT_ANDROID_PACKAGE_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/android")
