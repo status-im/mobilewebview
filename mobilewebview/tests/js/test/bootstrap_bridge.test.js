@@ -12,16 +12,6 @@ const SOURCE = fs
 
 const PAGE = '<!doctype html><html><body><iframe srcdoc="frame"></iframe></body></html>';
 
-// How each engine hands the bridge world its way to the native side.
-const ENGINES = {
-  'a message handler (WKWebView, WebKitGTK)': (win, sent) => {
-    win.webkit = { messageHandlers: { qtbridge: { postMessage: (message) => sent.push(message) } } };
-  },
-  'a bound function (WebView2)': (win, sent) => {
-    win.qtbridge = (message) => sent.push(message);
-  },
-};
-
 describe('bootstrap_bridge', () => {
   let dom;
 
@@ -38,20 +28,35 @@ describe('bootstrap_bridge', () => {
 
   afterEach(() => dom.window.close());
 
-  for (const [name, install] of Object.entries(ENGINES)) {
-    it('sends requests of the page through ' + name, () => {
-      const win = open();
-      const sent = [];
-      install(win, sent);
-      win.eval(SOURCE);
+  it('sends requests of the page to a message handler', () => {
+    // WKWebView and WebKitGTK have it from the start.
+    const win = open();
+    const sent = [];
+    win.webkit = { messageHandlers: { qtbridge: { postMessage: (message) => sent.push(message) } } };
+    win.eval(SOURCE);
 
-      dispatch(win, '__sq_req__', '{"type":1}');
+    dispatch(win, '__sq_req__', '{"type":1}');
 
-      assert.deepEqual(sent, [
-        'https://dapp.invalid\nmain\n' + JSON.stringify({ invokeKey: 'key-1', data: '{"type":1}' }),
-      ]);
-    });
-  }
+    assert.deepEqual(sent, [
+      'https://dapp.invalid\nmain\n' + JSON.stringify({ invokeKey: 'key-1', data: '{"type":1}' }),
+    ]);
+  });
+
+  it('keeps what the page sends until a bound function works', async () => {
+    // WebView2 adds the function to a running world and drops calls made while it does.
+    const win = open();
+    const sent = [];
+    win.eval(SOURCE);
+    dispatch(win, '__mwv_download__', 'first');
+    dispatch(win, '__mwv_download__', 'second');
+
+    win.qtbridge = (message) => sent.push(message);
+    assert.deepEqual(sent, []);
+    await Promise.resolve();
+    dispatch(win, '__mwv_download__', 'third');
+
+    assert.deepEqual(sent.map((message) => message.split('\n')[2]), ['first', 'second', 'third']);
+  });
 
   it('forwards an inline download as the page wrote it', () => {
     const win = open('https://dapp.invalid:8443/');
@@ -104,17 +109,6 @@ describe('bootstrap_bridge', () => {
 
     assert.deepEqual(sent, []);
     assert.equal(errors.length, 2);
-  });
-
-  it('reports a view without a native side', () => {
-    const win = open();
-    const errors = [];
-    win.console.error = (...args) => errors.push(args);
-    win.eval(SOURCE);
-
-    dispatch(win, '__sq_req__', 'x');
-
-    assert.equal(errors.length, 1);
   });
 
   it('marks the page once it listens', () => {

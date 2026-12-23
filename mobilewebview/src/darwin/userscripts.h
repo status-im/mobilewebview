@@ -47,7 +47,7 @@ public:
     // Deliver a message from Qt to JavaScript WebChannel transport
     // Each context implements its own delivery mechanism (DOM event vs direct call)
     virtual void deliverMessage(WKWebView *webView,
-                                const QString &escapedJson,
+                                const QString &json,
                                 const QString &bridgeNamespace,
                                 void (^completionHandler)(id, NSError *)) = 0;
     
@@ -89,9 +89,6 @@ public:
     void removeAllUserScripts();
 
 private:
-    // Read script content from a file path (supports Qt resource paths like ":/CustomWebView/js/bootstrap_page.js")
-    QString loadScriptFromResources(const QString &scriptPath);
-
     // Inject a script into the webview at document start (forMainFrameOnly: true = main frame only, inIsolatedWorld: true = bridge world if available)
     void injectScript(const QString &source, bool forMainFrameOnly, bool inIsolatedWorld = false);
 

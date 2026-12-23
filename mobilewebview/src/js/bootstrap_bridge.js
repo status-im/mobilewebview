@@ -13,17 +13,35 @@
     return self.origin + '\n' + frame + '\n' + body;
   }
 
-  // WKWebView and WebKitGTK give a message handler, WebView2 a function.
-  function send(body) {
-    var handlers = typeof webkit !== 'undefined' && webkit.messageHandlers;
-    if (handlers && handlers.qtbridge) {
-      handlers.qtbridge.postMessage(withSender(body));
-    } else if (typeof qtbridge === 'function') {
-      qtbridge(withSender(body));
-    } else {
-      console.error(TAG, 'Message handler not available');
+  // WKWebView and WebKitGTK give a message handler. WebView2 adds a function to
+  // the running world, and that works from the next microtask on.
+  var handlers = typeof webkit !== 'undefined' && webkit.messageHandlers;
+  var post = handlers && handlers.qtbridge
+    ? function(message) { handlers.qtbridge.postMessage(message); }
+    : window.qtbridge;
+  var waiting = [];
+
+  function flush() {
+    while (post && waiting.length > 0) {
+      post(waiting.shift());
     }
   }
+
+  function send(body) {
+    waiting.push(withSender(body));
+    flush();
+  }
+
+  Object.defineProperty(window, 'qtbridge', {
+    configurable: true,
+    get: function() { return post; },
+    set: function(added) {
+      queueMicrotask(function() {
+        post = added;
+        flush();
+      });
+    }
+  });
 
   function forward(eventType, toBody) {
     document.addEventListener(eventType, function(e) {

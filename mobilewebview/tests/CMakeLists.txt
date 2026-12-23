@@ -189,6 +189,15 @@ target_link_libraries(tst_userscript_utils PRIVATE
 )
 add_test(NAME tst_userscript_utils COMMAND tst_userscript_utils)
 
+add_executable(tst_pagescripts
+    tst_pagescripts.cpp
+)
+target_link_libraries(tst_pagescripts PRIVATE
+    mobilewebview_common
+    Qt::Test
+)
+add_test(NAME tst_pagescripts COMMAND tst_pagescripts)
+
 add_executable(tst_storage_profile_utils
     tst_storage_profile_utils.cpp
     ../src/common/storage_profile_utils.cpp

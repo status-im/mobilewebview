@@ -82,6 +82,8 @@ set(MOBILEWEBVIEW_COMMON_SOURCES
     src/common/freezecontroller.cpp
     src/common/userscript_utils.h
     src/common/userscript_utils.cpp
+    src/common/pagescripts.h
+    src/common/pagescripts.cpp
     src/common/webchanneltransport.h
     src/common/webchanneltransport.cpp
     src/common/storage_profile_utils.h
