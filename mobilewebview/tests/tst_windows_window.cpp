@@ -18,8 +18,6 @@ private slots:
     void pageGetsTheKeyboardBackWithTheProgram();
     void lastPageGetsTheKeyboardBackWithTheProgram();
     void browserKeysDoNothing();
-    void threeWaysToPressAKey_data();
-    void threeWaysToPressAKey();
     void clickInTheSceneTakesTheKeyboard();
     void clickThatBringsTheProgramBackTakesTheKeyboard();
     void hiddenPageGivesTheKeyboardAway();
@@ -144,71 +142,24 @@ void WindowsWindowTest::browserKeysDoNothing()
 {
     Shown view;
     QVERIFY(view.ready);
-    QVERIFY(view.giveKeyboardToPage());
     runJs(view.backend, QStringLiteral("addEventListener('keydown', e => fetch('/' + e.key, {keepalive: true}))"));
 
-    // Windows gives the keys of the user only to the program in front.
-    const HWND focused = GetFocus();
-    const LPARAM key = LPARAM(MapVirtualKeyW(VK_F5, MAPVK_VK_TO_VSC)) << 16 | 1;
-    PostMessageW(focused, WM_KEYDOWN, VK_F5, key);
-    PostMessageW(focused, WM_KEYUP, VK_F5, key | 0xC0000000);
+    // Windows gives the keys of the user to the window in front.
+    const DWORD front = GetWindowThreadProcessId(GetForegroundWindow(), nullptr);
+    AttachThreadInput(front, GetCurrentThreadId(), TRUE);
+    SetForegroundWindow(view.host);
+    AttachThreadInput(front, GetCurrentThreadId(), FALSE);
+    QTRY_COMPARE(GetForegroundWindow(), view.host);
+    QVERIFY(view.giveKeyboardToPage());
+
+    INPUT keys[2] = {};
+    keys[0].type = keys[1].type = INPUT_KEYBOARD;
+    keys[0].ki.wVk = keys[1].ki.wVk = VK_F5;
+    keys[1].ki.dwFlags = KEYEVENTF_KEYUP;
+    SendInput(2, keys, sizeof(INPUT));
     QTRY_COMPARE(view.server.requestCount("/F5"), 1);
     QTest::qWait(500);
     QCOMPARE(view.server.requestCount("/"), 1);
-}
-
-// Only for the trials: which way brings a key to the page of a test?
-void WindowsWindowTest::threeWaysToPressAKey_data()
-{
-    QTest::addColumn<QString>("way");
-    for (const char *way : {"post", "click", "front"})
-        QTest::newRow(way) << QString::fromLatin1(way);
-}
-
-void WindowsWindowTest::threeWaysToPressAKey()
-{
-    QFETCH(QString, way);
-    Shown view;
-    QVERIFY(view.ready);
-    QVERIFY(view.giveKeyboardToPage());
-    runJs(view.backend, QStringLiteral("addEventListener('keydown', e => fetch('/' + e.key, {keepalive: true}))"));
-
-    const HWND focused = GetFocus();
-    if (way == QLatin1String("post")) {
-        const LPARAM key = LPARAM(MapVirtualKeyW(VK_F5, MAPVK_VK_TO_VSC)) << 16 | 1;
-        PostMessageW(focused, WM_KEYDOWN, VK_F5, key);
-        PostMessageW(focused, WM_KEYUP, VK_F5, key | 0xC0000000);
-    } else {
-        if (way == QLatin1String("click")) {
-            SetWindowPos(view.host, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
-            RECT rect = {};
-            GetWindowRect(view.page, &rect);
-            SetCursorPos((rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2);
-            INPUT mouse[2] = {};
-            mouse[0].type = mouse[1].type = INPUT_MOUSE;
-            mouse[0].mi.dwFlags = MOUSEEVENTF_LEFTDOWN;
-            mouse[1].mi.dwFlags = MOUSEEVENTF_LEFTUP;
-            SendInput(2, mouse, sizeof(INPUT));
-        } else {
-            const DWORD front = GetWindowThreadProcessId(GetForegroundWindow(), nullptr);
-            AttachThreadInput(front, GetCurrentThreadId(), TRUE);
-            SetForegroundWindow(view.host);
-            SetFocus(view.page);
-            AttachThreadInput(front, GetCurrentThreadId(), FALSE);
-        }
-        QTest::qWait(500);
-        INPUT keys[2] = {};
-        keys[0].type = keys[1].type = INPUT_KEYBOARD;
-        keys[0].ki.wVk = keys[1].ki.wVk = VK_F5;
-        keys[1].ki.dwFlags = KEYEVENTF_KEYUP;
-        SendInput(2, keys, sizeof(INPUT));
-    }
-    QTest::qWaitFor([&view]() { return view.server.requestCount("/F5") > 0; }, 5000);
-    QTest::qWait(1500);
-    wchar_t name[80] = {};
-    GetClassNameW(focused, name, 80);
-    qInfo() << "ENDS" << way << "keys that came" << view.server.requestCount("/F5") << "loads of the page" << view.server.requestCount("/")
-            << "in front" << (GetForegroundWindow() == view.host) << "the keyboard was with" << QString::fromWCharArray(name);
 }
 
 void WindowsWindowTest::clickInTheSceneTakesTheKeyboard()

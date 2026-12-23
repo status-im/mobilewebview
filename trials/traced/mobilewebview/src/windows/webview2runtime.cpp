@@ -74,7 +74,9 @@ void useEnvironment(ICoreWebView2Environment10 *environment)
     // The engine ends a while after its last view.
     EventRegistrationToken token = {};
     environment->add_BrowserProcessExited(Callback<ICoreWebView2BrowserProcessExitedEventHandler>(
-        [](ICoreWebView2Environment *, ICoreWebView2BrowserProcessExitedEventArgs *) -> HRESULT {
+        [](ICoreWebView2Environment *, ICoreWebView2BrowserProcessExitedEventArgs *args) -> HRESULT {
+            trace(QStringLiteral("engine %1 ended, kind %2").arg(valueOf(args, &ICoreWebView2BrowserProcessExitedEventArgs::get_BrowserProcessId))
+                      .arg(int(valueOf(args, &ICoreWebView2BrowserProcessExitedEventArgs::get_BrowserProcessExitKind))));
             removeFolders();
             return S_OK;
         }).Get(), &token);
@@ -92,6 +94,9 @@ void createEnvironment()
     if (SUCCEEDED(options.As(&crashOptions)))
         crashOptions->put_IsCustomCrashReportingEnabled(TRUE);
 
+    const QString arguments = qEnvironmentVariable("MWV_ARGS");
+    if (!arguments.isEmpty())
+        options->put_AdditionalBrowserArguments(wide(arguments));
     const QString folder = QDir::toNativeSeparators(WebView2Runtime::dataFolder());
     const HRESULT code = CreateCoreWebView2EnvironmentWithOptions(
         nullptr, wide(folder), options.Get(),
@@ -100,6 +105,7 @@ void createEnvironment()
                 ComPtr<ICoreWebView2Environment10> environment;
                 if (created)
                     code = created->QueryInterface(IID_PPV_ARGS(&environment));
+                trace(QStringLiteral("env created %1 %2").arg(errorText(code)).arg(quintptr(environment.Get()), 0, 16));
                 if (environment)
                     useEnvironment(environment.Get());
                 giveEnvironment(code);
@@ -172,6 +178,7 @@ void withEnvironment(std::function<void(HRESULT, ICoreWebView2Environment10 *)> 
 
 void dropEnvironment(ICoreWebView2Environment10 *ended)
 {
+    trace(QStringLiteral("env %1 dropped, shared %2").arg(quintptr(ended), 0, 16).arg(quintptr(shared().environment.Get()), 0, 16));
     if (shared().environment.Get() == ended)
         shared().environment.Reset();
 }

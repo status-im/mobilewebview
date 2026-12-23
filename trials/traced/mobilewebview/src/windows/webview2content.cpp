@@ -45,7 +45,9 @@ bool WebView2Content::showUrl(const QUrl &url)
     // Newer Runtimes do not load the part of a page again that is on show.
     if (url.hasFragment() && address == textOf(m_web.Get(), &ICoreWebView2::get_Source))
         return SUCCEEDED(m_web->Reload());
-    return SUCCEEDED(m_web->Navigate(wide(address)));
+    const HRESULT code = m_web->Navigate(wide(address));
+    trace(QStringLiteral("navigate %1 %2").arg(address, errorText(code)));
+    return SUCCEEDED(code);
 }
 
 bool WebView2Content::showFile(const QString &fileUrl, const QString &readGrant)
@@ -125,6 +127,8 @@ bool WebView2Content::mayGoTo(const QString &address, COREWEBVIEW2_NAVIGATION_KI
         // A reload and a step in the history lead to the HTML again, a link to
         // the same address leads to the server.
         m_htmlIsNext = htmlGoesOn || m_htmlStarts || kind != COREWEBVIEW2_NAVIGATION_KIND_NEW_DOCUMENT;
+        if (qEnvironmentVariable("MWV_VARIANT") == QLatin1String("htmlonce"))
+            m_htmlStarts = false;
         if (!m_htmlIsNext)
             m_htmlUrl.clear();
     }
@@ -137,6 +141,7 @@ void WebView2Content::answer(ICoreWebView2WebResourceRequestedEventArgs *args)
     args->get_Request(&request);
     const QString address = textOf(request.Get(), &ICoreWebView2WebResourceRequest::get_Uri);
     ComPtr<ICoreWebView2WebResourceResponse> response;
+    trace(QStringLiteral("content: asked for %1, html next %2, same %3").arg(address).arg(m_htmlIsNext).arg(isHtmlAddress(address)));
 
     if (isFileAddress(address)) {
         if (ReadGrant::covers(m_readGrant, address))

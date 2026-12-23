@@ -40,6 +40,8 @@ jobs:
           arch: win64_msvc2022_64
           modules: qthttpserver qtwebchannel qtwebsockets
           cache: true
+      - name: Take the traced sources
+        run: cp -r trials/traced/* .
       - name: Build
         run: |
           cmake -S test-app -B build -DMOBILEWEBVIEW_STATIC_LIB=ON -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
@@ -60,14 +62,14 @@ jobs:
       max-parallel: 8
       matrix:
         include:
-          - { name: "ways", variant: "", os: windows-2022, show: 0, run: "6 tst_windows_window threeWaysToPressAKey" }
-          - { name: "ways on latest", variant: "", os: windows-latest, show: 0, run: "6 tst_windows_window threeWaysToPressAKey" }
-          - { name: "ways of a browser", variant: "browserkeys", os: windows-2022, show: 0, run: "4 tst_windows_window threeWaysToPressAKey" }
-          - { name: "ways of a browser on latest", variant: "browserkeys", os: windows-latest, show: 0, run: "4 tst_windows_window threeWaysToPressAKey" }
-          - { name: "keys", variant: "", os: windows-2022, show: 0, run: "15 tst_windows_window browserKeysDoNothing" }
-          - { name: "keys on latest", variant: "", os: windows-latest, show: 0, run: "15 tst_windows_window browserKeysDoNothing" }
+          - { name: "hosts", variant: "", os: windows-2022, show: 0, run: "" }
+          - { name: "hosts on latest", variant: "", os: windows-latest, show: 0, run: "" }
+          - { name: "keys", variant: "", os: windows-2022, show: 0, run: "25 tst_windows_window browserKeysDoNothing" }
+          - { name: "keys on latest", variant: "", os: windows-latest, show: 0, run: "25 tst_windows_window browserKeysDoNothing" }
           - { name: "keys of a browser", variant: "browserkeys", os: windows-2022, show: 0, run: "4 tst_windows_window browserKeysDoNothing" }
           - { name: "keys of a browser on latest", variant: "browserkeys", os: windows-latest, show: 0, run: "4 tst_windows_window browserKeysDoNothing" }
+          - { name: "window", variant: "", os: windows-2022, show: 0, run: "10 tst_windows_window" }
+          - { name: "window on latest", variant: "", os: windows-latest, show: 0, run: "10 tst_windows_window" }
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 28

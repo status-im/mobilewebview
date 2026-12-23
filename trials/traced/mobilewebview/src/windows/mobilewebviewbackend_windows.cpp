@@ -215,19 +215,28 @@ bool WindowsWebViewPrivate::initNativeView()
         setCanGoForward(false);
         setHistoryState({}, -1);
     });
-    createWebView2(m_profile, [this, guard = m_guard](HRESULT code, const std::shared_ptr<WebView2View> &view) {
-        if (guard.alive())
-            onViewCreated(code, view);
-    });
+    const auto start = [this, guard = m_guard, profile = m_profile]() {
+        createWebView2(profile, [this, guard](HRESULT code, const std::shared_ptr<WebView2View> &view) {
+            if (guard.alive())
+                onViewCreated(code, view);
+            else if (qEnvironmentVariable("MWV_VARIANT") == QLatin1String("late"))
+                QTimer::singleShot(1000, QCoreApplication::instance(), [view]() {});
+        });
+    };
+    if (qEnvironmentVariable("MWV_VARIANT") == QLatin1String("coalesce"))
+        m_guard.post(start);
+    else
+        start();
     return true;
 }
 
 void WindowsWebViewPrivate::destroyNativeView()
 {
+    trace(QStringLiteral("backend: destroy, page %1").arg(bool(m_page)));
     m_guard.end();
     if (m_page && m_host)
         m_host->takeKeyboard();
-    if (m_page && m_page->empty)
+    if (m_page && m_page->empty && qEnvironmentVariable("MWV_VARIANT") != QLatin1String("takenclosesatonce"))
         closeLater(m_page->view);
     m_page.reset();
     m_viewExists = false;
@@ -290,6 +299,11 @@ void WindowsWebViewPrivate::connectView()
     });
     on(web, &ICoreWebView2::add_ProcessFailed, m_guard, [this](ICoreWebView2ProcessFailedEventArgs *args) {
         const auto kind = valueOf(args, &ICoreWebView2ProcessFailedEventArgs::get_ProcessFailedKind);
+        ComPtr<ICoreWebView2ProcessFailedEventArgs2> more;
+        args->QueryInterface(IID_PPV_ARGS(&more));
+        trace(QStringLiteral("process failed, kind %1 reason %2 exit code %3").arg(int(kind))
+                  .arg(int(valueOf(more.Get(), &ICoreWebView2ProcessFailedEventArgs2::get_Reason)))
+                  .arg(quint32(valueOf(more.Get(), &ICoreWebView2ProcessFailedEventArgs2::get_ExitCode)), 0, 16));
         m_guard.post([this, kind]() { onProcessFailed(kind); });
     });
 }
@@ -421,6 +435,7 @@ void WindowsWebViewPrivate::updateInteractionEnabled(bool enabled)
 
 void WindowsWebViewPrivate::startLoad(Load load)
 {
+    trace(QStringLiteral("backend: load, exists %1, page %2, set up %3").arg(m_viewExists).arg(bool(m_page)).arg(m_nativeViewSetup));
     if (!m_viewExists) {
         if (!m_nativeViewSetup)
             return; // setupNativeViewImpl() loads the last content

@@ -27,7 +27,6 @@ class NavigationTest : public EngineTest
 private slots:
     void loadReportsItsStates();
     void failedLoadIsNotLoaded();
-    void closedServer();
     void stopEndsALoad();
     void stopAtOnceKeepsThePage();
     void navigationWithoutAPageKeepsTheLastOne_data();
@@ -86,22 +85,6 @@ void NavigationTest::failedLoadIsNotLoaded()
     QVERIFY(!loadUrl(backend, gone));
     QCOMPARE(loadingSpy.count(), 2);
     QVERIFY(!backend.loading());
-}
-
-// Only for the trials.
-void NavigationTest::closedServer()
-{
-    QQuickWindow window;
-    MobileWebViewBackend backend;
-    attachToWindow(backend, window);
-    PageServer server;
-    server.setPage("/", "hello");
-    QVERIFY(loadUrl(backend, server.url("/")));
-    const QUrl gone = server.url("/gone");
-    server.close();
-    const bool loaded = loadUrl(backend, gone);
-    qInfo() << "ENDS loaded" << loaded << "requests to the closed server" << server.requestCount("/gone");
-    QVERIFY(!loaded);
 }
 
 void NavigationTest::stopEndsALoad()
