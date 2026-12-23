@@ -5,9 +5,11 @@
 #include <QByteArray>
 #include <QHash>
 #include <QList>
+#include <QPointer>
 #include <QQuickWindow>
 #include <QSignalSpy>
 #include <QTcpServer>
+#include <QTcpSocket>
 #include <QUrl>
 
 #include <functional>
@@ -16,8 +18,10 @@
 #include "MobileWebView/mobilewebviewcapabilities.h"
 
 /// Base of the tests that drive a live engine. They are the same on every
-/// platform: without an engine they are skipped, and what the engine of this
-/// platform cannot do is listed in engine_skips.txt with the reason.
+/// platform, but for those named after one. Without an engine they are skipped,
+/// or fail where MOBILEWEBVIEW_ENGINE_REQUIRED=1 says that there is one. What
+/// the engine of this platform should do and does not is listed in
+/// engine_skips.txt with the reason.
 class EngineTest : public QObject
 {
     Q_OBJECT
@@ -36,7 +40,9 @@ public:
     explicit PageServer(QObject *parent = nullptr);
 
     void setPage(const QByteArray &path, const QByteArray &body,
-                 const QByteArray &headers = QByteArray());
+                 const QByteArray &headers = QByteArray(), const QByteArray &status = "200 OK");
+    /// Requests for the path wait until setPage() gives it a page.
+    void hold(const QByteArray &path) { m_held.insert(path, {}); }
     QUrl url(const QByteArray &path, const QString &host = QStringLiteral("127.0.0.1")) const;
 
     int requestCount(const QByteArray &path) const { return m_requests.value(path).size(); }
@@ -45,14 +51,17 @@ public:
 
 private:
     void serve();
+    void answer(QTcpSocket *socket, const QByteArray &path);
 
     QHash<QByteArray, QByteArray> m_responses;
+    QHash<QByteArray, QList<QPointer<QTcpSocket>>> m_held;
     QHash<QByteArray, QList<QByteArray>> m_requests;
 };
 
 namespace EngineTesting {
 
-constexpr int kTimeoutMs = 10000;
+// The first view of a program can take seconds.
+constexpr int kTimeoutMs = 30000;
 
 /// Shows the view in a window, which is where it gets its native view.
 void attachToWindow(MobileWebViewBackend &backend, QQuickWindow &window);

@@ -261,6 +261,9 @@ foreach(engine_test IN ITEMS
     tst_data_clearing
     tst_world_isolation
     tst_bridge
+    tst_downloads
+    tst_local_files
+    tst_view
 )
     add_executable(${engine_test} ${engine_test}.cpp)
     target_link_libraries(${engine_test} PRIVATE mobilewebview_enginetest)
