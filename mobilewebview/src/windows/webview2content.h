@@ -20,8 +20,9 @@ public:
     bool showHtml(const QString &html, const QUrl &baseUrl);
     bool showFile(const QString &fileUrl, const QString &readGrant);
 
-    /// Asked about every navigation of the page before it starts.
-    bool mayGoTo(const QString &address, COREWEBVIEW2_NAVIGATION_KIND kind);
+    /// Asked about every navigation of the page before it starts, and again when
+    /// it is redirected.
+    bool mayGoTo(const QString &address, COREWEBVIEW2_NAVIGATION_KIND kind, bool redirected);
 
 private:
     void answer(ICoreWebView2WebResourceRequestedEventArgs *request);

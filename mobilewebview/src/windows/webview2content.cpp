@@ -75,7 +75,7 @@ bool WebView2Content::showHtml(const QString &html, const QUrl &baseUrl)
     m_htmlUrl = baseUrl;
     if (baseUrl.port() == (baseUrl.scheme() == QLatin1String("https") ? 443 : 80))
         m_htmlUrl.setPort(-1);
-    watchSite(m_htmlUrl.toString(QUrl::FullyEncoded | QUrl::RemoveUserInfo | QUrl::RemovePath
+    watchSite(m_htmlUrl.toString(QUrl::FullyEncoded | QUrl::RemoveScheme | QUrl::RemoveUserInfo | QUrl::RemovePath
                                  | QUrl::RemoveQuery | QUrl::RemoveFragment));
     m_htmlStarts = true;
     // With a fragment the page at this address would only scroll.
@@ -100,12 +100,7 @@ void WebView2Content::watchSite(const QString &site)
 {
     constexpr auto documents = COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT;
     constexpr auto pages = COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_DOCUMENT;
-    const QString variant = qEnvironmentVariable("MWV_VARIANT");
-    const QUrl siteUrl(site);
-    const QString filter = variant == QLatin1String("anysite") ? QStringLiteral("http://*")
-        : variant == QLatin1String("unicode") ? siteUrl.scheme() + QStringLiteral("://") + QUrl::fromAce(siteUrl.host(QUrl::FullyEncoded).toLatin1(), QUrl::IgnoreIDNWhitelist) + QStringLiteral("/*")
-        : site + QStringLiteral("/*");
-    trace(QStringLiteral("content: filter %1").arg(filter));
+    const QString filter = QStringLiteral("*:") + site + QStringLiteral("/*");
     if (filter == m_htmlFilter)
         return;
     if (!m_htmlFilter.isEmpty())
@@ -121,8 +116,14 @@ bool WebView2Content::isHtmlAddress(const QString &address) const
                                                 | QUrl::NormalizePathSegments | QUrl::StripTrailingSlash);
 }
 
-bool WebView2Content::mayGoTo(const QString &address, COREWEBVIEW2_NAVIGATION_KIND kind)
+bool WebView2Content::mayGoTo(const QString &address, COREWEBVIEW2_NAVIGATION_KIND kind, bool redirected)
 {
+    if (redirected && m_htmlIsNext && qEnvironmentVariable("MWV_VARIANT") != QLatin1String("httpsisother")) {
+        // In a private view older Runtimes make https of http before they ask.
+        m_htmlUrl.setScheme(QStringLiteral("https"));
+        m_htmlIsNext = isHtmlAddress(address);
+        return true;
+    }
     m_htmlIsNext = false;
     if (isHtmlAddress(address)) {
         // A reload and a step in the history lead to the HTML again, a link to

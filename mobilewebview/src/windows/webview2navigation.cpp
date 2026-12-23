@@ -91,7 +91,8 @@ void WebView2Navigation::onStarting(ICoreWebView2NavigationStartingEventArgs *ar
     const QString address = textOf(args, &ICoreWebView2NavigationStartingEventArgs::get_Uri);
     ComPtr<ICoreWebView2NavigationStartingEventArgs3> more;
     args->QueryInterface(IID_PPV_ARGS(&more));
-    if (!m_content->mayGoTo(address, valueOf(more.Get(), &ICoreWebView2NavigationStartingEventArgs3::get_NavigationKind))) {
+    if (!m_content->mayGoTo(address, valueOf(more.Get(), &ICoreWebView2NavigationStartingEventArgs3::get_NavigationKind),
+                            valueOf(args, &ICoreWebView2NavigationStartingEventArgs::get_IsRedirected))) {
         args->put_Cancel(TRUE);
         if (!m_navigation)
             m_navigation = navigation; // the host hears of the end of its load

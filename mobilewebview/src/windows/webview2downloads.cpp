@@ -396,12 +396,4 @@ void WebView2Downloads::resume(quint64 id)
     transfer->paused = false;
     if (transfer->operation)
         transfer->operation->Resume();
-    for (int after : {0, 100, 300}) {
-        QTimer::singleShot(after, &m_look, [transfer, after] {
-            trace(QStringLiteral("dl: %1 ms after resume: state %2 reason %3 at %4").arg(after)
-                      .arg(int(valueOf(transfer->operation.Get(), &ICoreWebView2DownloadOperation::get_State)))
-                      .arg(int(valueOf(transfer->operation.Get(), &ICoreWebView2DownloadOperation::get_InterruptReason)))
-                      .arg(valueOf(transfer->operation.Get(), &ICoreWebView2DownloadOperation::get_BytesReceived)));
-        });
-    }
 }

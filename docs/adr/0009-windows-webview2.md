@@ -54,7 +54,8 @@ through the DevTools Protocol, and a binding that only this world has carries th
 messages. The `Runtime` domain stays off, because a page can tell that it is on.
 
 **Loads.** HTML with an http(s) base URL is the answer to a request for that URL, so
-the page gets its origin; other HTML goes through `NavigateToString`. Every request
+the page gets its origin; other HTML goes through `NavigateToString`. In a private view
+Runtime 131 makes https of http by itself, so the origin is https there. Every request
 for a `file:` address is checked against the Read Grant (ADR 0007), and `loadUrl()`
 refuses such an address.
 
@@ -66,12 +67,19 @@ error ends the Download as Interrupted, as on Android. The engine goes on with a
 broken transfer by itself, up to five times and each time as a new download: the
 library puts them together, so the host sees one Download all the while. Of several
 with one address the one goes on that broke off at the byte where the new one starts.
+When two go on at the same moment, the engine now and then forgets one without a word:
+a broken Download that does not go on for half a minute ends as Interrupted.
 
 **Window.** The view is a child window of the Quick window. Without one it waits in a
 window that is never shown. A hidden view goes there for its Snapshot too, since
 WebView2 draws only visible views. A native event filter keeps the Qt window active
 while the page has the keyboard, and gives it back to the page when the user returns
 to the program.
+
+**A view that nobody took**, because the host closed it or changed its profile while it
+came up, closes a second later. The engine of Runtime 131 can end when a view closes
+within some 0.3 s of its creation, and takes every other view with it; Runtime 158 does
+not. One that a host has used closes at once all the same.
 
 **Lost processes.** A lost renderer leaves the view: `renderProcessGone(true, false)`
 is emitted, and a reload brings the page back. The end of the browser process takes

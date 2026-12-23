@@ -351,20 +351,23 @@ void ViewTest::htmlComesBeforeAServiceWorker()
 
 void ViewTest::reloadShowsTheHtmlAgain_data()
 {
-    QTest::addColumn<bool>("withAddress");
-    QTest::newRow("with an address") << true;
-    QTest::newRow("without an address") << false;
+    QTest::addColumn<QUrl>("address");
+    QTest::addColumn<bool>("offTheRecord");
+    const QUrl site(QStringLiteral("http://www.example.com/page"));
+    QTest::newRow("with an address") << site << false;
+    QTest::newRow("without an address") << QUrl() << false;
+    QTest::newRow("in a private view") << site << true;
 }
 
 void ViewTest::reloadShowsTheHtmlAgain()
 {
-    QFETCH(bool, withAddress);
+    QFETCH(QUrl, address);
+    QFETCH(bool, offTheRecord);
     QQuickWindow window;
     MobileWebViewBackend backend;
+    backend.setOffTheRecord(offTheRecord);
     attachToWindow(backend, window);
-    PageServer server;
-    server.setPage("/page", "from the server");
-    QVERIFY(loadHtml(backend, QStringLiteral("from the host"), withAddress ? server.url("/page") : QUrl()));
+    QVERIFY(loadHtml(backend, QStringLiteral("from the host"), address));
 
     QVERIFY(load(backend, [&]() { backend.reload(); }));
     QCOMPARE(shownText(backend), QStringLiteral("from the host"));

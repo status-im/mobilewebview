@@ -10,8 +10,8 @@ failed=0
 for i in $(seq "$times"); do
   if "$exe" "$@" > repeat.log 2>&1; then
     echo "repeat $i of $program: passed"
-    grep -E "MIXED" repeat.log
-    if [ "$SHOW" = 1 ]; then tail -300 repeat.log; fi
+    grep -E "MIXED|ENDS" repeat.log
+    if [ "$SHOW" = 1 ] || grep -q WEIRD repeat.log; then tail -300 repeat.log; fi
   else
     failed=$((failed + 1))
     echo "repeat $i of $program: FAILED"
