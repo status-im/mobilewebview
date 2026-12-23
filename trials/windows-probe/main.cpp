@@ -1122,6 +1122,140 @@ void twins(const QString &folder)
     helper->controller->Close();
 }
 
+// A transfer breaks off while another file waits for its path.
+void waiting(const QString &folder)
+{
+    auto helper = createView(QStringLiteral("waiting"), QStringLiteral("probe"), false, parking);
+    if (!helper)
+        return;
+    helper->loud = false;
+    ComPtr<ICoreWebView2_4> helper4;
+    helper->web.As(&helper4);
+    struct Known
+    {
+        ComPtr<ICoreWebView2DownloadOperation> operation;
+        QString address;
+        bool answered = true;
+    };
+    const auto all = std::make_shared<std::vector<Known>>();
+    const auto round = std::make_shared<int>(0);
+    const auto hold = std::make_shared<int>(0);
+    const auto stateOf = [](const Known &known) {
+        COREWEBVIEW2_DOWNLOAD_STATE state = {};
+        known.operation->get_State(&state);
+        return int(state);
+    };
+    const auto tell = [=] {
+        QStringList texts;
+        for (size_t i = 0; i < all->size(); ++i) {
+            COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON reason = {};
+            INT64 received = 0;
+            all->at(i).operation->get_InterruptReason(&reason);
+            all->at(i).operation->get_BytesReceived(&received);
+            texts << QStringLiteral("%1 %2: state %3 reason %4 at %5%6").arg(i).arg(all->at(i).address).arg(stateOf(all->at(i))).arg(int(reason))
+                         .arg(received).arg(all->at(i).answered ? QString() : QStringLiteral(" waits"));
+        }
+        return texts.join(QStringLiteral(" | "));
+    };
+    EventRegistrationToken token = {};
+    helper->web->add_PermissionRequested(Callback<ICoreWebView2PermissionRequestedEventHandler>([](ICoreWebView2 *, ICoreWebView2PermissionRequestedEventArgs *args) -> HRESULT {
+        args->put_State(COREWEBVIEW2_PERMISSION_STATE_ALLOW);
+        return S_OK;
+    }).Get(), &token);
+    helper4->add_DownloadStarting(Callback<ICoreWebView2DownloadStartingEventHandler>([=](ICoreWebView2 *, ICoreWebView2DownloadStartingEventArgs *args) -> HRESULT {
+        args->put_Handled(TRUE);
+        ComPtr<ICoreWebView2DownloadOperation> operation;
+        args->get_DownloadOperation(&operation);
+        LPWSTR uri = nullptr;
+        operation->get_Uri(&uri);
+        COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON reason = {};
+        operation->get_InterruptReason(&reason);
+        const int index = int(all->size());
+        const int now = *round;
+        all->push_back({operation, take(uri).section(QLatin1Char('/'), 3), true});
+        args->put_ResultFilePath(wide(QDir::toNativeSeparators(folder + QStringLiteral("/waiting/%1-%2.bin").arg(now).arg(index))));
+        EventRegistrationToken changes = {};
+        operation->add_StateChanged(Callback<ICoreWebView2StateChangedEventHandler>([=](ICoreWebView2DownloadOperation *, IUnknown *) -> HRESULT {
+            if (now == *round)
+                say(QStringLiteral("%1 changes; ").arg(index) + tell());
+            return S_OK;
+        }).Get(), &changes);
+        if (reason || index == 0 || !*hold) {
+            say(QStringLiteral("%1 starts; ").arg(index) + tell());
+            return S_OK;
+        }
+        all->back().answered = false;
+        say(QStringLiteral("%1 starts and waits; ").arg(index) + tell());
+        ComPtr<ICoreWebView2Deferral> deferral;
+        args->GetDeferral(&deferral);
+        QTimer::singleShot(*hold, qApp, [=] {
+            if (now == *round) {
+                all->at(size_t(index)).answered = true;
+                say(QStringLiteral("%1 gets its path; ").arg(index) + tell());
+            }
+            deferral->Complete();
+        });
+        return S_OK;
+    }).Get(), &token);
+
+    struct Case
+    {
+        const char *first;
+        const char *second;
+        bool byPage;
+        int apart;
+        int hold;
+    };
+    std::vector<Case> cases;
+    for (bool byPage : {false, true}) {
+        for (int i = 0; i < 2; ++i) {
+            cases.push_back({"/breaks-first.bin", "/slow.bin", byPage, 300, 3000});
+            cases.push_back({"/twin.bin", "/twin.bin", byPage, 300, 3000});
+        }
+    }
+    for (int apart = 850; apart <= 1450; apart += 40) {
+        cases.push_back({"/breaks-first.bin", "/slow.bin", true, apart, 30});
+        cases.push_back({"/twin.bin", "/twin.bin", true, apart, 30});
+    }
+    const auto start = [&](const char *path, bool byPage) {
+        const QString address = site->url(QLatin1String(path));
+        if (byPage)
+            page(*helper, QStringLiteral("location.href = '%1'; 1").arg(address));
+        else
+            helper->web->Navigate(wide(address));
+    };
+    for (const Case &c : cases) {
+        ++*round;
+        scene(qPrintable(QStringLiteral("waiting, round %1: %2 then %3 after %4 ms, held %5 ms, by the %6").arg(*round)
+                             .arg(QLatin1String(c.first), QLatin1String(c.second)).arg(c.apart).arg(c.hold)
+                             .arg(c.byPage ? QStringLiteral("page") : QStringLiteral("host"))));
+        quietly(*helper, site->url(QStringLiteral("/1")));
+        all->clear();
+        site->requests.clear();
+        *hold = c.hold;
+        start(c.first, c.byPage);
+        waitFor([&] { return all->size() == 1; }, 5000);
+        settle(c.apart);
+        start(c.second, c.byPage);
+        const auto over = [&] {
+            // Those that went on under another operation stay as they are.
+            int ended = 0;
+            for (const Known &known : *all)
+                ended += known.answered && stateOf(known) != COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS;
+            return ended >= 2;
+        };
+        const bool ended = waitFor(over, 9000);
+        say(QStringLiteral("%1; ").arg(ended ? QStringLiteral("both ended") : QStringLiteral("NOT BOTH ENDED")) + tell());
+        for (const Known &known : *all)
+            known.operation->Cancel();
+        settle(100);
+    }
+    ++*round;
+    say(listing(folder + QStringLiteral("/waiting")));
+    helper->receivers.clear();
+    helper->controller->Close();
+}
+
 void profilesAndClearing(View &v, const QString &data)
 {
     scene("private views");
@@ -1670,6 +1804,7 @@ int main(int argc, char **argv)
     part("downloads", [&] { downloads(*v, files.path()); });
     part("broken", [&] { broken(files.path()); });
     part("twins", [&] { twins(files.path()); });
+    part("waiting", [&] { waiting(files.path()); });
     part("profiles", [&] { profilesAndClearing(*v, data.path()); });
     part("snapshots", [&] { snapshotsAndWindows(*v); });
     part("agent", [&] { userAgent(*v); });
