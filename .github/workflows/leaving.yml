@@ -25,6 +25,8 @@ jobs:
           cmake -S mobilewebview -B build -G Ninja -DBUILD_TESTING=ON
           cmake --build build --parallel --target tst_mobilewebview_e2e
       - name: Measure
+        env:
+          QTEST_FUNCTION_TIMEOUT: 1500000
         run: |
           sw_vers; sysctl hw.ncpu hw.memsize
           build/tests/tst_mobilewebview_e2e leaving 2>/dev/null | grep --line-buffered -E "RESULT|PASS|FAIL|Totals" || true
@@ -33,7 +35,9 @@ jobs:
         run: |
           log show --last 40m --info --style compact --predicate 'process == "tst_mobilewebview_e2e"' > webkit.txt || true
           wc -l webkit.txt
-          for way in "MARK 0 / localhost click" "MARK 0 / 127.0.0.1 click" "MARK 0 / localhost app, html"; do
+          for way in "MARK 0 / localhost polled" "MARK 0 / localhost running"; do
             echo "==== $way"
-            awk -v way="$way" 'index($0, way) { on = 1; print; next } /MARK / { on = 0 } on' webkit.txt | cut -c1-330 | grep -viE "mach-port|CFNetwork:Summary" | head -130
+            awk -v way="$way" 'index($0, way) { on = 1; print; next } /MARK / { on = 0 } on' webkit.txt | cut -c12-260 \
+              | grep -vE "runJavaScriptInFrame|PerformanceLogging|sandbox extension|mach-port|CFNetwork:Summary|SafeBrowsing" > way.txt || true
+            wc -l way.txt; head -90 way.txt; echo ...; tail -25 way.txt
           done

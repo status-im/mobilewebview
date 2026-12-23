@@ -10,10 +10,10 @@ const { JSDOM } = require('jsdom');
 
 function source(name) {
   return fs.readFileSync(path.resolve(__dirname, '../../../src/js', name), 'utf8')
-    .replace('%NS%', 'qt')
-    .replace('%INVOKE_KEY%', 'key')
-    .replace('%ORIGINS%', 'null')
-    .replace('%MAX_INLINE_BYTES%', '64');
+    .replaceAll('%NS%', 'qt')
+    .replaceAll('%INVOKE_KEY%', 'key')
+    .replaceAll('%ORIGINS%', 'null')
+    .replaceAll('%MAX_INLINE_BYTES%', '64');
 }
 
 // Runs the scripts in a page and in the frame inside it. Each one has the messages it sent.

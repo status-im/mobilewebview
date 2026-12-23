@@ -18,10 +18,10 @@ public final class WebViewCompat {
 
     private WebViewCompat() {}
 
-    public static Object addDocumentStartJavaScript(
+    public static ScriptHandler addDocumentStartJavaScript(
             WebView webView, String script, Set<String> allowedOriginRules) {
         checkRules(allowedOriginRules);
-        return webView.addDocumentStartJavaScript(script);
+        return webView.addDocumentStartJavaScript(script)::run;
     }
 
     public static void addWebMessageListener(
