@@ -5,7 +5,9 @@ build="$1/build/android-emulator/android-build"
 app=$(sed -n 's/.*package="\([^"]*\)".*/\1/p' "$build/AndroidManifest.xml" | head -1)
 adb shell dumpsys webviewupdate | grep -i "current webview" || true
 adb install -r "$build/build/outputs/apk/debug/android-build-debug.apk"
-adb logcat -G 16M; adb logcat -c
+adb logcat -G 16M
+# Clearing stops short now and then, and the verdict of the run before would pass for this one.
+until adb logcat -c && ! adb logcat -d -s LIVE:I | grep "DONE, failed" > /dev/null; do sleep 1; done
 start() { adb shell am force-stop "$app"; adb shell monkey -p "$app" -c android.intent.category.LAUNCHER 1 > /dev/null; }
 adb shell run-as "$app" rm -f cache/live.txt
 start
