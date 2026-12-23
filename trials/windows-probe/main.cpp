@@ -1516,6 +1516,58 @@ void upgrades(View &v)
     show("https page that the program answers", QStringLiteral("https://www.example.com/more"));
 }
 
+// Which filters see a request before the engine turns it into https?
+void filters()
+{
+    int number = 0;
+    const auto attempt = [&number](const QStringList &patterns, bool inPrivate, bool bypass) {
+        const QString host = QStringLiteral("www.n%1.example.com").arg(++number);
+        scene(qPrintable(QStringLiteral("%1 | private %2 | bypass %3").arg(patterns.join(QStringLiteral(" and "))).arg(inPrivate).arg(bypass)));
+        auto v = createView(QStringLiteral("filter"), inPrivate ? QStringLiteral("probe-otr") : QStringLiteral("probe"), inPrivate, parking);
+        if (!v)
+            return;
+        ComPtr<ICoreWebView2_22> web22;
+        v->web.As(&web22);
+        for (QString pattern : patterns)
+            web22->AddWebResourceRequestedFilterWithRequestSourceKinds(wide(pattern.replace(QStringLiteral("HOST"), host)), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT, COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_DOCUMENT);
+        EventRegistrationToken token = {};
+        v->web->add_WebResourceRequested(Callback<ICoreWebView2WebResourceRequestedEventHandler>([](ICoreWebView2 *, ICoreWebView2WebResourceRequestedEventArgs *args) -> HRESULT {
+            ComPtr<ICoreWebView2WebResourceRequest> request;
+            args->get_Request(&request);
+            LPWSTR uri = nullptr;
+            request->get_Uri(&uri);
+            say(QStringLiteral("asked for ") + take(uri));
+            const QByteArray html = "<title>given</title>by the program";
+            ComPtr<IStream> body;
+            body.Attach(SHCreateMemStream(reinterpret_cast<const BYTE *>(html.constData()), UINT(html.size())));
+            ComPtr<ICoreWebView2WebResourceResponse> response;
+            environment->CreateWebResourceResponse(body.Get(), 200, L"OK", L"Content-Type: text/html", &response);
+            args->put_Response(response.Get());
+            return S_OK;
+        }).Get(), &token);
+        if (bypass) {
+            cdp(*v, L"Network.enable");
+            cdp(*v, L"Network.setBypassServiceWorker", {{QStringLiteral("bypass"), true}});
+        }
+        for (int visit = 0; visit < 2; ++visit) {
+            go(*v, QStringLiteral("http://%1/").arg(host));
+            settle(100);
+            say(QStringLiteral("SHOWN: %1 | %2").arg(source(*v), documentTitle(*v)));
+        }
+        settle(1200);
+        v->receivers.clear();
+        v->web.Reset();
+        v->controller->Close();
+    };
+    for (const bool inPrivate : {false, true}) {
+        for (const char *pattern : {"http://HOST/*", "http://*", "*://HOST/*", "https://HOST/*", "*"})
+            attempt({QString::fromLatin1(pattern)}, inPrivate, false);
+        attempt({QStringLiteral("http://HOST/*"), QStringLiteral("https://HOST/*")}, inPrivate, false);
+        attempt({QStringLiteral("http://HOST/*")}, inPrivate, true);
+        attempt({QStringLiteral("*")}, inPrivate, true);
+    }
+}
+
 void deaths(View &v)
 {
     scene("renderer crash");
@@ -1858,6 +1910,7 @@ int main(int argc, char **argv)
     part("parked", [&] { parked(*v); });
     part("leftovers", [&] { privateLeftovers(); });
     part("upgrades", [&] { upgrades(*v); });
+    part("filters", [&] { filters(); });
     part("deaths", [&] { deaths(*v); });
     scene("end");
     v->receivers.clear();

@@ -50,9 +50,7 @@ jobs:
         run: |
           export PATH="$PWD/qt/$QT_VERSION/msvc2022_64/bin:$PATH"
           mkdir -p out
-          build/Release/probe.exe out upgrades 2>&1 | tee out/log.txt
-          echo "== with the flag"
-          WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--disable-features=HttpsUpgrades" build/Release/probe.exe out upgrades 2>&1 | tee out/log-flag.txt
+          build/Release/probe.exe out filters 2>&1 | tee out/log.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
