@@ -1,3 +1,4 @@
+#include <QTimer>
 #include <QWebChannel>
 
 class Site : public QTcpServer
@@ -5,18 +6,31 @@ class Site : public QTcpServer
 public:
     QByteArray redirect;
     QByteArray page = "<!doctype html><body>page</body>";
+    QByteArray inner;
+    int bodyAfterMs = 0; // The page begins with the headers, and has no root element until the body comes.
 
     Site()
     {
         connect(this, &QTcpServer::newConnection, this, [this]() {
             while (QTcpSocket *socket = nextPendingConnection()) {
                 connect(socket, &QTcpSocket::readyRead, socket, [this, socket]() {
-                    if (socket->readAll().startsWith("GET /go")) {
+                    const QByteArray request = socket->readAll();
+                    const QByteArray &body = request.startsWith("GET /inner") ? inner : page;
+                    if (request.startsWith("GET /go")) {
                         socket->write("HTTP/1.1 302 Found\r\nLocation: " + redirect
                                       + "\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
                     } else {
                         socket->write("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n"
-                                      "Content-Length: " + QByteArray::number(page.size()) + "\r\n\r\n" + page);
+                                      "Content-Length: " + QByteArray::number(body.size()) + "\r\n\r\n");
+                        if (bodyAfterMs > 0) {
+                            socket->flush();
+                            QTimer::singleShot(bodyAfterMs, socket, [socket, body = body]() {
+                                socket->write(body);
+                                socket->disconnectFromHost();
+                            });
+                            return;
+                        }
+                        socket->write(body);
                     }
                     socket->disconnectFromHost();
                 });

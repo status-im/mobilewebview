@@ -1,11 +1,11 @@
 package org.mobilewebview;
 
-/** A script the host wants in every page, and in the frames inside it as well if it says so. */
-final class UserScript {
+/** A script for every page, and for the frames inside it as well if it says so. */
+final class PageScript {
     final String source;
     final boolean runOnSubFrames;
 
-    UserScript(String source, boolean runOnSubFrames) {
+    PageScript(String source, boolean runOnSubFrames) {
         this.source = source != null ? source : "";
         this.runOnSubFrames = runOnSubFrames;
     }

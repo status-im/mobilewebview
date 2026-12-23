@@ -1098,8 +1098,8 @@ void MobileWebViewBackendCommonTest::withoutHostOriginsTheChannelFollowsThePage(
     QCOMPARE(calls(kOther), 1);
     QCOMPARE(calls(kListed), 0);
 
-    // The host asks for another page, and its address leads back to the one that url names.
-    backend.loadUrl(QUrl(kListed + QStringLiteral("/back")));
+    // The host asks for a text of its own, and the page that url still names comes first.
+    backend.loadHtml(QStringLiteral("<html/>"), QUrl(kListed + QStringLiteral("/page")));
     QCOMPARE(calls(kOther), 0);
     backend.updateUrlState(QUrl(kOther + QStringLiteral("/page")));
     QCOMPARE(calls(kOther), 1);

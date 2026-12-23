@@ -9,7 +9,7 @@ final class FakeBridgeInjectorHost implements BridgeInjectorHost {
     boolean hearsPagesFromTheStart = true;
     BridgeState state = new BridgeState(
         true,
-        Arrays.asList(new UserScript("everywhere", true), new UserScript("pageOnly", false)),
+        Arrays.asList(new PageScript("everywhere", true), new PageScript("pageOnly", false)),
         "page",
         "bridge",
         "download",

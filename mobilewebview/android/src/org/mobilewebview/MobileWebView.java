@@ -54,7 +54,7 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
     private final Object mBridgeLock = new Object();
     private String mBridgeNamespace = "qt";
     private String mInvokeKey = "";
-    private final List<UserScript> mUserScripts = new ArrayList<>();
+    private final List<PageScript> mUserScripts = new ArrayList<>();
     private String mBootstrapPageScript = "";
     private String mBootstrapBridgeScript = "";
     private String mInlineDownloadScript = "";
@@ -380,7 +380,7 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
             mInvokeKey = invokeKey != null ? invokeKey : "";
             mUserScripts.clear();
             for (int i = 0; i < userScripts.length; i++) {
-                mUserScripts.add(new UserScript(userScripts[i], runOnSubFrames[i]));
+                mUserScripts.add(new PageScript(userScripts[i], runOnSubFrames[i]));
             }
             mBootstrapPageScript = bootstrapPageScript != null ? bootstrapPageScript : "";
             mBootstrapBridgeScript = bootstrapBridgeScript != null ? bootstrapBridgeScript : "";
@@ -1146,7 +1146,6 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
             applyRendererPriority();
             withNativePtr(ptr -> nativeOnMediaPlaybackChanged(ptr, false));
         }
-        mBridgeInjector.onNavigationStarted();
         withNativePtr(ptr -> nativeOnNavigationStarted(ptr, navUrl));
     }
 

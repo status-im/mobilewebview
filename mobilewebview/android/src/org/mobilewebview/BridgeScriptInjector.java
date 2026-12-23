@@ -23,21 +23,16 @@ final class BridgeScriptInjector {
     private static final String MARK_LOADED_JS =
         "(function(){try{window.__SQ_USER_SCRIPTS_LOADED__=true;}catch(e){}})();";
 
-    private static final String IS_LOADED_JS =
-        "(function(){return !!window.__SQ_USER_SCRIPTS_LOADED__;})();";
+    /** A page without its root element has yet to run the scripts that start with it. */
+    private static final String IS_MISSING_JS =
+        "(function(){return !!document.documentElement&&!window.__SQ_USER_SCRIPTS_LOADED__;})();";
 
     private final BridgeInjectorHost mHost;
     private final List<ScriptHandler> mDocumentStartScripts = new ArrayList<>();
     private boolean mScriptsStartWithThePage = false;
-    /** The number of the page on show: an answer of the page before it says nothing about it. */
-    private int mPage = 0;
 
     BridgeScriptInjector(BridgeInjectorHost host) {
         mHost = host;
-    }
-
-    void onNavigationStarted() {
-        ++mPage;
     }
 
     void injectOnce(ScriptInjectionPhase phase) {
@@ -81,15 +76,17 @@ final class BridgeScriptInjector {
         mDocumentStartScripts.clear();
     }
 
-    /** A page may have begun before the scripts were there to start with it. */
+    /**
+     * A page may have begun before the scripts were there to start with it. Another one may be on
+     * show by the time of the answer; there ScriptGuard refuses them.
+     */
     private void injectIfMissing() {
         WebView webView = mHost.webView();
         if (webView == null || !mHost.snapshot().bridgeInstalled) {
             return;
         }
-        final int page = mPage;
-        webView.evaluateJavascript(IS_LOADED_JS, loaded -> {
-            if (page == mPage && !"true".equals(loaded)) {
+        webView.evaluateJavascript(IS_MISSING_JS, missing -> {
+            if ("true".equals(missing)) {
                 injectScripts();
             }
         });
@@ -101,43 +98,30 @@ final class BridgeScriptInjector {
         if (webView == null || !state.bridgeInstalled) {
             return;
         }
-        for (String script : libraryScripts(state)) {
-            evaluate(webView, script);
-        }
-        for (UserScript script : state.userScripts) {
-            evaluate(webView, script.source);
-        }
-        evaluate(webView, MARK_LOADED_JS);
-    }
-
-    private static void evaluate(WebView webView, String script) {
-        if (!script.isEmpty()) {
+        for (String script : ScriptGuard.later(scriptsOf(state))) {
             webView.evaluateJavascript(script, null);
         }
     }
 
-    private static List<String> libraryScripts(BridgeState state) {
-        return Arrays.asList(state.bootstrapPageScript, state.bootstrapBridgeScript,
-                state.inlineDownloadScript, state.mediaPlaybackScript);
+    private static List<PageScript> scriptsOf(BridgeState state) {
+        final List<PageScript> scripts = new ArrayList<>();
+        // The scripts of the library find out themselves whether they are in a frame.
+        for (String source : Arrays.asList(state.bootstrapPageScript, state.bootstrapBridgeScript,
+                state.inlineDownloadScript, state.mediaPlaybackScript)) {
+            scripts.add(new PageScript(source, true));
+        }
+        scripts.addAll(state.userScripts);
+        scripts.add(new PageScript(MARK_LOADED_JS, true));
+        scripts.removeIf(script -> script.source.isEmpty());
+        return scripts;
     }
 
     private boolean registerDocumentStartScripts() {
-        final BridgeState state = mHost.snapshot();
-        final List<String> scripts = new ArrayList<>(libraryScripts(state));
-        scripts.add(MainFrameOnly.takeNames(state.userScripts.size()));
-        for (int i = 0; i < state.userScripts.size(); i++) {
-            final UserScript script = state.userScripts.get(i);
-            scripts.add(script.runOnSubFrames ? script.source : MainFrameOnly.confine(script.source, i));
-        }
-        scripts.add(MARK_LOADED_JS);
-
         try {
-            for (String script : scripts) {
-                if (!script.isEmpty()) {
-                    // For every page: the list of the host is kept by the bridge script and by the C++ side.
-                    mDocumentStartScripts.add(WebViewCompat.addDocumentStartJavaScript(
-                            mHost.webView(), script, Collections.singleton("*")));
-                }
+            for (String script : ScriptGuard.atDocumentStart(scriptsOf(mHost.snapshot()))) {
+                // For every page: the list of the host is kept by the bridge script and by the C++ side.
+                mDocumentStartScripts.add(WebViewCompat.addDocumentStartJavaScript(
+                        mHost.webView(), script, Collections.singleton("*")));
             }
             return true;
         } catch (RuntimeException e) {

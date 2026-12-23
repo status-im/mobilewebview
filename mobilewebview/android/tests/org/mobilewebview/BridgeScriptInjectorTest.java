@@ -8,17 +8,19 @@ import java.util.Collections;
 import java.util.List;
 
 public final class BridgeScriptInjectorTest {
-    // "names" takes the names that stop a script for the page alone, marked "!", in the frames.
-    private static final String STARTED_WITH_THE_PAGE = "page bridge download media names everywhere pageOnly! loaded";
     private static final String RUN_LATER = "page bridge download media everywhere pageOnly loaded";
+    // "names" is the script of ScriptGuard that keeps others out of the frames.
+    private static final String STARTED_WITH_THE_PAGE = "names " + RUN_LATER;
     private static final String NOTHING = "";
 
     public static void main(String[] args) {
         scriptsStartWithEveryPage();
+        scriptsStartWithAPageThatBeginsAnew();
         scriptsWaitForThePageWhereTheyCannotStartWithIt();
         scriptsWaitForThePageWhenTheWebViewRefusesOne();
         aPageThatBeganWithoutTheScriptsGetsThemOnce();
         anAnswerAboutAPageLeftBehindRunsNothing();
+        aPageRunsTheScriptsOnceWhenThePageBeforeItIsReportedLate();
         newScriptsReplaceTheOldOnes();
         emptyScriptsAreLeftOut();
         nothingRunsWithoutABridge();
@@ -39,6 +41,16 @@ public final class BridgeScriptInjectorTest {
             becomesVisible(injector, host);
             TestAssert.assertEquals(STARTED_WITH_THE_PAGE, ran(host));
         }
+        TestAssert.assertEquals(0, host.pages.refused);
+    }
+
+    private static void scriptsStartWithAPageThatBeginsAnew() {
+        FakeBridgeInjectorHost host = new FakeBridgeInjectorHost();
+        new BridgeScriptInjector(host).configureInjectionMode();
+        host.pages.open();
+
+        host.pages.beginAnew();
+        TestAssert.assertEquals(STARTED_WITH_THE_PAGE, ran(host));
     }
 
     private static void scriptsWaitForThePageWhereTheyCannotStartWithIt() {
@@ -69,6 +81,7 @@ public final class BridgeScriptInjectorTest {
             becomesVisible(injector, host);
             TestAssert.assertEquals(RUN_LATER, ran(host));
         }
+        TestAssert.assertEquals(0, host.pages.refused);
     }
 
     private static void aPageThatBeganWithoutTheScriptsGetsThemOnce() {
@@ -82,6 +95,7 @@ public final class BridgeScriptInjectorTest {
         TestAssert.assertEquals(RUN_LATER, ran(host));
         becomesVisible(injector, host);
         TestAssert.assertEquals(RUN_LATER, ran(host));
+        TestAssert.assertEquals(0, host.pages.refused);
     }
 
     private static void anAnswerAboutAPageLeftBehindRunsNothing() {
@@ -99,15 +113,29 @@ public final class BridgeScriptInjectorTest {
         TestAssert.assertEquals(STARTED_WITH_THE_PAGE, ran(host));
     }
 
+    private static void aPageRunsTheScriptsOnceWhenThePageBeforeItIsReportedLate() {
+        FakeBridgeInjectorHost host = new FakeBridgeInjectorHost();
+        host.hearsPagesFromTheStart = false;
+        BridgeScriptInjector injector = new BridgeScriptInjector(host);
+        injector.configureInjectionMode();
+
+        host.pages.open();
+        host.pages.open();
+        begins(injector);
+        begins(injector);
+
+        TestAssert.assertEquals(RUN_LATER, ran(host));
+    }
+
     private static void newScriptsReplaceTheOldOnes() {
         FakeBridgeInjectorHost host = new FakeBridgeInjectorHost();
         BridgeScriptInjector injector = new BridgeScriptInjector(host);
         injector.configureInjectionMode();
 
-        host.state = stateWith(new UserScript("new", true));
+        host.state = stateWith(new PageScript("new", true));
         injector.configureInjectionMode();
         host.pages.open();
-        TestAssert.assertEquals("page bridge download media names new loaded", ran(host));
+        TestAssert.assertEquals("names page bridge download media new loaded", ran(host));
 
         injector.clearDocumentStartScripts();
         host.pages.open();
@@ -118,7 +146,7 @@ public final class BridgeScriptInjectorTest {
         FakeBridgeInjectorHost host = new FakeBridgeInjectorHost();
         host.hearsPagesFromTheStart = false;
         host.state = new BridgeState(true,
-            Arrays.asList(new UserScript("", true), new UserScript("user", true), new UserScript(null, true)),
+            Arrays.asList(new PageScript("", true), new PageScript("user", true), new PageScript(null, true)),
             "", "", "", "");
 
         BridgeScriptInjector injector = new BridgeScriptInjector(host);
@@ -152,7 +180,6 @@ public final class BridgeScriptInjectorTest {
     }
 
     private static void begins(BridgeScriptInjector injector) {
-        injector.onNavigationStarted();
         injector.injectOnce(ScriptInjectionPhase.ON_PAGE_STARTED);
     }
 
@@ -162,7 +189,7 @@ public final class BridgeScriptInjectorTest {
         injector.injectOnce(ScriptInjectionPhase.NONE);
     }
 
-    private static BridgeState stateWith(UserScript script) {
+    private static BridgeState stateWith(PageScript script) {
         return new BridgeState(true, Collections.singletonList(script), "page", "bridge", "download", "media");
     }
 
@@ -175,7 +202,7 @@ public final class BridgeScriptInjectorTest {
             } else if (script.contains("defineProperty")) {
                 names.add("names");
             } else {
-                names.add(script.replaceAll("\n;let __mwvMainFrameOnly\\d+;$", "!"));
+                names.add(script.replaceAll("\n;(let|function) __mwvScript\\d+\\S*$", ""));
             }
         }
         return String.join(" ", names);

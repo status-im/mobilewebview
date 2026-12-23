@@ -14,8 +14,15 @@ MUTATIONS = [
     ('a page outside the web has its host', JAVA + 'OriginUtils.java',
      'return named.endsWith("://") && pageOrigin.startsWith(named) ? pageOrigin : named;', 'return named;'),
     ('a frame has no bridge', JAVA + 'PageMessageListener.java', ' || !isMainFrame', ''),
-    ('a script for the page stays out of the frames', JAVA + 'MainFrameOnly.java',
-     'return source + "\\n;let " + NAME + index + ";";', 'return source;'),
+    ('a script for the page stays out of the frames', JAVA + 'ScriptGuard.java',
+     'if (!scripts.get(i).runOnSubFrames) {', 'if (false) {'),
+    ('a page runs a script once', JAVA + 'ScriptGuard.java', ' + "\\n;let " + NAME + i + ";"', '',
+     JAVA + 'BridgeScriptInjector.java', '!!document.documentElement&&', '',
+     JAVA + 'BridgeScriptInjector.java', 'if ("true".equals(missing)) {', 'if (!"false".equals(missing)) {'),
+    ('... or by the names alone (may survive)', JAVA + 'BridgeScriptInjector.java', '!!document.documentElement&&', '',
+     JAVA + 'BridgeScriptInjector.java', 'if ("true".equals(missing)) {', 'if (!"false".equals(missing)) {'),
+    ('scripts start again with a page written anew', JAVA + 'ScriptGuard.java',
+     '"\\n;function " + NAME + i + "(){}"', '"\\n;let " + NAME + i + ";"'),
     ('a page that stays keeps its address', CPP,
      'if (extractOrigin(QUrl(url)) == extractOrigin(m_startedPage)) {', 'if (true) {'),
     ('hosts are spelled as in url', CPP, 'const QString sender = extractOrigin(QUrl(origin));', 'const QString sender = origin;'),
@@ -43,12 +50,17 @@ red, log = check()
 print('as it is: %s' % (red or 'green'), flush=True)
 if red or red is None:
     print(log)
-for name, path, old, new in MUTATIONS:
-    file = pathlib.Path(path)
-    source = file.read_text()
-    assert source.count(old) == 1, (name, source.count(old))
-    file.write_text(source.replace(old, new))
+for name, *changes in MUTATIONS:
+    intact = {path: pathlib.Path(path).read_text() for path in changes[::3]}
+    for path, old, new in zip(*[iter(changes)] * 3):
+        source = pathlib.Path(path).read_text()
+        assert source.count(old) == 1, (name, source.count(old))
+        pathlib.Path(path).write_text(source.replace(old, new))
     red, log = check()
-    file.write_text(source)
-    word = 'NO BUILD' if red is None else 'caught  ' if red else 'SURVIVED'
+    for path, source in intact.items():
+        pathlib.Path(path).write_text(source)
+    word = 'NO BUILD' if red is None else 'SURVIVED' if not red else \
+           'NO END  ' if red[0].startswith(('exits', 'no end')) else 'caught  '
     print('%s  %-46s %s' % (word, name, log if red is None else ', '.join(red)), flush=True)
+    if word == 'NO END  ':
+        print(log[-6000:])

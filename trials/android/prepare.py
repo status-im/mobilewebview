@@ -21,11 +21,16 @@ functions = functions_of(live)
 if old:
     live, functions = neutral(live)
 elif api < 31:
-    # No scripts at document start in this WebView: they never come to a frame, and a page waits for them.
+    # No scripts at document start in this WebView: they never come to a frame or to a page that
+    # writes itself anew, and a page waits for them.
     functions.remove('framesGetTheirScriptsButNoBridge')
+    functions.remove('pageThatWritesItselfAnewIsHeard')
     live = swap(live,
-                ('"const call = () => { qt.webChannelTransport.send(String(++calls)); shown.calls = calls; };"',
-                 '"const call = () => { if (!window.qt) return;"\n'
+                ('    QCOMPARE(sent(QStringLiteral("for the listed page"))',
+                 '    QVERIFY(pageKeepsCalling(backend, 1));\n'
+                 '    QCOMPARE(sent(QStringLiteral("for the listed page"))'),
+                ('"var call = () => { qt.webChannelTransport.send(String(++calls)); shown.calls = calls; };"',
+                 '"var call = () => { if (!window.qt) return;"\n'
                  '            "qt.webChannelTransport.onmessage = event => shown.got = event.data;"\n'
                  '            "qt.webChannelTransport.send(String(++calls)); shown.calls = calls; };"'),
                 ('            "qt.webChannelTransport.onmessage = event => shown.got = event.data;"\n'
@@ -39,7 +44,21 @@ if api < 30:
     # Nothing tells the page from a frame here.
     live = swap(live, ('    QVERIFY(readyPayload.isMainFrame);\n', ''), ('    QVERIFY(ackPayload.isMainFrame);\n', ''))
 
-(app / 'main.cpp').write_text(live + (here / 'auto.cpp').read_text() + (here / 'extra.cpp').read_text() + '''
+live = swap(live, ('static void attachToWindow(', '''constexpr int api = %d;
+
+// One window for all the tests: now and then Qt waits forever for the surface of one more.
+static QQuickWindow &theWindow()
+{
+    static auto *window = new QQuickWindow;
+    return *window;
+}
+
+static void attachToWindow(''' % api))
+code = live + (here / 'auto.cpp').read_text() + (here / 'extra.cpp').read_text()
+assert code.count('QQuickWindow window;') > 15, code.count('QQuickWindow window;')
+code = code.replace('QQuickWindow window;', 'QQuickWindow &window = theWindow();')
+
+(app / 'main.cpp').write_text(code + '''
 #endif
 
 #include <QDir>
@@ -65,9 +84,11 @@ int main(int argc, char **argv)
     QGuiApplication app(argc, argv);
     MobileWebViewE2ETest live;
     int failed = run(live, {''' + ', '.join('QStringLiteral("%s")' % name for name in functions) + '''});
-#ifndef LIVE_TESTS_ONLY
-    AutoBridge autoBridge;
     Extra extra;
+#ifdef LIVE_TESTS_ONLY
+    failed += run(extra, {QStringLiteral("hurry")});
+#else
+    AutoBridge autoBridge;
     failed += run(autoBridge) + run(extra);
 #endif
     __android_log_print(ANDROID_LOG_INFO, "LIVE", "DONE, failed: %d", failed);

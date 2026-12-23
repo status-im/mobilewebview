@@ -62,6 +62,58 @@ private slots:
         say(QStringLiteral("silence after it: ") + seen(plays(silent, false)));
         say(QStringLiteral("audio of a frame: ") + seen(plays(around, true)));
         say(QStringLiteral("silence after it: ") + seen(plays(silent, false)));
+        around.inner = loud.page;
+        around.page = "<!doctype html><iframe src='/inner'></iframe>";
+        say(QStringLiteral("audio of a frame of the same site: ") + seen(plays(around, true)));
+        say(QStringLiteral("silence after it: ") + seen(plays(silent, false)));
+    }
+
+    // Pages that leave for another site sooner or later, some before they are drawn. Every one should
+    // run the scripts once, after it has begun, and be heard once.
+    void hurry()
+    {
+        const int hops = 243; // Each pause from 0 to 242 ms once.
+        Site site;
+        site.bodyAfterMs = 40;
+        site.page = "<!doctype html><body>page<script>"
+                    "const [left, next, stay] = location.search.slice(1).split(',');"
+                    "const leave = () => {"
+                    "  if (!window.qt) return setTimeout(leave, 5);"
+                    "  qt.webChannelTransport.send(left + ' ' + window.__runs + (window.__rootless ? ' too early' : ''));"
+                    "  if (left > 0) location.href = `${next}/?${[left - 1, origin, (stay * 7 + 13) % 243]}`;"
+                    "};"
+                    "setTimeout(leave, stay);</script>";
+        QQuickWindow window;
+        MobileWebViewBackend view;
+        view.setUserScripts({QStringLiteral(":/first.js")});
+        attachToWindow(view, window);
+        QMap<QString, int> heard; // How many times each page was, by "<its number> <runs of the scripts>".
+        QString last;
+        connect(&view, &MobileWebViewBackend::webMessageReceived, &view, [&](const QString &message) {
+            last = QJsonDocument::fromJson(message.toUtf8()).object().value(QStringLiteral("data")).toString();
+            ++heard[last];
+        });
+        QElapsedTimer timer;
+        timer.start();
+        view.loadUrl(QUrl(site.origin() + QStringLiteral("/?%1,http://localhost:%2,0").arg(hops).arg(site.serverPort())));
+        const bool over = QTest::qWaitFor([&]() { return last.startsWith(QLatin1String("0 ")); }, 150000);
+        QTest::qWait(200);
+        QMap<QString, int> outcomes;
+        bool good = over && heard.size() == hops + 1;
+        for (auto page = heard.cbegin(); page != heard.cend(); ++page) {
+            const QString runs = page.key().section(QLatin1Char(' '), 1);
+            ++outcomes[QStringLiteral("scripts ran %1, heard %2").arg(runs).arg(page.value())];
+            // Where the scripts cannot start with the page, they come when they come.
+            const bool once = runs == QLatin1String("1") || (api < 31 && runs == QLatin1String("1 too early"));
+            good = good && once && page.value() == 1;
+        }
+        QStringList text;
+        for (auto outcome = outcomes.cbegin(); outcome != outcomes.cend(); ++outcome)
+            text += QStringLiteral("%1 x [%2]").arg(outcome.value()).arg(outcome.key());
+        say(QStringLiteral("in a hurry, %1 pages of %2 heard: %3, in %4 s%5").arg(heard.size()).arg(hops + 1)
+                .arg(text.join(QStringLiteral(", "))).arg(timer.elapsed() / 1000)
+                .arg(over ? QString() : QStringLiteral(", NOT over, the last one is %1").arg(last)));
+        QVERIFY(good);
     }
 
     // How often do the scripts run twice in one page, and does the page still get messages then?
@@ -84,7 +136,6 @@ private slots:
         first.page = second.page = "<!doctype html><body>page<script>qt.webChannelTransport.onmessage ="
                                    "event => document.documentElement.dataset.got = event.data;</script>";
         QMap<QString, int> outcomes;
-        QScopedPointer<QQuickWindow> window;
         QScopedPointer<MobileWebViewBackend> view;
         QElapsedTimer timer;
         timer.start();
@@ -92,10 +143,9 @@ private slots:
             const Site &site = round % 2 ? second : first;
             if (freshView || !view) {
                 view.reset();
-                window.reset(new QQuickWindow);
                 view.reset(new MobileWebViewBackend);
                 view->setUserScripts({QStringLiteral(":/first.js")});
-                attachToWindow(*view, *window);
+                attachToWindow(*view, theWindow());
                 if (list)
                     view->installMessageBridge(QStringLiteral("qt"), {first.origin(), second.origin()}, QStringLiteral("key"));
                 view->loadUrl(QUrl(site.origin() + QLatin1Char('/')));

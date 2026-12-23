@@ -6,11 +6,18 @@ app=$(sed -n 's/.*package="\([^"]*\)".*/\1/p' "$build/AndroidManifest.xml" | hea
 adb shell dumpsys webviewupdate | grep -i "current webview" || true
 adb install -r "$build/build/outputs/apk/debug/android-build-debug.apk"
 adb logcat -G 16M; adb logcat -c
-adb shell monkey -p "$app" -c android.intent.category.LAUNCHER 1 > /dev/null
-for _ in $(seq 300); do
+start() { adb shell am force-stop "$app"; adb shell monkey -p "$app" -c android.intent.category.LAUNCHER 1 > /dev/null; }
+adb shell run-as "$app" rm -f cache/live.txt
+start
+for n in $(seq 300); do
   adb logcat -d -s LIVE:I | grep -q "DONE, failed" && break
   sleep 2
   [ -n "$(adb shell pidof "$app")" ] || { sleep 3; break; }
+  # Now and then Qt does not come to call main(): its thread waits for work, and nothing has run yet.
+  if [ $((n % 20)) = 0 ] && ! adb shell run-as "$app" ls cache/live.txt 2>&1 | grep -q '^cache/live.txt'; then
+    echo "== main() was not reached, starting again"
+    start
+  fi
 done
 adb logcat -d -v raw -s LIVE:I
 if ! adb logcat -d -s LIVE:I | grep -q "DONE, failed"; then

@@ -123,8 +123,8 @@ public:
     {
         QByteArray page =
             "<!doctype html><body><script>"
-            "let calls = 0; const shown = document.documentElement.dataset;"
-            "const call = () => { qt.webChannelTransport.send(String(++calls)); shown.calls = calls; };"
+            "var calls = 0, shown = document.documentElement.dataset;"
+            "var call = () => { qt.webChannelTransport.send(String(++calls)); shown.calls = calls; };"
             "qt.webChannelTransport.onmessage = event => shown.got = event.data;"
             "onpageshow = event => { if (event.persisted) calls = 0; };"
             "if (!location.pathname.endsWith('/silent')) { call(); setInterval(call, 20); onpagehide = call; }"
@@ -315,6 +315,7 @@ private slots:
     void everyPageIsHeardFromItsFirstCall();
     void siteSeenBeforeIsHeardAgain();
     void pagesInAHurryAreHeardAsWell();
+    void pageThatWritesItselfAnewIsHeard();
     void pageThatStaysIsStillHeard_data();
     void pageThatStaysIsStillHeard();
     void framesGetTheirScriptsButNoBridge_data();
@@ -685,6 +686,23 @@ void MobileWebViewE2ETest::pagesInAHurryAreHeardAsWell()
     backend.loadUrl(QUrl(first.origin() + QStringLiteral("/hop?12,") + second.origin()));
 
     QVERIFY2(app.servesPage(13), qPrintable(app.state()));
+}
+
+void MobileWebViewE2ETest::pageThatWritesItselfAnewIsHeard()
+{
+    OriginServer site;
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    attachToWindow(backend, window);
+    Host app(backend);
+    backend.loadUrl(site.url());
+    QVERIFY2(app.servesPage(1), qPrintable(app.state()));
+
+    // This takes all listeners off the page, those of the bridge as well.
+    backend.runJavaScript(QStringLiteral("fetch('/').then(answer => answer.text()).then(text => {"
+                                         "document.open(); document.write(text); document.close(); })"));
+
+    QVERIFY2(app.servesPage(2), qPrintable(app.state()));
 }
 
 void MobileWebViewE2ETest::pageThatStaysIsStillHeard_data()

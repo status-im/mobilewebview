@@ -45,8 +45,8 @@ SOURCES=(
   "$ANDROID_SRC/WebViewUrlPolicy.java"
   "$ANDROID_SRC/BridgeInjectorHost.java"
   "$ANDROID_SRC/BridgeState.java"
-  "$ANDROID_SRC/UserScript.java"
-  "$ANDROID_SRC/MainFrameOnly.java"
+  "$ANDROID_SRC/PageScript.java"
+  "$ANDROID_SRC/ScriptGuard.java"
   "$ANDROID_SRC/ScriptInjectionPhase.java"
   "$ANDROID_SRC/BridgeScriptInjector.java"
   "$ANDROID_SRC/RangeFetchPolicy.java"
@@ -78,6 +78,7 @@ SOURCES=(
   "$ANDROID_TEST/FakePages.java"
   "$ANDROID_TEST/FakeBridgeInjectorHost.java"
   "$ANDROID_TEST/FakeNativeBridgeHost.java"
+  "$ANDROID_TEST/ScriptGuardTest.java"
   "$ANDROID_TEST/BridgeScriptInjectorTest.java"
   "$ANDROID_TEST/WebViewProfileManagerTest.java"
   "$ANDROID_TEST/DataClearManagerTest.java"
@@ -109,6 +110,7 @@ TESTS=(
   org.mobilewebview.BridgeScriptBuilderTest
   org.mobilewebview.MobileWebViewPendingActionsTest
   org.mobilewebview.WebViewUrlPolicyTest
+  org.mobilewebview.ScriptGuardTest
   org.mobilewebview.BridgeScriptInjectorTest
   org.mobilewebview.WebViewProfileManagerTest
   org.mobilewebview.DataClearManagerTest
