@@ -381,7 +381,8 @@ void ViewTest::htmlWinsOverTheLoadBefore()
     backend.loadHtml(QStringLiteral("from the host"), server.url("/page"));
     QTest::qWait(300);
     server.setPage("/page", "from the server");
-    QTRY_VERIFY_WITH_TIMEOUT(!backend.loading(), kTimeoutMs);
+    QTRY_COMPARE_WITH_TIMEOUT(shownText(backend), QStringLiteral("from the host"), kTimeoutMs);
+    QTRY_VERIFY_WITH_TIMEOUT(backend.loaded() && !backend.loading(), kTimeoutMs);
     QCOMPARE(shownText(backend), QStringLiteral("from the host"));
 }
 

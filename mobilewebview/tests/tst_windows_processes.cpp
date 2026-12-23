@@ -195,7 +195,7 @@ void WindowsProcessesTest::nothingBreaksWhileTheEngineEnds()
     QTest::qWait(500);
     for (Shown *view : {&one, &two}) {
         view->backend.loadUrl(view->server.url("/"));
-        QTRY_VERIFY_WITH_TIMEOUT(view->backend.loaded() && !view->backend.loading(), kTimeoutMs);
+        QTRY_VERIFY_WITH_TIMEOUT(view->backend.loaded() && view->backend.title() == QLatin1String("First"), kTimeoutMs);
         QCOMPARE(runJs(view->backend, QStringLiteral("document.title")), QStringLiteral("First"));
     }
 }

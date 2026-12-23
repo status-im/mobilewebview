@@ -27,6 +27,7 @@ class NavigationTest : public EngineTest
 private slots:
     void loadReportsItsStates();
     void failedLoadIsNotLoaded();
+    void closedServer();
     void stopEndsALoad();
     void stopAtOnceKeepsThePage();
     void navigationWithoutAPageKeepsTheLastOne_data();
@@ -78,13 +79,29 @@ void NavigationTest::failedLoadIsNotLoaded()
     PageServer server;
     server.setPage("/", "hello");
     QVERIFY(loadUrl(backend, server.url("/")));
-    const QUrl gone = server.url("/gone");
-    server.close();
+    // Not on this server: an engine may still have a connection to it.
+    const QUrl gone = PageServer().url("/");
 
     QSignalSpy loadingSpy(&backend, &MobileWebViewBackend::loadingChanged);
     QVERIFY(!loadUrl(backend, gone));
     QCOMPARE(loadingSpy.count(), 2);
     QVERIFY(!backend.loading());
+}
+
+// Only for the trials.
+void NavigationTest::closedServer()
+{
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    attachToWindow(backend, window);
+    PageServer server;
+    server.setPage("/", "hello");
+    QVERIFY(loadUrl(backend, server.url("/")));
+    const QUrl gone = server.url("/gone");
+    server.close();
+    const bool loaded = loadUrl(backend, gone);
+    qInfo() << "ENDS loaded" << loaded << "requests to the closed server" << server.requestCount("/gone");
+    QVERIFY(!loaded);
 }
 
 void NavigationTest::stopEndsALoad()
@@ -196,7 +213,7 @@ void NavigationTest::stepWithinALoadingPageLetsItLoad()
     QTRY_COMPARE_WITH_TIMEOUT(server.requestCount("/late"), 1, kTimeoutMs);
 
     backend.loadUrl(server.url("/#part"));
-    QTest::qWait(300);
+    QTRY_COMPARE_WITH_TIMEOUT(runJs(backend, QStringLiteral("location.hash")), QStringLiteral("#part"), kTimeoutMs);
     server.setPage("/late", QByteArray());
     QTRY_VERIFY_WITH_TIMEOUT(backend.loaded() && !backend.loading(), kTimeoutMs);
     QCOMPARE(backend.url(), server.url("/#part"));
@@ -271,8 +288,7 @@ void NavigationTest::addressMayBeLoadedAgainWhileItLoads()
     backend.loadUrl(server.url("/next"));
     QTest::qWait(300);
     server.setPage("/next", "<title>Next</title>");
-    QTRY_VERIFY_WITH_TIMEOUT(!backend.loading(), kTimeoutMs);
-    QVERIFY(backend.loaded());
+    QTRY_VERIFY_WITH_TIMEOUT(backend.loaded() && !backend.loading(), kTimeoutMs);
     QCOMPARE(backend.url(), server.url("/next"));
     QCOMPARE(backend.title(), QStringLiteral("Next"));
 }

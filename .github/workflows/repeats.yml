@@ -60,22 +60,19 @@ jobs:
       max-parallel: 8
       matrix:
         include:
-          - { name: "store", variant: "", os: windows-2022, show: 0, run: "14 tst_storage_profiles" }
-          - { name: "downloads", variant: "", os: windows-2022, show: 0, run: "8 tst_downloads" }
-          - { name: "processes", variant: "", os: windows-2022, show: 0, run: "6 tst_windows_processes" }
-          - { name: "data", variant: "", os: windows-2022, show: 0, run: "10 tst_windows_data" }
-          - { name: "navigation", variant: "", os: windows-2022, show: 0, run: "8 tst_navigation" }
-          - { name: "view", variant: "", os: windows-2022, show: 0, run: "8 tst_view" }
-          - { name: "window", variant: "", os: windows-2022, show: 0, run: "12 tst_windows_window" }
-          - { name: "bridge", variant: "", os: windows-2022, show: 0, run: "12 tst_bridge" }
-          - { name: "store on latest", variant: "", os: windows-latest, show: 0, run: "14 tst_storage_profiles" }
-          - { name: "downloads on latest", variant: "", os: windows-latest, show: 0, run: "8 tst_downloads" }
-          - { name: "processes on latest", variant: "", os: windows-latest, show: 0, run: "6 tst_windows_processes" }
-          - { name: "data on latest", variant: "", os: windows-latest, show: 0, run: "10 tst_windows_data" }
-          - { name: "navigation on latest", variant: "", os: windows-latest, show: 0, run: "8 tst_navigation" }
-          - { name: "view on latest", variant: "", os: windows-latest, show: 0, run: "8 tst_view" }
-          - { name: "window on latest", variant: "", os: windows-latest, show: 0, run: "12 tst_windows_window" }
-          - { name: "bridge on latest", variant: "", os: windows-latest, show: 0, run: "12 tst_bridge" }
+          - { name: "closed server on latest", variant: "", os: windows-latest, show: 0, run: "120 tst_navigation closedServer" }
+          - { name: "closed server", variant: "", os: windows-2022, show: 0, run: "120 tst_navigation closedServer" }
+          - { name: "failed load on latest", variant: "", os: windows-latest, show: 0, run: "120 tst_navigation failedLoadIsNotLoaded" }
+          - { name: "failed load", variant: "", os: windows-2022, show: 0, run: "120 tst_navigation failedLoadIsNotLoaded" }
+          - { name: "html once", variant: "htmlonce", os: windows-2022, show: 0, run: "2 tst_view htmlWinsOverTheLoadBefore" }
+          - { name: "html once on latest", variant: "htmlonce", os: windows-latest, show: 0, run: "2 tst_view htmlWinsOverTheLoadBefore" }
+          - { name: "no stop on latest", variant: "nostop", os: windows-latest, show: 0, run: "2 tst_navigation addressMayBeLoadedAgainWhileItLoads" }
+          - { name: "html wins", variant: "", os: windows-2022, show: 0, run: "20 tst_view htmlWinsOverTheLoadBefore" }
+          - { name: "html wins on latest", variant: "", os: windows-latest, show: 0, run: "20 tst_view htmlWinsOverTheLoadBefore" }
+          - { name: "again and steps", variant: "", os: windows-2022, show: 0, run: "20 tst_navigation addressMayBeLoadedAgainWhileItLoads stepWithinALoadingPageLetsItLoad" }
+          - { name: "again and steps on latest", variant: "", os: windows-latest, show: 0, run: "20 tst_navigation addressMayBeLoadedAgainWhileItLoads stepWithinALoadingPageLetsItLoad" }
+          - { name: "engine ends", variant: "", os: windows-2022, show: 0, run: "15 tst_windows_processes nothingBreaksWhileTheEngineEnds" }
+          - { name: "engine ends on latest", variant: "", os: windows-latest, show: 0, run: "15 tst_windows_processes nothingBreaksWhileTheEngineEnds" }
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 28
@@ -97,4 +94,28 @@ jobs:
         env:
           MWV_VARIANT: ${{ matrix.variant }}
           SHOW: ${{ matrix.show }}
+        run: bash trials/repeats/run.sh ${{ matrix.run }}
+
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        run: ["12 tst_view", "20 tst_navigation", "7 tst_downloads", "20 tst_storage_profiles"]
+    name: mac ${{ matrix.run }}
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          aqtsource: ${{ env.AQT_SOURCE }}
+          arch: clang_64
+          modules: qthttpserver qtwebchannel qtwebsockets
+          cache: true
+      - name: Build
+        run: |
+          cmake -S test-app -B build -G Ninja -DCMAKE_OSX_DEPLOYMENT_TARGET=14.4 -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+          cmake --build build --parallel
+      - name: Repeat
         run: bash trials/repeats/run.sh ${{ matrix.run }}

@@ -2,7 +2,7 @@
 # Runs a test many times: run.sh <times> <program> [functions...]
 # Shows the log of the first runs that failed and what crashed in them.
 times=$1; program=$2; shift 2
-exe=$(find bin build -name "$program.exe" 2>/dev/null | head -1)
+exe=$(find bin build -type f \( -name "$program.exe" -o -name "$program" \) 2>/dev/null | head -1)
 cdb="/c/Program Files (x86)/Windows Kits/10/Debuggers/x64/cdb.exe"
 ls -la "$cdb" || true
 touch started
@@ -19,6 +19,7 @@ for i in $(seq "$times"); do
   fi
 done
 echo "REPEATED variant '$MWV_VARIANT' $program $*: $failed of $times failed"
+command -v cygpath > /dev/null || exit 0
 dumps=$(find "$(cygpath "$LOCALAPPDATA")" "$(cygpath "$APPDATA")" -name "*.dmp" -newer started 2>/dev/null)
 echo "DUMPS:"; echo "$dumps"
 if [ -x "$cdb" ]; then
