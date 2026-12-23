@@ -154,15 +154,23 @@ void WindowsWindowTest::browserKeysDoNothing()
     QTRY_COMPARE(GetForegroundWindow(), view.host);
     QVERIFY(view.giveKeyboardToPage());
 
-    INPUT keys[2] = {};
-    keys[0].type = keys[1].type = INPUT_KEYBOARD;
-    keys[0].ki.wVk = keys[1].ki.wVk = VK_F5;
-    keys[1].ki.dwFlags = KEYEVENTF_KEYUP;
-    const auto pageGetsTheKey = [&]() {
+    const auto press = [](WORD key) {
+        INPUT keys[2] = {};
+        keys[0].type = keys[1].type = INPUT_KEYBOARD;
+        keys[0].ki.wVk = keys[1].ki.wVk = key;
+        keys[1].ki.dwFlags = KEYEVENTF_KEYUP;
         SendInput(2, keys, sizeof(INPUT));
-        return view.server.requestCount("/F5") > 0;
+        QTest::qWait(100);
     };
-    QVERIFY(QTest::qWaitFor(pageGetsTheKey, kTimeoutMs)); // the first ones can come too early
+    // Runtime 131 drops the keys of the first 0.2 s.
+    const auto pageGetsKeys = [&]() {
+        press('A');
+        return view.server.requestCount("/a") > 0;
+    };
+    QVERIFY(QTest::qWaitFor(pageGetsKeys, kTimeoutMs));
+
+    press(VK_F5);
+    QTRY_COMPARE(view.server.requestCount("/F5"), 1);
     QTest::qWait(500);
     QCOMPARE(view.server.requestCount("/"), 1);
 }

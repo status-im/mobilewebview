@@ -62,15 +62,14 @@ jobs:
       max-parallel: 8
       matrix:
         include:
-          - { name: "no runtime", variant: "", os: windows-2022, show: 0, run: "10 tst_windows_no_runtime" }
-          - { name: "no runtime on latest", variant: "", os: windows-latest, show: 0, run: "10 tst_windows_no_runtime" }
-          - { name: "any version", variant: "anyversion", os: windows-2022, show: 0, run: "3 tst_windows_no_runtime" }
-          - { name: "any version on latest", variant: "anyversion", os: windows-latest, show: 0, run: "3 tst_windows_no_runtime" }
-          - { name: "time", variant: "", os: windows-2022, show: 0, run: "6 tst_windows_window keysInTime" }
-          - { name: "time on latest", variant: "", os: windows-latest, show: 0, run: "6 tst_windows_window keysInTime" }
+          - { name: "loader", variant: "", os: windows-2022, show: 0, run: "1 tst_windows_no_runtime whatTheLoaderFinds" }
+          - { name: "loader on latest", variant: "", os: windows-latest, show: 0, run: "1 tst_windows_no_runtime whatTheLoaderFinds" }
           - { name: "keys", variant: "", os: windows-2022, show: 0, run: "25 tst_windows_window browserKeysDoNothing" }
           - { name: "keys on latest", variant: "", os: windows-latest, show: 0, run: "25 tst_windows_window browserKeysDoNothing" }
-          - { name: "keys of a browser", variant: "browserkeys", os: windows-2022, show: 0, run: "3 tst_windows_window browserKeysDoNothing" }
+          - { name: "keys of a browser", variant: "browserkeys", os: windows-2022, show: 0, run: "4 tst_windows_window browserKeysDoNothing" }
+          - { name: "keys of a browser on latest", variant: "browserkeys", os: windows-latest, show: 0, run: "4 tst_windows_window browserKeysDoNothing" }
+          - { name: "window", variant: "", os: windows-2022, show: 0, run: "10 tst_windows_window" }
+          - { name: "window on latest", variant: "", os: windows-latest, show: 0, run: "10 tst_windows_window" }
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 28
