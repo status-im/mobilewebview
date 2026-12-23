@@ -71,9 +71,11 @@ jobs:
             qpa: offscreen
           - os: windows-latest
             arch: win64_msvc2022_64
+            has-engine: 1
           # The static build is checked here, the shared one everywhere else.
           - os: windows-2022
             arch: win64_msvc2022_64
+            has-engine: 1
             options: -DMOBILEWEBVIEW_STATIC_LIB=ON
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30

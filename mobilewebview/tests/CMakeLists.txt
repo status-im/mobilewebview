@@ -24,6 +24,7 @@ target_link_libraries(mobilewebview_common PUBLIC
 
 add_executable(tst_unavailable_backend
     tst_unavailable_backend.cpp
+    ../src/unavailable/unavailablebackend.cpp
     ../src/unavailable/mobilewebviewbackend_unavailable.cpp
     ../src/unavailable/mobilewebviewcapabilities_unavailable.cpp
 )

@@ -136,26 +136,37 @@ target_link_libraries(MyApp PRIVATE MobileWebView)
 - Standard mode persists web data in a `WKWebsiteDataStore` keyed by `storageName`;
   incognito uses `nonPersistentDataStore`.
 
-### Windows and Linux
+### Windows
 
-- There is no engine yet: the library builds and links, `MobileWebViewCapabilities.available`
-  is false, and a `MobileWebViewBackend` stays blank.
-- On Windows build with MSVC 2022, and ship `MobileWebView.dll` next to the app:
+- Uses WebView2 (`src/windows/`, [ADR 9](docs/adr/0009-windows-webview2.md)). Requires the
+  **WebView2 Runtime 131+** on the user's machine: it is a part of Windows 11 and installed on most
+  Windows 10. Without it `MobileWebViewCapabilities.available` is false and a
+  `MobileWebViewBackend` stays blank. Find in page requires Runtime 139+.
+- Build with MSVC 2022, and ship `MobileWebView.dll` next to the app. The test-app goes to `bin/` of
+  the build directory:
 
 ```bash
 cmake -S test-app -B build/windows -A x64 -DCMAKE_PREFIX_PATH=C:/Qt/6.12.1/msvc2022_64
 cmake --build build/windows --config Release --parallel
 ```
 
-- On Linux:
+- CMake downloads the WebView2 SDK, pinned by its hash. To build without a network, unpack the
+  package yourself and pass `-DFETCHCONTENT_SOURCE_DIR_WEBVIEW2=<its directory>`.
+- The loader of the SDK is linked in. Its license asks for its text (`LICENSE.txt` of the package)
+  to be shipped with the app.
+- Web data lies in `WebView2` under `QStandardPaths::AppLocalDataLocation`.
+
+### Linux
+
+- There is no engine yet: the library builds and links, `MobileWebViewCapabilities.available`
+  is false, and a `MobileWebViewBackend` stays blank.
+- The test-app goes to `bin/` of the build directory:
 
 ```bash
 cmake -S test-app -B build/linux -G Ninja -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_PREFIX_PATH=~/Qt/6.12.1/gcc_64
 cmake --build build/linux --parallel
 ```
-
-- Both put the test-app in `bin/` of the build directory.
 
 ---
 

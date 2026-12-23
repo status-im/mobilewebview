@@ -91,10 +91,10 @@ public:
     // What the engine sends with no override; empty until the platform reports it.
     QString defaultHttpUserAgent() const;
     bool clearing() const;
-    /// True while the page plays audible media (Android; false elsewhere; see
-    /// MobileWebViewCapabilities::isPlayingAudioSupported). Not seen: Web Audio
-    /// API output, media autoplaying inside a shadow root without play(), and
-    /// frames the script injection does not reach.
+    /// True while the page plays audible media (Android, Windows; false
+    /// elsewhere; see MobileWebViewCapabilities::isPlayingAudioSupported). Not
+    /// seen on Android: Web Audio API output, media autoplaying inside a shadow
+    /// root without play(), and frames the script injection does not reach.
     bool playingAudio() const;
 
     /// The newest back/forward history of this view, opaque and valid only
@@ -166,9 +166,9 @@ public slots:
     /// \a fileUrl must be a local file URL (file://, with no ".." in its path),
     /// or on Android a content:// URI (what "Open with" hands over, read in
     /// place); anything else is a no-op with a warning. This is the only way to
-    /// local content: iOS/macOS WKWebView silently ignores file:// URLs passed
-    /// to -loadRequest:, and on Android a view reaches no file:// or content://
-    /// URL except through the Read Grant this call gives it.
+    /// local content: iOS WKWebView silently ignores file:// URLs passed to
+    /// -loadRequest:, and on Android and Windows a view reaches no file:// or
+    /// content:// URL except through the Read Grant this call gives it.
     ///
     /// \a readAccessUrl is the Read Grant: the file itself (only that file is
     /// readable), or a DIRECTORY holding it (everything under it is) — Apple:
@@ -267,8 +267,9 @@ signals:
     /// load, loadHtml, loadFileUrl, reload or show/hide change; navigations
     /// inside the page do not count, since a revived page's own loads would
     /// then rearm the revive and reload in a loop under memory pressure.
-    /// Android only: never emitted on iOS/macOS, where the darwin backend does
-    /// not handle a WebContent process termination yet.
+    /// On Windows \a crashed is always true and \a willRevive false; the view
+    /// stays, unless the whole engine ended. Never emitted on iOS/macOS, where
+    /// the darwin backend does not handle a WebContent process termination yet.
     void renderProcessGone(bool crashed, bool willRevive);
 
     void clearHttpCacheCompleted();

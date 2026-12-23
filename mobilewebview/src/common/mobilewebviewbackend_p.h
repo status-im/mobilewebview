@@ -23,7 +23,7 @@ class WebChannelTransport;
 class MobileWebViewSnapshotItem;
 
 // Private implementation interface for MobileWebViewBackend
-// Platform-specific implementations (Android, Darwin) inherit from this class
+// The engines of the platforms inherit from this class
 class MobileWebViewBackendPrivate
 {
 public:
@@ -106,11 +106,12 @@ public:
 
     // =========================================================================
     // Optional capability: local file loads under a Read Grant.
-    // Default: a plain loadUrlImpl(). Both platforms override it: WKWebView
+    // Default: a plain loadUrlImpl(). Every engine overrides it: WKWebView
     // ignores file:// URLs passed to -loadRequest: (no sandbox extension
     // reaches the WebContent process), so Darwin uses
     // -loadFileURL:allowingReadAccessToURL:; Android hands the grant to the
-    // Java view, which reaches no local content without one.
+    // Java view, which reaches no local content without one; Windows checks
+    // every request for a file against it.
     // \a readAccessDirUrl is the granted file or directory (for a content://
     // URI, the URI itself), already resolved by loadFileUrl() to the file's
     // own directory when the caller passed an empty URL.
