@@ -7,6 +7,7 @@ for old, new in (
         ('    void bridgeRoundtripSmoke();\n', '    void bridgeRoundtripSmoke();\n    void leaving();\n'),
         ('void MobileWebViewE2ETest::bridgeRoundtripSmoke()\n', r'''
 #include <QElapsedTimer>
+#import <Foundation/Foundation.h>
 void MobileWebViewE2ETest::leaving()
 {
     const std::pair<const char *, const char *> ways[] = {
