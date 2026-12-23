@@ -215,7 +215,9 @@ class App:
                 $pages = $all | Where-Object {{ $_.ParentProcessId -in $engine.ProcessId -and
                     $_.CommandLine -match '--type=renderer' }}
                 if (!$pages) {{ throw 'no process of a page was found' }}
-                Stop-Process -Force -Id $pages.ProcessId
+                # One may end by itself meanwhile.
+                Stop-Process -Force -Id $pages.ProcessId -ErrorAction SilentlyContinue
+                exit 0
             """
             subprocess.run(["powershell", "-NoProfile", "-Command", script], check=True)
 

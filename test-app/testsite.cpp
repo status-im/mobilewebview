@@ -79,12 +79,13 @@ QString TestSite::otherUrl() const
 void TestSite::serve(QTcpSocket *socket)
 {
     connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
-    if (m_down) {
-        socket->abort();
-        return;
-    }
     const auto request = std::make_shared<QByteArray>();
     connect(socket, &QTcpSocket::readyRead, this, [this, socket, request]() {
+        // An engine opens connections in advance, so also one from before.
+        if (m_down) {
+            socket->abort();
+            return;
+        }
         request->append(socket->readAll());
         const qsizetype end = request->indexOf("\r\n\r\n");
         if (end < 0)
