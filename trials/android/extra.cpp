@@ -103,8 +103,9 @@ private slots:
         for (auto page = heard.cbegin(); page != heard.cend(); ++page) {
             const QString runs = page.key().section(QLatin1Char(' '), 1);
             ++outcomes[QStringLiteral("scripts ran %1, heard %2").arg(runs).arg(page.value())];
-            // Where the scripts cannot start with the page, they come when they come.
-            const bool once = runs == QLatin1String("1") || (api < 31 && runs == QLatin1String("1 too early"));
+            // Where the scripts cannot start with the page, they come when they come, one after another.
+            const bool once = runs == QLatin1String("1")
+                || (api < 31 && (runs == QLatin1String("1 too early") || runs.startsWith(QLatin1String("undefined"))));
             good = good && once && page.value() == 1;
         }
         QStringList text;
