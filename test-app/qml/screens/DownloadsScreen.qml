@@ -16,17 +16,12 @@ ScreenScaffold {
     offTheRecord: false
     webViewHeight: 220
 
-    readonly property string smallUrl:
-        "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf"
+    readonly property string smallUrl: _site.url + "/page.pdf"
     // Main-frame navigation to a type WKWebView cannot display → WKNavigationResponsePolicyDownload.
     // (PDF is displayable, so a plain <a href=pdf> never becomes a Download.)
-    readonly property string pageNetworkUrl:
-        "https://www.learningcontainer.com/wp-content/uploads/2020/05/sample-zip-file.zip"
-    // Larger payload so pause can fire before Completed.
-    // file-examples.com MP4s are often behind Cloudflare 403 challenge HTML.
-    // Overridable via agent set_prop for local Range-capable servers.
-    property string largeUrl:
-        "https://proof.ovh.net/files/10Mb.dat"
+    readonly property string pageNetworkUrl: _site.url + "/archive.zip"
+    // Slow enough for a pause before Completed. Overridable via agent set_prop.
+    property string largeUrl: _site.url + "/save/large-4.bin"
     readonly property string inlinePayload: "hello-mwv-inline"
     readonly property string inlineFileName: "inline-hello.txt"
     readonly property string harnessOrigin: "https://download-harness.invalid"
@@ -102,15 +97,6 @@ ScreenScaffold {
         return { ok: true, downloadId: entry.downloadId }
     }
 
-    function agentRetryLatest() {
-        var entry = latestEntry()
-        if (!entry || !entry.download)
-            return { ok: false, error: "no download" }
-        root._retryWatch = entry
-        entry.download.retry()
-        return { ok: true, downloadId: entry.downloadId }
-    }
-
     function startLargeNoAutoPause() {
         // Large transfer without the auto pause/resume scenario hooks.
         // Prefer main-frame navigation so WK creates a page-initiated WKDownload
@@ -122,6 +108,7 @@ ScreenScaffold {
     }
 
     readonly property var agentActions: ({
+        "load_page": function() { root.loadPage() },
         "url_small": function() { root.startUrlSmall() },
         "page": function() { root.startPageNetwork() },
         "inline": function() { root.startInline() },
@@ -136,11 +123,10 @@ ScreenScaffold {
         "toggle_incognito": function() { root.offTheRecord = !root.offTheRecord },
         "set_incognito": function() { root.offTheRecord = true },
         "set_standard": function() { root.offTheRecord = false },
-        "accept_latest": function() { root.agentAcceptLatest() },
-        "cancel_latest": function() { root.agentCancelLatest() },
-        "pause_latest": function() { root.agentPauseLatest() },
-        "resume_latest": function() { root.agentResumeLatest() },
-        "retry_latest": function() { root.agentRetryLatest() }
+        "accept_latest": function() { return root.agentAcceptLatest() },
+        "cancel_latest": function() { return root.agentCancelLatest() },
+        "pause_latest": function() { return root.agentPauseLatest() },
+        "resume_latest": function() { return root.agentResumeLatest() }
     })
 
     function agentState() {
@@ -156,6 +142,7 @@ ScreenScaffold {
                     url: d.url,
                     suggestedFileName: d.suggestedFileName,
                     state: d.stateLabel,
+                    receivedBytes: d.receivedBytes,
                     path: d.path,
                     error: d.error,
                     scenario: d.scenario,
@@ -192,6 +179,7 @@ ScreenScaffold {
         if (_downloadTest)
             _downloadTest.ensureDownloadsDir()
     }
+    Component.onDestruction: _site.down = false
 
     onOffTheRecordChanged: root._bridgeReady = false
     onStorageNameChanged: root._bridgeReady = false
@@ -290,6 +278,7 @@ ScreenScaffold {
             url: download.url.toString(),
             suggestedFileName: download.suggestedFileName,
             stateLabel: stateName(download.state),
+            receivedBytes: 0,
             path: download.destinationPath || "",
             error: download.errorString || "",
             isInline: download.isInline
@@ -302,6 +291,9 @@ ScreenScaffold {
             entry.error = download.errorString || ""
             refreshDownloads()
             onDownloadState(entry)
+        })
+        download.receivedBytesChanged.connect(function() {
+            entry.receivedBytes = download.receivedBytes
         })
         download.destinationPathChanged.connect(function() {
             entry.path = download.destinationPath || ""
@@ -375,11 +367,13 @@ ScreenScaffold {
         }
 
         if (scenario === "retry") {
-            // First terminal should be Interrupted; retry emits a new Request (separate entry).
-            if (st === MobileWebViewDownload.Interrupted && !root._retryWatch) {
+            _site.down = false
+            if (st === MobileWebViewDownload.Interrupted) {
+                // A retry emits a new Request, see noteRetryChild().
                 root._retryWatch = entry
                 Qt.callLater(function() { entry.download.retry() })
-                return
+            } else {
+                setVerdict("retry", "fail", "expected Interrupted, got " + stateName(st))
             }
             return
         }
@@ -414,6 +408,13 @@ ScreenScaffold {
         }
     }
 
+    function loadPage() {
+        if (!root.webView)
+            return
+        ensureBridge()
+        root.webView.loadUrl(_site.url + "/downloads.html")
+    }
+
     function startUrlSmall() {
         if (!root.webView)
             return
@@ -428,7 +429,7 @@ ScreenScaffold {
         setVerdict("pause", "unknown", "running…")
         root._pauseWatch = null
         pendingScenario = "pause"
-        root.webView.downloadUrl(root.largeUrl, "sample-large.mp4")
+        root.webView.downloadUrl(root.largeUrl, "sample-large.bin")
     }
 
     function startPageNetwork() {
@@ -475,8 +476,9 @@ ScreenScaffold {
         setVerdict("retry", "unknown", "running…")
         root._retryWatch = null
         pendingScenario = "retry"
-        // Unresolvable host → Interrupted after accept.
-        root.webView.downloadUrl("https://mwv-download-retry.invalid/missing.bin", "retry.bin")
+        // Interrupted after accept; the site is back before the retry.
+        _site.down = true
+        root.webView.downloadUrl(root.smallUrl, "retry.pdf")
     }
 
     function startProfileCancel() {
@@ -484,7 +486,7 @@ ScreenScaffold {
             return
         setVerdict("profile", "unknown", "running…")
         pendingScenario = "profile"
-        root.webView.downloadUrl(root.largeUrl, "profile-cancel.mp4")
+        root.webView.downloadUrl(root.largeUrl, "profile-cancel.bin")
     }
 
     function isTerminalState(state) {
@@ -502,12 +504,12 @@ ScreenScaffold {
         download.accept(dest)
         entry.path = dest
         download.finished.connect(function() {
-            if (isTerminalState(download.state)) {
-                // New Request was emitted — that is the retry contract (network may still fail).
-                setVerdict("retry", "pass",
-                           "new Request id=" + download.downloadId
-                           + " state=" + stateName(download.state))
-                root._retryWatch = null
+            root._retryWatch = null
+            if (download.state === MobileWebViewDownload.Completed) {
+                var check = evaluateCompleted(entry)
+                setVerdict("retry", check.ok ? "pass" : "fail", "retried: " + check.detail)
+            } else {
+                setVerdict("retry", "fail", "the retry ended as " + stateName(download.state))
             }
         })
         return true
@@ -634,13 +636,18 @@ ScreenScaffold {
 
             AppButton {
                 Layout.fillWidth: true
+                label: "Page with links"
+                onClicked: root.agentActions.load_page()
+            }
+            AppButton {
+                Layout.fillWidth: true
                 label: "downloadUrl (small PDF)"
                 accent: true
                 onClicked: root.startUrlSmall()
             }
             AppButton {
                 Layout.fillWidth: true
-                label: "Page link (PDF)"
+                label: "Page link (ZIP)"
                 onClicked: root.startPageNetwork()
             }
             AppButton {
@@ -655,12 +662,12 @@ ScreenScaffold {
             }
             AppButton {
                 Layout.fillWidth: true
-                label: "Pause/resume (MP4)"
+                label: "Pause/resume"
                 onClicked: root.startUrlLargePause()
             }
             AppButton {
                 Layout.fillWidth: true
-                label: "Retry (bad host)"
+                label: "Retry (site down)"
                 onClicked: root.startRetry()
             }
             AppButton {

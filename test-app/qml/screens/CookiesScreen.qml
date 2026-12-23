@@ -14,6 +14,31 @@ ScreenScaffold {
     webViewHeight: 420
 
     property string probeResult: ""
+    property bool probing: false
+
+    property alias name: cookieName.text
+    property alias value: cookieValue.text
+    property alias maxAge: cookieAge.text
+
+    readonly property var agentActions: ({
+        "load_page": function() { root.loadStoragePage() },
+        "write": function() {
+            root.probeResult = ""
+            root.probing = true
+            root.webView.runJavaScript(
+                ProbeUtils.writeCookieScript(cookieName.text.trim(), cookieValue.text,
+                                             parseInt(cookieAge.text.trim(), 10) || 0))
+        },
+        "read": function() {
+            root.probeResult = ""
+            root.probing = true
+            root.webView.runJavaScript(ProbeUtils.readCookieScript(cookieName.text.trim()))
+        }
+    })
+
+    function agentState() {
+        return { probe: ProbeUtils.parseProbeValue(root.probeResult) }
+    }
 
     onBackRequested: stackView.pop()
 
@@ -83,18 +108,16 @@ ScreenScaffold {
 
             AppButton {
                 label: "Load test page"
-                onClicked: root.loadStoragePage()
+                onClicked: root.agentActions.load_page()
             }
             AppButton {
                 label: "Write"
                 accent: true
-                onClicked: root.webView.runJavaScript(
-                    ProbeUtils.writeCookieScript(cookieName.text.trim(), cookieValue.text,
-                                                 parseInt(cookieAge.text.trim(), 10) || 0))
+                onClicked: root.agentActions.write()
             }
             AppButton {
                 label: "Read"
-                onClicked: root.webView.runJavaScript(ProbeUtils.readCookieScript(cookieName.text.trim()))
+                onClicked: root.agentActions.read()
             }
             AppButton {
                 label: "Reload"
@@ -115,6 +138,9 @@ ScreenScaffold {
     Connections {
         target: root.webView
         function onJavaScriptResult(result, error) {
+            if (!root.probing)
+                return
+            root.probing = false
             if ((error || "").length > 0) {
                 root.statusMessage("javaScriptResult error=" + error)
                 return

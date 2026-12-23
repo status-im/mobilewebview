@@ -9,14 +9,34 @@ ScreenScaffold {
     required property var stackView
 
     title: "Snapshot & Freeze"
-    initialUrl: "https://example.com/"
     webViewHeight: 360
     freeze: freezeDialog.opened
 
     property url snapshotUrl: ""
     property bool snapshotPending: false
+    property bool viewHidden: false
+
+    readonly property var agentActions: ({
+        "open_dialog": function() { freezeDialog.open() },
+        "close_dialog": function() { freezeDialog.close() }
+    })
+
+    function agentState() {
+        return {
+            dialogOpen: freezeDialog.opened,
+            snapshotPending: root.snapshotPending,
+            snapshotReady: root.snapshotUrl.toString().length > 0
+        }
+    }
 
     onBackRequested: stackView.pop()
+
+    // As a browser does with the views of its other tabs.
+    Binding {
+        target: root.webView
+        property: "visible"
+        value: !root.viewHidden
+    }
 
     ColumnLayout {
         width: parent.width
@@ -37,7 +57,11 @@ ScreenScaffold {
             AppButton {
                 label: "Open freeze dialog"
                 accent: true
-                onClicked: freezeDialog.open()
+                onClicked: root.agentActions.open_dialog()
+            }
+            AppButton {
+                label: root.viewHidden ? "Show the view" : "Hide the view"
+                onClicked: root.viewHidden = !root.viewHidden
             }
         }
     }
@@ -82,6 +106,7 @@ ScreenScaffold {
             }
 
             Image {
+                objectName: "snapshot"
                 width: parent.width
                 height: 220
                 visible: root.snapshotUrl.toString().length > 0
@@ -98,6 +123,8 @@ ScreenScaffold {
     Connections {
         target: root.webView
         function onSnapshotReady(url, ok) {
+            if (!root.snapshotPending)
+                return
             root.snapshotPending = false
             if (ok)
                 root.snapshotUrl = url

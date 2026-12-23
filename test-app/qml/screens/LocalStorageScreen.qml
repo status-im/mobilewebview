@@ -14,6 +14,29 @@ ScreenScaffold {
     webViewHeight: 420
 
     property string probeResult: ""
+    property bool probing: false
+
+    property alias key: lsKey.text
+    property alias value: lsValue.text
+
+    readonly property var agentActions: ({
+        "load_page": function() { root.loadStoragePage() },
+        "write": function() {
+            root.probeResult = ""
+            root.probing = true
+            root.webView.runJavaScript(
+                ProbeUtils.writeLocalStorageScript(lsKey.text.trim(), lsValue.text))
+        },
+        "read": function() {
+            root.probeResult = ""
+            root.probing = true
+            root.webView.runJavaScript(ProbeUtils.readLocalStorageScript(lsKey.text.trim()))
+        }
+    })
+
+    function agentState() {
+        return { probe: ProbeUtils.parseProbeValue(root.probeResult) }
+    }
 
     onBackRequested: stackView.pop()
 
@@ -71,17 +94,16 @@ ScreenScaffold {
 
             AppButton {
                 label: "Load test page"
-                onClicked: root.loadStoragePage()
+                onClicked: root.agentActions.load_page()
             }
             AppButton {
                 label: "Write"
                 accent: true
-                onClicked: root.webView.runJavaScript(
-                    ProbeUtils.writeLocalStorageScript(lsKey.text.trim(), lsValue.text))
+                onClicked: root.agentActions.write()
             }
             AppButton {
                 label: "Read"
-                onClicked: root.webView.runJavaScript(ProbeUtils.readLocalStorageScript(lsKey.text.trim()))
+                onClicked: root.agentActions.read()
             }
             AppButton {
                 label: "Reload"
@@ -102,6 +124,9 @@ ScreenScaffold {
     Connections {
         target: root.webView
         function onJavaScriptResult(result, error) {
+            if (!root.probing)
+                return
+            root.probing = false
             if ((error || "").length > 0) {
                 root.statusMessage("javaScriptResult error=" + error)
                 return

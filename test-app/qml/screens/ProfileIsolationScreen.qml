@@ -49,6 +49,18 @@ ScreenScaffold {
     property int pending: 0
     property string verdict: "unknown"
 
+    readonly property var agentActions: ({
+        "load_pages": function() { root.loadAllPages() },
+        "run_test": function() {
+            if (root.phase === "idle" || root.phase === "done")
+                root.runProfileIsolationTest()
+        }
+    })
+
+    function agentState() {
+        return { phase: root.phase, verdict: root.verdict, detail: root.verdictDetail() }
+    }
+
     externalWebView: {
         var host = paneHostForId("A")
         return host ? host.webView : null
@@ -246,13 +258,13 @@ ScreenScaffold {
 
             AppButton {
                 label: "Reload pages"
-                onClicked: root.loadAllPages()
+                onClicked: root.agentActions.load_pages()
             }
             AppButton {
                 label: "Run profile isolation test"
                 accent: true
                 enabled: root.phase === "idle" || root.phase === "done"
-                onClicked: root.runProfileIsolationTest()
+                onClicked: root.agentActions.run_test()
             }
         }
 

@@ -48,6 +48,29 @@ ScreenScaffold {
     property bool clearCookies: true
     property bool clearDomStorage: true
 
+    readonly property var agentActions: ({
+        "load_pages": function() {
+            if (!root.busy)
+                root.loadBothPages()
+        },
+        "clear_selected": function() { root.clearSelected() },
+        "clear_all": function() { root.clearAll() },
+        "clear_site": function() { root.clearSiteA() },
+        "run_profile_test": function() { root.runClearProfileDataTest() },
+        "run_site_test": function() { root.runClearSiteDataTest() }
+    })
+
+    function agentState() {
+        return {
+            phase: root.phase,
+            busy: root.busy,
+            profileVerdict: root.profileVerdict,
+            profileDetail: root.profileDetail,
+            siteVerdict: root.siteVerdict,
+            siteDetail: root.siteDetail
+        }
+    }
+
     externalWebView: paneWebView("A")
 
     onBackRequested: {
@@ -282,6 +305,20 @@ ScreenScaffold {
             wv.clearDomStorage()
     }
 
+    function clearAll() {
+        if (busy || !panesReady())
+            return
+        statusMessage("clearing… clearProfileData")
+        paneWebView("A").clearProfileData()
+    }
+
+    function clearSiteA() {
+        if (busy || !panesReady() || !paneWebView("A").clearSiteDataSupported)
+            return
+        statusMessage("clearing… clearSiteData on A")
+        paneWebView("A").clearSiteData()
+    }
+
     function reloadBothThenProbe() {
         pendingReloads = 2
         phase = "reloading"
@@ -339,28 +376,23 @@ ScreenScaffold {
             AppButton {
                 label: "Reload pages"
                 enabled: !root.busy
-                onClicked: root.loadBothPages()
+                onClicked: root.agentActions.load_pages()
             }
             AppButton {
                 label: "Clear selected"
                 enabled: !root.busy
-                onClicked: root.clearSelected()
+                onClicked: root.agentActions.clear_selected()
             }
             AppButton {
                 label: "Clear all"
                 enabled: !root.busy
-                onClicked: {
-                    if (!root.panesReady())
-                        return
-                    root.statusMessage("clearing… clearProfileData")
-                    root.paneWebView("A").clearProfileData()
-                }
+                onClicked: root.agentActions.clear_all()
             }
             AppButton {
                 label: "Run clear-profile-data test"
                 accent: true
                 enabled: !root.busy
-                onClicked: root.runClearProfileDataTest()
+                onClicked: root.agentActions.run_profile_test()
             }
         }
 
@@ -385,10 +417,7 @@ ScreenScaffold {
             AppButton {
                 label: "Clear site A"
                 enabled: !root.busy && root.paneWebView("A") && root.paneWebView("A").clearSiteDataSupported
-                onClicked: {
-                    root.statusMessage("clearing… clearSiteData on A")
-                    root.paneWebView("A").clearSiteData()
-                }
+                onClicked: root.agentActions.clear_site()
             }
             AppButton {
                 label: "Run clear-site-data test"
@@ -396,7 +425,7 @@ ScreenScaffold {
                 enabled: !root.busy
                          && root.paneWebView("A")
                          && root.paneWebView("A").clearSiteDataSupported
-                onClicked: root.runClearSiteDataTest()
+                onClicked: root.agentActions.run_site_test()
             }
             Label {
                 visible: root.paneWebView("A") && !root.paneWebView("A").clearSiteDataSupported
@@ -436,6 +465,7 @@ ScreenScaffold {
                     Layout.fillHeight: true
                     active: true
                     sourceComponent: WebViewHost {
+                        name: "A"
                         storageName: "Profile_A"
                         autoLoad: false
                         inputFocused: root.addressFocused || root.contentInputFocused
@@ -461,6 +491,7 @@ ScreenScaffold {
                     Layout.fillHeight: true
                     active: true
                     sourceComponent: WebViewHost {
+                        name: "B"
                         storageName: "Profile_A"
                         autoLoad: false
                         inputFocused: root.addressFocused || root.contentInputFocused
