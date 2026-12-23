@@ -5,12 +5,14 @@
 
 QString extractOrigin(const QUrl &url)
 {
-    if (!url.isValid() || url.scheme().isEmpty() || url.host().isEmpty()) {
+    // A page at "blob:https://example.com/<id>" has the origin of the page that made it.
+    const QUrl page = url.scheme() == QLatin1String("blob") ? QUrl(url.path(QUrl::FullyEncoded)) : url;
+    if (!page.isValid() || page.scheme().isEmpty() || page.host().isEmpty()) {
         return QString();
     }
-    
-    QString origin = url.scheme() + QStringLiteral("://") + url.host();
-    int port = url.port();
+
+    QString origin = page.scheme() + QStringLiteral("://") + page.host();
+    int port = page.port();
     if (port != -1 && port != 80 && port != 443) {
         origin += QLatin1Char(':') + QString::number(port);
     }

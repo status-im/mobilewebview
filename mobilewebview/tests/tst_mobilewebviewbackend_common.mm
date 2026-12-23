@@ -326,7 +326,8 @@ private slots:
     void pageOffTheHostOriginsCanStillSave();
     void messagesReachOnlyPagesOfHostOrigins();
     void messagesReachListedLocalPages();
-    void withoutHostOriginsEveryPageUsesTheBridge();
+    void withoutHostOriginsThePageOnShowUsesTheBridge();
+    void withoutHostOriginsTheChannelFollowsThePage();
     void parseUserScriptsCoversVariants();
     void escapeJsonForJsEscapesRequiredCharacters();
     void extractOriginFromFrameInfoHandlesNull();
@@ -781,6 +782,10 @@ void MobileWebViewBackendCommonTest::navigationDelegateUpdatesStates()
     QCOMPARE(backend.loading(), true);
     QCOMPARE(backend.loaded(), false);
 
+    [delegate webView:webView didCommitNavigation:nil];
+    QCOMPARE(backend.loading(), true);
+    QCOMPARE(backend.loaded(), false);
+
     [delegate webView:webView didFinishNavigation:nil];
     QCOMPARE(backend.loading(), false);
     QCOMPARE(backend.loaded(), true);
@@ -808,7 +813,6 @@ void MobileWebViewBackendCommonTest::updateUrlStateRefreshesAllowedOriginsOnCros
 
     backend.setUrl(QUrl(QStringLiteral("https://a.example/path")));
     const int originsCallsBefore = d->updateAllowedOriginsCalls;
-    const QStringList originsBefore = d->lastAllowedOrigins;
     urlSpy.clear();
 
     backend.updateUrlState(QUrl(QStringLiteral("https://b.example/page")));
@@ -816,10 +820,7 @@ void MobileWebViewBackendCommonTest::updateUrlStateRefreshesAllowedOriginsOnCros
     QCOMPARE(backend.url().toString(), QStringLiteral("https://b.example/page"));
     QCOMPARE(urlSpy.count(), 1);
     QCOMPARE(d->updateAllowedOriginsCalls, originsCallsBefore + 1);
-    const QStringList expectedOrigins{
-        QStringLiteral("https://a.example"), QStringLiteral("https://b.example")};
-    QCOMPARE(d->lastAllowedOrigins, expectedOrigins);
-    QVERIFY(originsBefore != d->lastAllowedOrigins);
+    QCOMPARE(d->lastAllowedOrigins, QStringList{QStringLiteral("https://b.example")});
 }
 
 void MobileWebViewBackendCommonTest::updateUrlStateAtNavigationStartRefreshesOriginsBeforeFinish()
@@ -834,9 +835,7 @@ void MobileWebViewBackendCommonTest::updateUrlStateAtNavigationStartRefreshesOri
 
     backend.updateUrlState(QUrl(QStringLiteral("https://opensea.io/")));
 
-    const QStringList expectedOrigins{
-        QStringLiteral("https://duckduckgo.com"), QStringLiteral("https://opensea.io")};
-    QCOMPARE(d->lastAllowedOrigins, expectedOrigins);
+    QCOMPARE(d->lastAllowedOrigins, QStringList{QStringLiteral("https://opensea.io")});
     QCOMPARE(backend.url().toString(), QStringLiteral("https://opensea.io/"));
 }
 
@@ -1044,18 +1043,60 @@ void MobileWebViewBackendCommonTest::messagesReachListedLocalPages()
     }
 }
 
-void MobileWebViewBackendCommonTest::withoutHostOriginsEveryPageUsesTheBridge()
+void MobileWebViewBackendCommonTest::withoutHostOriginsThePageOnShowUsesTheBridge()
 {
     MobileWebViewBackend backend;
     QWebChannel channel;
     backend.setWebChannel(&channel);
+    QVERIFY(hears(backend, kOther));
     QVERIFY(sends(backend));
 
     backend.setUrl(QUrl(kListed + QStringLiteral("/page")));
+    QVERIFY(hears(backend, kListed));
+
+    // A link or a redirect.
     backend.updateUrlState(QUrl(kOther + QStringLiteral("/page")));
     QVERIFY(hears(backend, kOther));
+    QVERIFY(!hears(backend, kListed));
     QVERIFY(sends(backend));
     QVERIFY(g_lastCreatedPrivate->messageRecipient().isEmpty());
+
+    // A page the one before it made has the same origin.
+    backend.updateUrlState(QUrl(QStringLiteral("blob:") + kOther + QStringLiteral("/9c4a")));
+    QVERIFY(hears(backend, kOther));
+
+    // One without an origin leaves nobody to hear.
+    backend.updateUrlState(QUrl(QStringLiteral("about:blank")));
+    QVERIFY(!hears(backend, kOther));
+    QVERIFY(sends(backend));
+}
+
+void MobileWebViewBackendCommonTest::withoutHostOriginsTheChannelFollowsThePage()
+{
+    MobileWebViewBackend backend;
+    auto *d = g_lastCreatedPrivate;
+    const auto calls = [&](const QString &origin) {
+        QSignalSpy delivered(d->m_transport, &WebChannelTransport::messageReceived);
+        backend.receivePageMessage(QStringLiteral("{\"invokeKey\":\"%1\",\"data\":\"{}\"}").arg(d->m_invokeKey),
+                                   origin, true);
+        return delivered.count();
+    };
+
+    // The native view and the channel come after the host has asked for a page.
+    d->installBridgeResult = false;
+    backend.setUrl(QUrl(kOther + QStringLiteral("/before")));
+    backend.loadHtml(QStringLiteral("<html/>"), QUrl(kListed + QStringLiteral("/page")));
+    d->installBridgeResult = true;
+    QWebChannel channel;
+    backend.setWebChannel(&channel);
+    QCOMPARE(d->lastBridgeOrigins, QStringList{kListed});
+
+    backend.updateUrlState(QUrl(kListed + QStringLiteral("/page")));
+    QCOMPARE(calls(kListed), 1);
+    QCOMPARE(calls(kOther), 0);
+    backend.updateUrlState(QUrl(kOther + QStringLiteral("/page")));
+    QCOMPARE(calls(kOther), 1);
+    QCOMPARE(calls(kListed), 0);
 }
 
 void MobileWebViewBackendCommonTest::updateUrlStateKeepsAllowedOriginsOnSameOriginNavigation()

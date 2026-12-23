@@ -370,11 +370,10 @@ void MobileWebViewBackendPrivate::setFavicon(const QString &favicon)
 void MobileWebViewBackendPrivate::updateUrlState(const QUrl &url)
 {
     m_pageUrl = url;
+    allowOnlyOriginOf(url);
     if (m_url == url) {
         return;
     }
-    const QString prevOrigin = extractOrigin(m_url);
-    const QString newOrigin = extractOrigin(url);
     m_url = url;
     // Keep the file-load replay pointing at whatever the view actually shows:
     // a navigation to another local file stays a file load (the granted
@@ -390,10 +389,6 @@ void MobileWebViewBackendPrivate::updateUrlState(const QUrl &url)
         }
     }
     emit q_ptr->urlChanged();
-
-    if (!newOrigin.isEmpty() && newOrigin != prevOrigin) {
-        appendAllowedOrigin(newOrigin);
-    }
 }
 
 bool MobileWebViewBackendPrivate::isLocalPreviewUrl(const QUrl &url) const
@@ -445,27 +440,13 @@ void MobileWebViewBackendPrivate::setHostOrigins(const QStringList &origins)
     }
 }
 
-void MobileWebViewBackendPrivate::allowOpenedOrigin(const QUrl &url)
+void MobileWebViewBackendPrivate::allowOnlyOriginOf(const QUrl &url)
 {
-    const QString origin = extractOrigin(url);
-    if (!m_hostListsOrigins && !origin.isEmpty()) {
-        updateAllowedOrigins({origin});
-    }
-}
-
-void MobileWebViewBackendPrivate::appendAllowedOrigin(const QString &origin)
-{
-    if (m_hostListsOrigins || origin.isEmpty() || m_allowedOrigins.contains(origin)) {
+    if (m_hostListsOrigins || url.isEmpty()) {
         return;
     }
-
-    m_allowedOrigins.append(origin);
-
-    if (m_transport) {
-        m_transport->setAllowedOrigins(m_allowedOrigins);
-    }
-
-    updateAllowedOriginsImpl(m_allowedOrigins);
+    const QString origin = extractOrigin(url);
+    updateAllowedOrigins({origin.isEmpty() ? locationOrigin(url) : origin});
 }
 
 void MobileWebViewBackendPrivate::notifySnapshotReady(quint64 requestId, const QImage &image)
@@ -515,16 +496,8 @@ void MobileWebViewBackendPrivate::setupTransport()
     if (m_channel && !m_transport) {
         m_transport = new WebChannelTransport(q_ptr);
         
-        QString origin = extractOrigin(m_url);
-        if (m_hostListsOrigins) {
-            m_transport->setAllowedOrigins(m_allowedOrigins);
-        } else if (!origin.isEmpty()) {
-            m_transport->setAllowedOrigins({origin});
-        } else {
-            // If no valid URL yet, allow everything temporarily (will be updated on navigation)
-            m_transport->setAllowedOrigins({QStringLiteral("*")});
-        }
-        
+        m_transport->setAllowedOrigins(m_hostListsOrigins ? m_allowedOrigins : openedOrigins());
+
         // Set invokeKey if bridge is already installed
         if (m_bridgeInstalled && !m_invokeKey.isEmpty()) {
             m_transport->setInvokeKey(m_invokeKey);
@@ -557,18 +530,10 @@ void MobileWebViewBackendPrivate::ensureBridgeInstalled()
     }
 
     m_invokeKey = QUuid::createUuid().toString(QUuid::WithoutBraces);
-    
-    QString origin = extractOrigin(m_url);
-    QStringList allowedOrigins;
-    if (!origin.isEmpty()) {
-        allowedOrigins = {origin};
-    } else {
-        allowedOrigins = {QStringLiteral("*")};
-    }
 
     m_bridgeInstalled = installBridgeImpl(
-        m_webChannelNamespace, 
-        allowedOrigins, 
+        m_webChannelNamespace,
+        openedOrigins(),
         m_invokeKey,
         QString()
     );
@@ -580,6 +545,11 @@ void MobileWebViewBackendPrivate::ensureBridgeInstalled()
     } else {
         qWarning() << "MobileWebViewBackend: Failed to install message bridge";
     }
+}
+
+QStringList MobileWebViewBackendPrivate::openedOrigins() const
+{
+    return m_allowedOrigins.isEmpty() ? QStringList{QStringLiteral("*")} : m_allowedOrigins;
 }
 
 bool MobileWebViewBackendPrivate::installHostBridge()
@@ -606,6 +576,12 @@ bool MobileWebViewBackendPrivate::keepsPagesOut() const
     return m_hostListsOrigins && !m_allowedOrigins.contains(QLatin1String("*"));
 }
 
+bool MobileWebViewBackendPrivate::mayUseBridge(const QString &origin) const
+{
+    const bool anyPage = m_hostListsOrigins ? !keepsPagesOut() : m_allowedOrigins.isEmpty();
+    return anyPage || isOriginAllowed(origin, m_allowedOrigins);
+}
+
 void MobileWebViewBackendPrivate::onPageMessage(const QString &message, const QString &origin,
                                                 bool isMainFrame)
 {
@@ -613,7 +589,7 @@ void MobileWebViewBackendPrivate::onPageMessage(const QString &message, const QS
         return;
     }
     m_pageUrl = QUrl(origin);
-    if (keepsPagesOut() && !isOriginAllowed(origin, m_allowedOrigins)) {
+    if (!mayUseBridge(origin)) {
         qWarning() << "MobileWebViewBackend: ignoring a message from an origin off the list:" << origin;
         return;
     }
@@ -882,7 +858,7 @@ void MobileWebViewBackend::setUrl(const QUrl &url)
         d->m_hasLastFileUrl = false;
         emit urlChanged();
 
-        d->allowOpenedOrigin(url);
+        d->allowOnlyOriginOf(url);
         d->ensureBridgeInstalled();
         d->loadUrlImpl(url);
     }
@@ -1346,7 +1322,7 @@ void MobileWebViewBackend::loadUrl(const QUrl &url)
 {
     Q_D(MobileWebViewBackend);
 
-    d->allowOpenedOrigin(url);
+    d->allowOnlyOriginOf(url);
 
     d->m_hasLastHtml = false;
     d->m_hasLastFileUrl = false;
@@ -1398,7 +1374,7 @@ void MobileWebViewBackend::loadFileUrl(const QString &fileUrlText, const QString
         readAccessDirUrl = QUrl::fromLocalFile(QFileInfo(fileUrl.toLocalFile()).absolutePath())
                                .toString(QUrl::FullyEncoded);
 
-    d->allowOpenedOrigin(fileUrl);
+    d->allowOnlyOriginOf(fileUrl);
 
     // Record the file load so a store recreate or native-view rebuild replays it
     // through the file path; a plain loadUrlImpl() replay would blank the tab on
@@ -1420,7 +1396,7 @@ void MobileWebViewBackend::loadHtml(const QString &html, const QUrl &baseUrl)
 {
     Q_D(MobileWebViewBackend);
 
-    d->allowOpenedOrigin(baseUrl.isValid() ? baseUrl : d->m_url);
+    d->allowOnlyOriginOf(baseUrl.isValid() ? baseUrl : d->m_url);
 
     d->m_hasLastHtml = true;
     d->m_pendingRestoreState.clear();
