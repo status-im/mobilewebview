@@ -60,14 +60,14 @@ jobs:
       max-parallel: 8
       matrix:
         include:
-          - { name: "hosts", variant: "", os: windows-2022, show: 0, run: "" }
-          - { name: "hosts on latest", variant: "", os: windows-latest, show: 0, run: "" }
+          - { name: "ways", variant: "", os: windows-2022, show: 0, run: "6 tst_windows_window threeWaysToPressAKey" }
+          - { name: "ways on latest", variant: "", os: windows-latest, show: 0, run: "6 tst_windows_window threeWaysToPressAKey" }
+          - { name: "ways of a browser", variant: "browserkeys", os: windows-2022, show: 0, run: "4 tst_windows_window threeWaysToPressAKey" }
+          - { name: "ways of a browser on latest", variant: "browserkeys", os: windows-latest, show: 0, run: "4 tst_windows_window threeWaysToPressAKey" }
           - { name: "keys", variant: "", os: windows-2022, show: 0, run: "15 tst_windows_window browserKeysDoNothing" }
           - { name: "keys on latest", variant: "", os: windows-latest, show: 0, run: "15 tst_windows_window browserKeysDoNothing" }
-          - { name: "keys of a browser", variant: "browserkeys", os: windows-2022, show: 0, run: "3 tst_windows_window browserKeysDoNothing" }
-          - { name: "keys of a browser on latest", variant: "browserkeys", os: windows-latest, show: 0, run: "3 tst_windows_window browserKeysDoNothing" }
-          - { name: "window", variant: "", os: windows-2022, show: 0, run: "5 tst_windows_window" }
-          - { name: "window on latest", variant: "", os: windows-latest, show: 0, run: "5 tst_windows_window" }
+          - { name: "keys of a browser", variant: "browserkeys", os: windows-2022, show: 0, run: "4 tst_windows_window browserKeysDoNothing" }
+          - { name: "keys of a browser on latest", variant: "browserkeys", os: windows-latest, show: 0, run: "4 tst_windows_window browserKeysDoNothing" }
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 28

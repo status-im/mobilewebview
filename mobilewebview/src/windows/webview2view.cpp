@@ -31,7 +31,7 @@ void shutDefaults(ICoreWebView2Settings9 *settings)
     settings->put_AreHostObjectsAllowed(FALSE);
     settings->put_IsWebMessageEnabled(FALSE);
     // SmartScreen sends the addresses the user visits to Microsoft.
-    settings->put_IsReputationCheckingRequired(qEnvironmentVariable("MWV_VARIANT") == QLatin1String("smartscreen"));
+    settings->put_IsReputationCheckingRequired(FALSE);
     settings->put_IsGeneralAutofillEnabled(FALSE);
     settings->put_IsPasswordAutosaveEnabled(FALSE);
     // Keys, gestures and bars of a browser belong to the host.
