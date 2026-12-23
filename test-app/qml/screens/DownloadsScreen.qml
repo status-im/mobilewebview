@@ -97,15 +97,6 @@ ScreenScaffold {
         return { ok: true, downloadId: entry.downloadId }
     }
 
-    function agentRetryLatest() {
-        var entry = latestEntry()
-        if (!entry || !entry.download)
-            return { ok: false, error: "no download" }
-        root._retryWatch = entry
-        entry.download.retry()
-        return { ok: true, downloadId: entry.downloadId }
-    }
-
     function startLargeNoAutoPause() {
         // Large transfer without the auto pause/resume scenario hooks.
         // Prefer main-frame navigation so WK creates a page-initiated WKDownload
@@ -135,8 +126,7 @@ ScreenScaffold {
         "accept_latest": function() { return root.agentAcceptLatest() },
         "cancel_latest": function() { return root.agentCancelLatest() },
         "pause_latest": function() { return root.agentPauseLatest() },
-        "resume_latest": function() { return root.agentResumeLatest() },
-        "retry_latest": function() { return root.agentRetryLatest() }
+        "resume_latest": function() { return root.agentResumeLatest() }
     })
 
     function agentState() {
@@ -152,7 +142,7 @@ ScreenScaffold {
                     url: d.url,
                     suggestedFileName: d.suggestedFileName,
                     state: d.stateLabel,
-                    receivedBytes: d.download ? d.download.receivedBytes : 0,
+                    receivedBytes: d.receivedBytes,
                     path: d.path,
                     error: d.error,
                     scenario: d.scenario,
@@ -287,6 +277,7 @@ ScreenScaffold {
             url: download.url.toString(),
             suggestedFileName: download.suggestedFileName,
             stateLabel: stateName(download.state),
+            receivedBytes: 0,
             path: download.destinationPath || "",
             error: download.errorString || "",
             isInline: download.isInline
@@ -299,6 +290,9 @@ ScreenScaffold {
             entry.error = download.errorString || ""
             refreshDownloads()
             onDownloadState(entry)
+        })
+        download.receivedBytesChanged.connect(function() {
+            entry.receivedBytes = download.receivedBytes
         })
         download.destinationPathChanged.connect(function() {
             entry.path = download.destinationPath || ""
@@ -432,7 +426,7 @@ ScreenScaffold {
         setVerdict("pause", "unknown", "running…")
         root._pauseWatch = null
         pendingScenario = "pause"
-        root.webView.downloadUrl(root.largeUrl, "sample-large.mp4")
+        root.webView.downloadUrl(root.largeUrl, "sample-large.bin")
     }
 
     function startPageNetwork() {
@@ -488,7 +482,7 @@ ScreenScaffold {
             return
         setVerdict("profile", "unknown", "running…")
         pendingScenario = "profile"
-        root.webView.downloadUrl(root.largeUrl, "profile-cancel.mp4")
+        root.webView.downloadUrl(root.largeUrl, "profile-cancel.bin")
     }
 
     function isTerminalState(state) {
@@ -649,7 +643,7 @@ ScreenScaffold {
             }
             AppButton {
                 Layout.fillWidth: true
-                label: "Page link (PDF)"
+                label: "Page link (ZIP)"
                 onClicked: root.startPageNetwork()
             }
             AppButton {
@@ -664,7 +658,7 @@ ScreenScaffold {
             }
             AppButton {
                 Layout.fillWidth: true
-                label: "Pause/resume (MP4)"
+                label: "Pause/resume"
                 onClicked: root.startUrlLargePause()
             }
             AppButton {

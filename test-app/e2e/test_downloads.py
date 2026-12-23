@@ -1,7 +1,6 @@
 """Downloads: what starts one, and what the app can do with it."""
 
 import time
-from os.path import commonprefix
 from pathlib import Path
 from string import ascii_lowercase
 from typing import Any
@@ -57,7 +56,7 @@ def start_large(app: App) -> None:
 
 def wait_for_more(app: App) -> None:
     received = latest(app)["receivedBytes"]
-    wait_until(lambda: (latest(app)["receivedBytes"] or 0) > received, "more of the file")
+    wait_until(lambda: latest(app)["receivedBytes"] > received, "more of the file")
 
 
 def pause_and_go_on(app: App, times: int, pause: float) -> None:
@@ -77,7 +76,8 @@ def pause_and_go_on(app: App, times: int, pause: float) -> None:
     file = content(wait_for(app, "Completed"))
     expected = (ascii_lowercase.encode() * (LARGE // 26 + 1))[:LARGE]
     whole = file == expected
-    assert whole, f"{len(file)} bytes of {LARGE}, the first {len(commonprefix([file, expected]))} are right"
+    wrong = (at for at, (came, sent) in enumerate(zip(file, expected, strict=False)) if came != sent)
+    assert whole, f"{len(file)} bytes of {LARGE}, the first wrong one is {next(wrong, None)}"
 
 
 @both_modes

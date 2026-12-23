@@ -111,6 +111,8 @@ ScreenScaffold {
     Connections {
         target: root.webView
         function onSnapshotReady(url, ok) {
+            if (!root.snapshotPending)
+                return
             root.snapshotPending = false
             if (ok)
                 root.snapshotUrl = url

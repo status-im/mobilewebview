@@ -72,7 +72,7 @@ def test_load_can_be_stopped(app: App) -> None:
     wait_until(lambda: app.requests("/never"), "the request")
     assert app.view["loading"]
 
-    app.invoke("stop")
+    app.call("stop")
     wait_until(lambda: not app.view["loading"], "the end of the load")
     app.go("/page/One")
     assert app.view["title"] == "One"

@@ -29,6 +29,7 @@
 #include <QTimer>
 #include <QUrl>
 
+#include <algorithm>
 #include <functional>
 
 namespace {
@@ -50,7 +51,7 @@ QHttpServerResponse jsonResponse(const QJsonObject &obj, int status = 200)
     return QHttpServerResponse(obj, static_cast<QHttpServerResponse::StatusCode>(status));
 }
 
-/// Lets the app run until it is so; false when the time is up.
+/// Lets the app run until it is so; false when the time is up or the app quits.
 bool waitUntil(int timeoutMs, const std::function<bool()> &isSo)
 {
     const QDeadlineTimer deadline(timeoutMs);
@@ -59,7 +60,8 @@ bool waitUntil(int timeoutMs, const std::function<bool()> &isSo)
             return false;
         QEventLoop loop;
         QTimer::singleShot(10, &loop, &QEventLoop::quit);
-        loop.exec();
+        if (loop.exec() < 0)
+            return false;
     }
     return true;
 }
@@ -87,19 +89,17 @@ QJsonObject placeOf(const QQuickItem *item)
     };
 }
 
-/// The first visible item, from the top of the scene down, for which it is so.
+/// The first visible item for which it is so, the inner ones before the outer.
 QQuickItem *findItem(QQuickItem *parent, const std::function<bool(QQuickItem *)> &isIt)
 {
     if (!parent->isVisible())
         return nullptr;
-    if (isIt(parent))
-        return parent;
     const QList<QQuickItem *> children = parent->childItems();
     for (QQuickItem *child : children) {
         if (QQuickItem *found = findItem(child, isIt))
             return found;
     }
-    return nullptr;
+    return isIt(parent) ? parent : nullptr;
 }
 
 } // namespace
@@ -316,8 +316,6 @@ QJsonObject AgentControl::rpcOpenScreen(const QJsonObject &params)
     const QString id = params.value(QStringLiteral("id")).toString();
     if (id.isEmpty())
         return jsonErr(QStringLiteral("params.id required"));
-    QObject::disconnect(m_loadWatch);
-    m_load = Load::None;
     const QVariant v = callQml("agentOpenScreen", id);
     const QVariantMap map = v.toMap();
     if (!map.value(QStringLiteral("ok")).toBool())
@@ -437,8 +435,11 @@ QJsonObject AgentControl::rpcNavigate(const QJsonObject &params)
     auto *wv = qobject_cast<MobileWebViewBackend *>(webViewObject());
     if (!wv)
         return jsonErr(QStringLiteral("no webView on current screen"));
-    expectLoad(wv);
-    wv->loadUrl(QUrl(url));
+    const QUrl target(url);
+    // A part of the page on show is no load.
+    if (!target.hasFragment() || !target.matches(wv->url(), QUrl::RemoveFragment))
+        expectLoad(wv);
+    wv->loadUrl(target);
     return jsonOk({{QStringLiteral("url"), url}});
 }
 
@@ -635,28 +636,43 @@ QJsonObject AgentControl::rpcSetProp(const QJsonObject &params)
     return jsonOk(QJsonObject::fromVariantMap(map));
 }
 
+QList<QPointer<MobileWebViewBackend>> AgentControl::pages() const
+{
+    QList<QPointer<MobileWebViewBackend>> views;
+    findItem(quickWindow()->contentItem(), [&views](QQuickItem *item) {
+        if (auto *view = qobject_cast<MobileWebViewBackend *>(item))
+            views.append(view);
+        return false;
+    });
+    return views;
+}
+
 void AgentControl::expectLoad(MobileWebViewBackend *view)
 {
     QObject::disconnect(m_loadWatch);
-    m_load = Load::Pending;
+    m_loadingView = view;
+    m_loadEnded = false;
     m_loadWatch = connect(view, &MobileWebViewBackend::loadingChanged, this, [this, view]() {
-        if (!view->loading())
-            m_load = Load::Ended;
+        m_loadEnded = m_loadEnded || !view->loading();
     });
 }
 
 QJsonObject AgentControl::rpcWaitLoaded(const QJsonObject &params)
 {
     const int timeoutMs = params.value(QStringLiteral("timeoutMs")).toInt(15000);
-    const QUrl url(params.value(QStringLiteral("url")).toString());
     const QPointer<MobileWebViewBackend> wv = qobject_cast<MobileWebViewBackend *>(webViewObject());
     if (!wv)
         return jsonErr(QStringLiteral("no webView on current screen"));
 
     const bool inTime = waitUntil(timeoutMs, [&]() {
-        return !wv
-            || (m_load != Load::Pending && !wv->loading() && (wv->loaded() || m_load == Load::Ended)
-                && (url.isEmpty() || wv->url() == url));
+        if (!wv)
+            return true;
+        if (wv->loading() || !(m_loadingView == wv ? m_loadEnded : wv->loaded()))
+            return false;
+        const auto views = pages();
+        return std::all_of(views.cbegin(), views.cend(), [&wv](const MobileWebViewBackend *view) {
+            return view == wv || (view->loaded() && !view->loading());
+        });
     });
     if (!wv)
         return jsonErr(QStringLiteral("the webView has gone"));
@@ -672,17 +688,10 @@ QJsonObject AgentControl::rpcWaitLoaded(const QJsonObject &params)
 
 void AgentControl::paintPages(QImage *image) const
 {
-    QList<QPointer<MobileWebViewBackend>> views;
-    findItem(quickWindow()->contentItem(), [&views](QQuickItem *item) {
-        auto *view = qobject_cast<MobileWebViewBackend *>(item);
-        if (view && !view->freeze())
-            views.append(view);
-        return false;
-    });
-
     QPainter painter(image);
-    for (const QPointer<MobileWebViewBackend> &view : std::as_const(views)) {
-        if (!view)
+    const auto views = pages();
+    for (const QPointer<MobileWebViewBackend> &view : views) {
+        if (!view || view->freeze())
             continue;
         bool ready = false;
         QUrl url;

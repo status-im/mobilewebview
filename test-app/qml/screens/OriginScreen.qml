@@ -120,6 +120,7 @@ ScreenScaffold {
                     Layout.fillHeight: true
                     active: true
                     sourceComponent: WebViewHost {
+                        name: "A"
                         storageName: "Profile_A"
                         autoLoad: false
                         inputFocused: root.addressFocused || root.contentInputFocused
@@ -145,6 +146,7 @@ ScreenScaffold {
                     Layout.fillHeight: true
                     active: true
                     sourceComponent: WebViewHost {
+                        name: "B"
                         storageName: "Profile_A"
                         autoLoad: false
                         inputFocused: root.addressFocused || root.contentInputFocused

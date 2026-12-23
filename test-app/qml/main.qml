@@ -28,10 +28,9 @@ ApplicationWindow {
         var features = homeScreen.features
         for (var i = 0; i < features.length; ++i) {
             if (features[i].screenId === id) {
-                // Reset to home, then push the target screen.
-                while (stack.depth > 1)
-                    stack.pop()
-                stack.push(features[i].screen, { stackView: stack })
+                // Without the transition: it would move the places of all items.
+                stack.pop(null, StackView.Immediate)
+                stack.push(features[i].screen, { stackView: stack }, StackView.Immediate)
                 return { ok: true, id: id, title: features[i].title }
             }
         }
@@ -62,8 +61,7 @@ ApplicationWindow {
     }
 
     function agentGoHome() {
-        while (stack.depth > 1)
-            stack.pop()
+        stack.pop(null, StackView.Immediate)
         return { ok: true }
     }
 

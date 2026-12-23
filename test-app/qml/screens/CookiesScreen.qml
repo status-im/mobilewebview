@@ -14,6 +14,7 @@ ScreenScaffold {
     webViewHeight: 420
 
     property string probeResult: ""
+    property bool probing: false
 
     property alias name: cookieName.text
     property alias value: cookieValue.text
@@ -23,12 +24,14 @@ ScreenScaffold {
         "load_page": function() { root.loadStoragePage() },
         "write": function() {
             root.probeResult = ""
+            root.probing = true
             root.webView.runJavaScript(
                 ProbeUtils.writeCookieScript(cookieName.text.trim(), cookieValue.text,
                                              parseInt(cookieAge.text.trim(), 10) || 0))
         },
         "read": function() {
             root.probeResult = ""
+            root.probing = true
             root.webView.runJavaScript(ProbeUtils.readCookieScript(cookieName.text.trim()))
         }
     })
@@ -135,6 +138,9 @@ ScreenScaffold {
     Connections {
         target: root.webView
         function onJavaScriptResult(result, error) {
+            if (!root.probing)
+                return
+            root.probing = false
             if ((error || "").length > 0) {
                 root.statusMessage("javaScriptResult error=" + error)
                 return

@@ -14,6 +14,7 @@ ScreenScaffold {
     webViewHeight: 420
 
     property string probeResult: ""
+    property bool probing: false
 
     property alias key: lsKey.text
     property alias value: lsValue.text
@@ -22,11 +23,13 @@ ScreenScaffold {
         "load_page": function() { root.loadStoragePage() },
         "write": function() {
             root.probeResult = ""
+            root.probing = true
             root.webView.runJavaScript(
                 ProbeUtils.writeLocalStorageScript(lsKey.text.trim(), lsValue.text))
         },
         "read": function() {
             root.probeResult = ""
+            root.probing = true
             root.webView.runJavaScript(ProbeUtils.readLocalStorageScript(lsKey.text.trim()))
         }
     })
@@ -121,6 +124,9 @@ ScreenScaffold {
     Connections {
         target: root.webView
         function onJavaScriptResult(result, error) {
+            if (!root.probing)
+                return
+            root.probing = false
             if ((error || "").length > 0) {
                 root.statusMessage("javaScriptResult error=" + error)
                 return

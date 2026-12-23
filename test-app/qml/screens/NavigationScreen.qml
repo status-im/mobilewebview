@@ -18,18 +18,13 @@ ScreenScaffold {
         "netflix": function() { root.navigateTo("netflix.com") },
         "amazon": function() { root.navigateTo("amazon.com") },
         "toggle_history": function() { root.historyVisible = !root.historyVisible },
-        "stop": function() { root.webView.stop() },
         "reload_past_cache": function() { root.webView.reloadAndBypassCache() },
         "clear_history": function() { root.webView.clearHistory() },
         "go_to_history_item": function() { root.goToHistoryItem(root.historyIndex) }
     })
 
     function agentState() {
-        return {
-            historyVisible: root.historyVisible,
-            historyCount: root.webView ? root.webView.historyItems.length : 0,
-            currentHistoryIndex: root.webView ? root.webView.currentHistoryIndex : -1
-        }
+        return { historyVisible: root.historyVisible }
     }
 
     onBackRequested: stackView.pop()
@@ -68,10 +63,6 @@ ScreenScaffold {
             Layout.fillWidth: true
             spacing: Theme.spacingSm
 
-            AppButton {
-                label: "Stop"
-                onClicked: root.agentActions.stop()
-            }
             AppButton {
                 label: "Reload past the cache"
                 onClicked: root.agentActions.reload_past_cache()

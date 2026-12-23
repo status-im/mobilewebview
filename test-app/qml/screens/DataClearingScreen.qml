@@ -49,7 +49,10 @@ ScreenScaffold {
     property bool clearDomStorage: true
 
     readonly property var agentActions: ({
-        "load_pages": function() { root.loadBothPages() },
+        "load_pages": function() {
+            if (!root.busy)
+                root.loadBothPages()
+        },
         "clear_selected": function() { root.clearSelected() },
         "clear_all": function() { root.clearAll() },
         "clear_site": function() { root.clearSiteA() },
@@ -462,6 +465,7 @@ ScreenScaffold {
                     Layout.fillHeight: true
                     active: true
                     sourceComponent: WebViewHost {
+                        name: "A"
                         storageName: "Profile_A"
                         autoLoad: false
                         inputFocused: root.addressFocused || root.contentInputFocused
@@ -487,6 +491,7 @@ ScreenScaffold {
                     Layout.fillHeight: true
                     active: true
                     sourceComponent: WebViewHost {
+                        name: "B"
                         storageName: "Profile_A"
                         autoLoad: false
                         inputFocused: root.addressFocused || root.contentInputFocused

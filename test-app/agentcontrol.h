@@ -2,6 +2,8 @@
 
 #include <QObject>
 #include <QJsonObject>
+#include <QList>
+#include <QPointer>
 #include <QVariant>
 
 class MobileWebViewBackend;
@@ -43,6 +45,8 @@ private:
     QObject *webViewObject() const;
     QQuickWindow *quickWindow() const;
 
+    /// The visible Web Views: a screen may have several.
+    QList<QPointer<MobileWebViewBackend>> pages() const;
     /// wait_loaded waits for the end of the load that a command has started.
     void expectLoad(MobileWebViewBackend *view);
     /// Native pages are not a part of the Qt scene: draws their snapshots into its picture.
@@ -75,13 +79,12 @@ private:
     QJsonObject rpcWaitLoaded(const QJsonObject &params);
     QJsonObject rpcScreenshot(const QJsonObject &params);
 
-    enum class Load { None, Pending, Ended };
-
     TestSite &m_site;
     const ViewJournal &m_journal;
     QHttpServer *m_server = nullptr;
     QObject *m_root = nullptr;
     quint16 m_port = 0;
-    Load m_load = Load::None;
+    QPointer<MobileWebViewBackend> m_loadingView;
+    bool m_loadEnded = false;
     QMetaObject::Connection m_loadWatch;
 };

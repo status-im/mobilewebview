@@ -1,7 +1,6 @@
 #include "testsite.h"
 
 #include <QFile>
-#include <QFileInfo>
 #include <QJsonDocument>
 #include <QMimeDatabase>
 #include <QRegularExpression>
@@ -171,19 +170,21 @@ void TestSite::send(QTcpSocket *socket, const Answer &answer, const QString &ran
     QByteArray status = answer.status;
     QByteArray headers = answer.headers;
     static const QRegularExpression bytes(QStringLiteral("^bytes=(\\d*)-(\\d*)$"));
-    if (const QRegularExpressionMatch asked = bytes.match(range); asked.hasMatch() && size > 0) {
+    if (const QRegularExpressionMatch asked = bytes.match(range); asked.hasMatch() && status == "200 OK") {
         if (asked.captured(1).isEmpty()) {
             first = std::max<qsizetype>(0, size - asked.captured(2).toLongLong());
         } else {
-            first = std::min<qsizetype>(last, asked.captured(1).toLongLong());
+            first = asked.captured(1).toLongLong();
             if (!asked.captured(2).isEmpty())
                 last = std::min<qsizetype>(last, asked.captured(2).toLongLong());
         }
-        status = "206 Partial Content";
-        headers += "Content-Range: bytes " + QByteArray::number(first) + '-' + QByteArray::number(last) + '/'
+        const bool exists = first <= last;
+        status = exists ? "206 Partial Content" : "416 Range Not Satisfiable";
+        headers += "Content-Range: bytes "
+            + (exists ? QByteArray::number(first) + '-' + QByteArray::number(last) : QByteArray("*")) + '/'
             + QByteArray::number(size) + "\r\n";
     }
-    const QByteArray body = answer.body.mid(first, last - first + 1);
+    const QByteArray body = answer.body.mid(first, std::max<qsizetype>(0, last - first + 1));
     socket->write("HTTP/1.1 " + status + "\r\nConnection: close\r\nAccept-Ranges: bytes\r\nETag: \"1\"\r\nContent-Type: "
                   + answer.type + "\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\n" + headers + "\r\n");
     if (!answer.slow) {
