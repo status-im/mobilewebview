@@ -1,0 +1,67 @@
+name: E2E trial
+
+on:
+  push:
+    branches:
+      - ab/issue-38-trials
+    paths: ['test-app/**', 'mobilewebview/src/**', '.github/workflows/e2e-trial.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-trial
+  cancel-in-progress: true
+
+env:
+  QT_VERSION: "6.12.1"
+  AQT_SOURCE: git+https://github.com/miurahr/aqtinstall@4c759852b1108cc801d8e24979136b895b5155d4
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  e2e:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            arch: clang_64
+            options: -G Ninja -DCMAKE_OSX_DEPLOYMENT_TARGET=14.4
+            program: build/MobileWebViewTest.app/Contents/MacOS/MobileWebViewTest
+          - os: windows-latest
+            arch: win64_msvc2022_64
+            program: build/bin/Release/MobileWebViewTest.exe
+          - os: windows-2022
+            arch: win64_msvc2022_64
+            options: -DMOBILEWEBVIEW_STATIC_LIB=ON
+            program: build/bin/Release/MobileWebViewTest.exe
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          aqtsource: ${{ env.AQT_SOURCE }}
+          arch: ${{ matrix.arch }}
+          modules: qthttpserver qtwebchannel qtwebsockets
+          cache: true
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: cmake -S test-app -B build ${{ matrix.options }} -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+      - run: cmake --build build --config Release --parallel
+      - name: Run the scenarios
+        run: |
+          for i in $(seq 1); do
+            echo "REPEAT $i"
+            uv run --directory test-app/e2e pytest -v --desktop --app="$PWD/${{ matrix.program }}" --results="$PWD/results/$i"  || echo "REPEAT $i FAILED"
+          done
+          ls -R results
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: results-${{ matrix.os }}
+          path: results

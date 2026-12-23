@@ -98,8 +98,7 @@ ApplicationWindow {
                      + (item.agentActions
                         ? (" (have: " + Object.keys(item.agentActions).join(", ") + ")")
                         : " (screen has no agentActions)") }
-        item.agentActions[action]()
-        return { ok: true, action: action }
+        return { ok: true, action: action, value: item.agentActions[action]() }
     }
 
     function agentSetProp(name, value) {
@@ -112,9 +111,9 @@ ApplicationWindow {
         return { ok: true, name: name, value: item[name] }
     }
 
+    // AgentControl adds the site, the window and the webView.
     function agentState() {
         var item = stack.currentItem
-        var wv = agentWebView()
         var screenId = ""
         var screenTitle = ""
         if (item === homeScreen) {
@@ -147,21 +146,7 @@ ApplicationWindow {
             screenId: screenId,
             screenTitle: screenTitle,
             actions: actions,
-            screen: screenState,
-            webView: wv ? {
-                url: wv.url.toString(),
-                title: wv.title,
-                loading: wv.loading,
-                loaded: wv.loaded,
-                loadProgress: wv.loadProgress,
-                canGoBack: wv.canGoBack,
-                canGoForward: wv.canGoForward,
-                zoomFactor: wv.zoomFactor,
-                freeze: wv.freeze,
-                offTheRecord: wv.offTheRecord,
-                storageName: wv.storageName,
-                clearing: wv.clearing
-            } : null
+            screen: screenState
         }
     }
 

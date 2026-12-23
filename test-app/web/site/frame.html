@@ -1,0 +1,16 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Frame</title>
+  <link rel="stylesheet" href="/site.css">
+</head>
+<body>
+  <p id="origin"></p>
+  <script>
+    document.getElementById('origin').textContent = location.origin;
+    // A user script that runs in frames leaves this mark, see js/frame_mark.js.
+    parent.postMessage(location.hostname + ':' + (window.__frameMark || 'none'), '*');
+  </script>
+</body>
+</html>

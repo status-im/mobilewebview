@@ -8,7 +8,7 @@ Item {
 
     property alias webView: webView
     property bool inputFocused: false
-    property url initialUrl: "https://example.com/"
+    property url initialUrl: _site.url
     property string storageName: "Profile_A"
     property bool offTheRecord: false
     property bool freeze: false
@@ -33,6 +33,7 @@ Item {
     }
 
     Component.onCompleted: {
+        _journal.watch(webView, root.storageName)
         if (root.autoLoad)
             webView.url = root.initialUrl
     }

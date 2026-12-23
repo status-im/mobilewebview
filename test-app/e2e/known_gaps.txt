@@ -1,0 +1,4 @@
+# What an engine does not do yet, though it should. Such a scenario still runs
+# and has to fail: once it passes, its line has to go.
+#
+# platform | scenario | reason

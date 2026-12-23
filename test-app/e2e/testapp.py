@@ -1,0 +1,158 @@
+"""The test-app as a scenario sees it: a program that is driven over a local port."""
+
+from __future__ import annotations
+
+import json
+import os
+import socket
+import subprocess
+import time
+import urllib.request
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+# The first view of an engine that was not used before can take that long.
+TIMEOUT = 30.0
+
+
+def wait_until(check: Callable[[], Any], what: str, timeout: float = TIMEOUT) -> Any:
+    """Asks until the answer is true, and gives it back."""
+    deadline = time.monotonic() + timeout
+    while True:
+        answer = check()
+        if answer:
+            return answer
+        assert time.monotonic() < deadline, f"waited {timeout:g} s for {what}, last answer: {answer!r}"
+        time.sleep(0.05)
+
+
+class App:
+    """A running test-app."""
+
+    def __init__(self, program: Path, log: Path) -> None:
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+        self._address = f"http://127.0.0.1:{port}"
+        self.log = log
+        with log.open("ab") as output:
+            self._process = subprocess.Popen(
+                [program],
+                env=os.environ | {"MWV_AGENT_PORT": str(port), "QT_FORCE_STDERR_LOGGING": "1"},
+                stdout=output,
+                stderr=subprocess.STDOUT,
+            )
+        self.platform: str = wait_until(self._answers, "the test-app to start")["platform"]
+        self.capabilities: dict[str, bool] = self.call("capabilities")
+        self.site: str = self.state()["site"]["url"]
+        self.other_site: str = self.state()["site"]["otherUrl"]
+
+    def _answers(self) -> dict[str, Any] | None:
+        self._check_alive()
+        try:
+            return self._request("/health")
+        except OSError:
+            return None
+
+    def _check_alive(self) -> None:
+        code = self._process.poll()
+        assert code is None, f"the test-app has ended with code {code}"
+
+    def _request(self, path: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
+        request = urllib.request.Request(
+            self._address + path,
+            data=None if body is None else json.dumps(body).encode(),
+            headers={"content-type": "application/json"},
+        )
+        with urllib.request.urlopen(request, timeout=2 * TIMEOUT) as response:
+            return json.load(response)
+
+    def stop(self) -> None:
+        self._process.terminate()
+        try:
+            self._process.wait(10)
+        except subprocess.TimeoutExpired:
+            self._process.kill()
+            self._process.wait(10)
+
+    def is_alive(self) -> bool:
+        return self._process.poll() is None
+
+    # The control API
+
+    def call(self, method: str, **params: Any) -> dict[str, Any]:
+        """A method of the control API, see test-app/agentcontrol.cpp."""
+        try:
+            answer = self._request("/rpc", {"method": method, "params": params})
+        except OSError:
+            self._check_alive()
+            raise
+        assert answer["ok"], f"{method}: {answer.get('error')}"
+        return answer.get("result", {})
+
+    def state(self) -> dict[str, Any]:
+        return self.call("state")
+
+    @property
+    def view(self) -> dict[str, Any]:
+        """The properties of the Web View on the current screen."""
+        return self.state()["webView"]
+
+    @property
+    def screen(self) -> dict[str, Any]:
+        """What the current screen says about itself, its agentState()."""
+        return self.state()["screen"]
+
+    def open(self, screen: str) -> None:
+        """Opens a screen and waits for its page, if it has one."""
+        self.call("open_screen", id=screen)
+        if self.state()["webView"]:
+            self.call("wait_loaded", timeoutMs=int(TIMEOUT * 1000))
+
+    def has_item(self, text: str) -> bool:
+        """Whether something with this text is visible outside of the pages."""
+        return self._request("/rpc", {"method": "find_item", "params": {"text": text}})["ok"]
+
+    def invoke(self, action: str) -> Any:
+        """Does what a button of the current screen does."""
+        return self.call("invoke", action=action).get("value")
+
+    def set(self, **properties: Any) -> None:
+        for name, value in properties.items():
+            self.call("set_prop", name=name, value=value)
+
+    # Pages
+
+    def load(self, method: str, **params: Any) -> None:
+        """Starts a load with this method and waits for its page."""
+        self.call(method, **params)
+        self.call("wait_loaded", timeoutMs=int(TIMEOUT * 1000))
+
+    def go(self, address: str) -> None:
+        """Opens an address, a path is one of the test site."""
+        self.load("navigate", url=address if "://" in address else self.site + address)
+
+    def js(self, expression: str) -> Any:
+        """The value of an expression in the page."""
+        value = self.call("eval_js", script=f"JSON.stringify({expression})")["value"]
+        return None if value is None else json.loads(value)
+
+    def click(self, element: str) -> None:
+        """Clicks an element of the page by its id. A script of the host acts for the user."""
+        self.js(f"(document.getElementById('{element}').click(), true)")
+
+    def place_of(self, element: str) -> dict[str, float]:
+        """Where an element of the page is on the screen."""
+        inside = self.js(f"document.getElementById('{element}').getBoundingClientRect()")
+        view = self.view["place"]
+        return {
+            "x": view["x"] + inside["x"],
+            "y": view["y"] + inside["y"],
+            "width": inside["width"],
+            "height": inside["height"],
+        }
+
+    def requests(self, path: str) -> list[dict[str, Any]]:
+        """What the test site was asked for at this path so far."""
+        return self.call("site_requests", path=path)["requests"]

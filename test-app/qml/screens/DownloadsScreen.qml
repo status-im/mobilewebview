@@ -16,17 +16,12 @@ ScreenScaffold {
     offTheRecord: false
     webViewHeight: 220
 
-    readonly property string smallUrl:
-        "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf"
+    readonly property string smallUrl: _site.url + "/page.pdf"
     // Main-frame navigation to a type WKWebView cannot display → WKNavigationResponsePolicyDownload.
     // (PDF is displayable, so a plain <a href=pdf> never becomes a Download.)
-    readonly property string pageNetworkUrl:
-        "https://www.learningcontainer.com/wp-content/uploads/2020/05/sample-zip-file.zip"
-    // Larger payload so pause can fire before Completed.
-    // file-examples.com MP4s are often behind Cloudflare 403 challenge HTML.
-    // Overridable via agent set_prop for local Range-capable servers.
-    property string largeUrl:
-        "https://proof.ovh.net/files/10Mb.dat"
+    readonly property string pageNetworkUrl: _site.url + "/archive.zip"
+    // Slow enough for a pause before Completed. Overridable via agent set_prop.
+    property string largeUrl: _site.url + "/save/large-4.bin"
     readonly property string inlinePayload: "hello-mwv-inline"
     readonly property string inlineFileName: "inline-hello.txt"
     readonly property string harnessOrigin: "https://download-harness.invalid"

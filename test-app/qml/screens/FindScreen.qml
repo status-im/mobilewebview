@@ -9,7 +9,6 @@ ScreenScaffold {
     required property var stackView
 
     title: "Find in page"
-    initialUrl: "https://example.com/"
     webViewHeight: 460
 
     property int findActiveMatch: -1

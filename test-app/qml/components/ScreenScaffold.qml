@@ -10,7 +10,7 @@ Item {
     property bool showNavBar: true
 
     property bool hasWebView: true
-    property url initialUrl: "https://example.com/"
+    property url initialUrl: _site.url
     property bool autoLoad: true
     property var userScripts: []
     property var webChannel: null

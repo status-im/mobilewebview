@@ -9,7 +9,6 @@ ScreenScaffold {
     required property var stackView
 
     title: "Navigation & History"
-    initialUrl: "https://example.com/"
 
     property bool historyVisible: false
 

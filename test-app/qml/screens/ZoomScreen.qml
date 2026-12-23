@@ -9,7 +9,6 @@ ScreenScaffold {
     required property var stackView
 
     title: "Zoom"
-    initialUrl: "https://example.com/"
     webViewHeight: 460
 
     onBackRequested: stackView.pop()

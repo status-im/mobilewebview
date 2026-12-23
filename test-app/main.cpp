@@ -12,6 +12,8 @@
 #include "agentcontrol.h"
 #include "downloadtestsupport.h"
 #include "openedfileintake.h"
+#include "testsite.h"
+#include "viewjournal.h"
 
 static QString loadTextResource(const QString &path)
 {
@@ -39,7 +41,9 @@ int main(int argc, char *argv[])
 
     DownloadTestSupport downloadTestSupport;
     OpenedFileIntake openedFileIntake;
-    AgentControl agentControl;
+    TestSite testSite;
+    ViewJournal viewJournal;
+    AgentControl agentControl(testSite, viewJournal);
 
     QQmlApplicationEngine engine;
     engine.addImportPath(QStringLiteral("qrc:/"));
@@ -53,6 +57,8 @@ int main(int argc, char *argv[])
         QStringLiteral("_downloadTest"), &downloadTestSupport);
     engine.rootContext()->setContextProperty(
         QStringLiteral("_openedFile"), &openedFileIntake);
+    engine.rootContext()->setContextProperty(QStringLiteral("_site"), &testSite);
+    engine.rootContext()->setContextProperty(QStringLiteral("_journal"), &viewJournal);
     engine.rootContext()->setContextProperty(
         QStringLiteral("_agentPort"), 0);
 

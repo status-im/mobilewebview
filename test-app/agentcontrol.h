@@ -4,8 +4,12 @@
 #include <QJsonObject>
 #include <QVariant>
 
+class MobileWebViewBackend;
 class QHttpServer;
+class QImage;
 class QQuickWindow;
+class TestSite;
+class ViewJournal;
 
 /// Localhost HTTP control plane for agent / MCP automation of the test harness.
 ///
@@ -20,7 +24,7 @@ class AgentControl : public QObject
     Q_OBJECT
 
 public:
-    explicit AgentControl(QObject *parent = nullptr);
+    AgentControl(const TestSite &site, const ViewJournal &journal, QObject *parent = nullptr);
     ~AgentControl() override;
 
     void setRootWindow(QObject *root);
@@ -39,11 +43,21 @@ private:
     QObject *webViewObject() const;
     QQuickWindow *quickWindow() const;
 
+    /// wait_loaded waits for the end of the load that a command has started.
+    void expectLoad(MobileWebViewBackend *view);
+    /// Native pages are not a part of the Qt scene: draws their snapshots into its picture.
+    void paintPages(QImage *image) const;
+
     QJsonObject rpcListScreens();
     QJsonObject rpcOpenScreen(const QJsonObject &params);
     QJsonObject rpcGoHome();
     QJsonObject rpcPressBack();
     QJsonObject rpcState();
+    QJsonObject rpcCapabilities();
+    QJsonObject rpcEvents(const QJsonObject &params);
+    QJsonObject rpcSiteRequests(const QJsonObject &params);
+    QJsonObject rpcFindItem(const QJsonObject &params);
+    QJsonObject rpcSetWindow(const QJsonObject &params);
     QJsonObject rpcNavigate(const QJsonObject &params);
     QJsonObject rpcLoadHtml(const QJsonObject &params);
     QJsonObject rpcGoBack();
@@ -59,7 +73,13 @@ private:
     QJsonObject rpcWaitLoaded(const QJsonObject &params);
     QJsonObject rpcScreenshot(const QJsonObject &params);
 
+    enum class Load { None, Pending, Ended };
+
+    const TestSite &m_site;
+    const ViewJournal &m_journal;
     QHttpServer *m_server = nullptr;
     QObject *m_root = nullptr;
     quint16 m_port = 0;
+    Load m_load = Load::None;
+    QMetaObject::Connection m_loadWatch;
 };

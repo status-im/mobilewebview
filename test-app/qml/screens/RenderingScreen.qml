@@ -9,7 +9,6 @@ ScreenScaffold {
     required property var stackView
 
     title: "Snapshot & Freeze"
-    initialUrl: "https://example.com/"
     webViewHeight: 360
     freeze: freezeDialog.opened
 
