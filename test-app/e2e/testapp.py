@@ -19,6 +19,11 @@ from PIL import Image
 
 Colour = tuple[int, int, int]
 
+
+class AppError(Exception):
+    """The test-app has ended or refuses a call. That is never a known gap of an engine."""
+
+
 # The files of the test site.
 SITE_FILES = Path(__file__).parent.parent / "web" / "site"
 # The first view on a machine can need 20 s: the engine was never started there.
@@ -59,33 +64,33 @@ class App:
         port = free_port()
         self._address = f"http://127.0.0.1:{port}"
         settings = {"MWV_AGENT_PORT": str(port), "QT_FORCE_STDERR_LOGGING": "1"}
-        command = [str(program)]
-        if sys.platform == "darwin" and not in_foreground:
-            command = ["open", "-g", "-n", "-W", "--stdout", str(log), "--stderr", str(log)]
-            for name, value in settings.items():
-                command += ["--env", f"{name}={value}"]
-            command.append(str(program.parents[2]))
+        if not in_foreground:
+            # Otherwise Qt brings the app to the front on macOS.
+            settings["QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM"] = "1"
         with log.open("ab") as output:
             self._process = subprocess.Popen(
-                command, env=os.environ | settings, stdout=output, stderr=subprocess.STDOUT
+                [program], env=os.environ | settings, stdout=output, stderr=subprocess.STDOUT
             )
-        health = wait_until(self._answers, "the test-app to start")
-        self._pid: int = health["pid"]
-        self.platform: str = health["platform"]
-        self.capabilities: dict[str, bool] = self.call("capabilities")
-        self.site: str = self.state()["site"]["url"]
-        self.other_site: str = self.state()["site"]["otherUrl"]
+        try:
+            self.platform: str = wait_until(self._answers, "the test-app to start")["platform"]
+            self.capabilities: dict[str, bool] = self.call("capabilities")
+            self.site: str = self.state()["site"]["url"]
+            self.other_site: str = self.state()["site"]["otherUrl"]
+        except BaseException:
+            self.kill()
+            raise
 
     def _answers(self) -> dict[str, Any] | None:
-        self._check_alive()
+        self.check_alive()
         try:
             return self._request("/health")
         except OSError:
             return None
 
-    def _check_alive(self) -> None:
+    def check_alive(self) -> None:
         code = self._process.poll()
-        assert code is None, f"the test-app has ended with code {code}"
+        if code is not None:
+            raise AppError(f"the test-app has ended with code {code}")
 
     def _request(self, path: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
         request = urllib.request.Request(
@@ -100,15 +105,12 @@ class App:
         """Closes it the way a person does, and expects it to end well."""
         self.call("quit")
         code = self._process.wait(TIMEOUT)
-        assert code == 0, f"the test-app has ended with code {code}"
+        if code != 0:
+            raise AppError(f"the test-app has ended with code {code}")
 
     def kill(self) -> None:
-        if self.is_alive():
-            os.kill(self._pid, signal.SIGTERM)
-            self._process.wait(TIMEOUT)
-
-    def is_alive(self) -> bool:
-        return self._process.poll() is None
+        self._process.terminate()
+        self._process.wait(TIMEOUT)
 
     # The control API
 
@@ -117,9 +119,10 @@ class App:
         try:
             answer = self._request("/rpc", {"method": method, "params": params})
         except OSError:
-            self._check_alive()
+            self.check_alive()
             raise
-        assert answer["ok"], f"{method}: {answer.get('error')}"
+        if not answer["ok"]:
+            raise AppError(f"{method}: {answer.get('error')}")
         return answer.get("result", {})
 
     def state(self) -> dict[str, Any]:
@@ -199,14 +202,16 @@ class App:
             found = subprocess.run(
                 ["pgrep", "-f", "com.apple.WebKit.WebContent"], capture_output=True, text=True, check=False
             )
-            pages = [pid for pid in map(int, found.stdout.split()) if owner_of(pid) == owner_of(self._pid)]
-            assert pages, "no process of a page was found"
+            owner = owner_of(self._process.pid)
+            pages = [pid for pid in map(int, found.stdout.split()) if owner_of(pid) == owner]
+            if not pages:
+                raise AppError("no process of a page was found")
             for pid in pages:
                 os.kill(pid, signal.SIGKILL)
         else:
             script = f"""
                 $all = Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'"
-                $engine = $all | Where-Object ParentProcessId -eq {self._pid}
+                $engine = $all | Where-Object ParentProcessId -eq {self._process.pid}
                 $pages = $all | Where-Object {{ $_.ParentProcessId -in $engine.ProcessId -and
                     $_.CommandLine -match '--type=renderer' }}
                 if (!$pages) {{ throw 'no process of a page was found' }}
@@ -252,14 +257,18 @@ class Launcher:
         self._app: App | None = None
 
     def app(self) -> App:
-        if self._app is None:
-            self._app = App(self._program, self._log, self._in_foreground)
-        return self._app
+        """The running app. If it has died, the caller learns of it, and the next one gets a new app."""
+        app, self._app = self._app, None
+        if app is None:
+            app = App(self._program, self._log, self._in_foreground)
+        app.check_alive()
+        self._app = app
+        return app
 
     def quit(self) -> None:
-        app, self._app = self._app, None
-        if app is not None:
-            app.quit()
+        if self._app is not None:
+            self._app.quit()
+        self._app = None
 
     def kill(self) -> None:
         app, self._app = self._app, None

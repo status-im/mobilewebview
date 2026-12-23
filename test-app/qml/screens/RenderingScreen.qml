@@ -14,6 +14,7 @@ ScreenScaffold {
 
     property url snapshotUrl: ""
     property bool snapshotPending: false
+    property bool viewHidden: false
 
     readonly property var agentActions: ({
         "open_dialog": function() { freezeDialog.open() },
@@ -29,6 +30,13 @@ ScreenScaffold {
     }
 
     onBackRequested: stackView.pop()
+
+    // As a browser does with the views of its other tabs.
+    Binding {
+        target: root.webView
+        property: "visible"
+        value: !root.viewHidden
+    }
 
     ColumnLayout {
         width: parent.width
@@ -50,6 +58,10 @@ ScreenScaffold {
                 label: "Open freeze dialog"
                 accent: true
                 onClicked: root.agentActions.open_dialog()
+            }
+            AppButton {
+                label: root.viewHidden ? "Show the view" : "Hide the view"
+                onClicked: root.viewHidden = !root.viewHidden
             }
         }
     }

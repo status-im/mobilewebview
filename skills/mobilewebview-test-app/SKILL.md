@@ -99,7 +99,7 @@ address twice: `url` and `otherUrl` are two sites for the engine. The pages are 
 ```
 mwv_open_screen("downloads")
 mwv_invoke("accept_mode_auto")
-mwv_invoke("url_small")          # also: load_page, page, inline, cancel, pause, retry, profile_cancel
+mwv_invoke("url_small")          # also: page, inline, cancel, pause, retry, profile_cancel
 # poll mwv_state until screen.verdicts.urlSmall is pass|fail|skip
 mwv_screenshot
 ```

@@ -61,6 +61,8 @@ def test_one_kind_of_data_is_cleared(app: App, kind: str) -> None:
     app.go("/cached/First")
     assert all(kept(app).values())
 
+    # WebKit writes a page to its cache a second after the load. A clearing before that would spare it.
+    time.sleep(1.5)
     app.set(**{each: each == kind for each in KINDS})
     app.invoke("clear_selected")
     wait_until(lambda: not app.screen["busy"], "the end of the clearing")

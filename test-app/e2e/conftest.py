@@ -41,9 +41,12 @@ def known_gaps() -> dict[tuple[str, str], str]:
 def launcher(request: pytest.FixtureRequest) -> Iterator[Launcher]:
     options = request.config.getoption
     launcher = Launcher(options("--app"), options("--results"), in_foreground=options("--desktop"))
-    assert launcher.app().capabilities["available"], "the test-app finds no web engine on this machine"
-    yield launcher
-    launcher.quit()
+    try:
+        assert launcher.app().capabilities["available"], "the test-app finds no web engine on this machine"
+        yield launcher
+        launcher.quit()
+    finally:
+        launcher.kill()
 
 
 @pytest.fixture
@@ -57,7 +60,7 @@ def app(launcher: Launcher, request: pytest.FixtureRequest) -> Iterator[App]:
         if not app.capabilities[marker.args[0]]:
             pytest.skip(f"{app.platform}: {marker.args[0]} is false")
     if reason := known_gaps().get((app.platform, scenario.name)):
-        scenario.add_marker(pytest.mark.xfail(reason=reason, strict=True))
+        scenario.add_marker(pytest.mark.xfail(reason=reason, strict=True, raises=AssertionError))
 
     yield app
 
@@ -75,7 +78,8 @@ def desktop(app: App) -> Desktop:
 @pytest.hookimpl(wrapper=True)
 def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo[None]) -> Iterator[None]:
     report = yield
-    if call.when == "call" and call.excinfo is not None:
+    skipped = call.excinfo is not None and isinstance(call.excinfo.value, pytest.skip.Exception)
+    if call.when != "teardown" and call.excinfo is not None and not skipped:
         item.stash[FAILED] = True
         if report.failed and "launcher" in item.funcargs:
             describe_failure(item.funcargs["launcher"], item.name, item.config.getoption("--desktop"))
@@ -86,9 +90,9 @@ def describe_failure(launcher: Launcher, scenario: str, with_screen: bool) -> No
     """Leaves the state, the journal of the views and pictures in a folder of the scenario."""
     folder = launcher.results / re.sub(r"\W+", "-", scenario)
     folder.mkdir(exist_ok=True)
-    if with_screen:
-        picture_of_screen().save(folder / "screen.png")
     try:
+        if with_screen:
+            picture_of_screen().save(folder / "screen.png")
         app = launcher.app()
         (folder / "state.json").write_text(json.dumps(app.state(), indent=2), encoding="utf-8")
         (folder / "events.txt").write_text("\n".join(app.events()), encoding="utf-8")

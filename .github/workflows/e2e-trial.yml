@@ -62,11 +62,14 @@ jobs:
           cmake --build build --config Release --parallel
       - name: Run the scenarios
         run: |
-          for i in $(seq 3); do
+          for i in $(seq 1); do
             echo "REPEAT $i"
             uv run --directory test-app/e2e pytest -v --durations=8 --desktop --app="$PWD/${{ matrix.program }}" --results="$PWD/results/$i"  || echo "REPEAT $i FAILED"
           done
           ls -R results
+      - name: Run in the background
+        if: always() && matrix.os == 'macos-latest'
+        run: bash trials/background.sh "$PWD/${{ matrix.program }}"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

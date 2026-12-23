@@ -1,5 +1,6 @@
 """Downloads: what starts one, and what the app can do with it."""
 
+import os
 import time
 from pathlib import Path
 from string import ascii_lowercase
@@ -8,8 +9,10 @@ from typing import Any
 import pytest
 from testapp import SITE_FILES, App, wait_until
 
+MIB = 1024 * 1024
 # The bytes of /save/large-32.bin.
-LARGE = 32 * 1024 * 1024
+LARGE = 32 * MIB
+ENDED = ("Completed", "Cancelled", "Interrupted")
 
 # A link of the page /downloads.html: the name and the content of its file.
 LINKS = {
@@ -37,8 +40,15 @@ def latest(app: App) -> dict[str, Any]:
 
 
 def wait_for(app: App, state: str) -> dict[str, Any]:
-    wait_until(lambda: latest(app)["state"] == state, f"a download that is {state}")
-    return latest(app)
+    """Waits until the latest download is in this state, or has ended in another."""
+
+    def settled() -> dict[str, Any] | None:
+        download = latest(app)
+        return download if download["state"] in (state, *ENDED) else None
+
+    download = wait_until(settled, f"a download that is {state}")
+    assert download["state"] == state, download
+    return download
 
 
 def content(download: dict[str, Any]) -> bytes:
@@ -50,25 +60,27 @@ def start_large(app: App) -> None:
     app.call("site_slow", on=True)
     app.set(largeUrl=f"{app.site}/save/large-32.bin")
     app.invoke("download_large")
-    wait_for(app, "InProgress")
     wait_for_more(app)
 
 
 def wait_for_more(app: App) -> None:
+    received = wait_for(app, "InProgress")["receivedBytes"]
+    wait_until(lambda: wait_for(app, "InProgress")["receivedBytes"] > received, "more of the file")
+
+
+def pause(app: App, seconds: float) -> int:
+    """Pauses the download and lets it go on. Returns how many bytes that has brought."""
     received = latest(app)["receivedBytes"]
-    wait_until(lambda: latest(app)["receivedBytes"] > received, "more of the file")
+    app.invoke("pause_latest")
+    wait_for(app, "Paused")
+    time.sleep(seconds)
+    app.invoke("resume_latest")
+    wait_for_more(app)
+    return latest(app)["receivedBytes"] - received
 
 
-def pause_and_go_on(app: App, times: int, pause: float) -> None:
+def expect_whole(app: App) -> None:
     """Every part has to end up in its place: the file is the alphabet over and over."""
-    start_large(app)
-    for _ in range(times):
-        app.invoke("pause_latest")
-        wait_for(app, "Paused")
-        time.sleep(pause)
-        app.invoke("resume_latest")
-        wait_for(app, "InProgress")
-        wait_for_more(app)
     # What a pause leaves behind has to spare the download that goes on.
     time.sleep(1)
     app.call("site_slow", on=False)
@@ -117,36 +129,50 @@ def test_app_decides_on_a_download(app: App, mode: str) -> None:
 
 def test_cancelled_download_leaves_no_file(app: App) -> None:
     open_downloads(app)
+    start = time.time()
     start_large(app)
     app.invoke("cancel_latest")
-    path = Path(wait_for(app, "Cancelled")["path"])
-    wait_until(lambda: not path.exists(), "the file to go", timeout=3)
+    folder = Path(wait_for(app, "Cancelled")["path"]).parent
+
+    # An engine may keep a part under a name of its own.
+    def left() -> list[str]:
+        return [entry.name for entry in os.scandir(folder) if entry.stat().st_mtime >= start]
+
+    wait_until(lambda: not left(), "the file to go", timeout=3)
 
 
 @both_modes
-def test_paused_download_goes_on(app: App, mode: str) -> None:
+def test_paused_download_waits_and_goes_on(app: App, mode: str) -> None:
     open_downloads(app, mode)
-    pause_and_go_on(app, times=1, pause=1)
+    start_large(app)
+    # The site would send 8 MiB in this time. An engine may still take what was on its way.
+    assert pause(app, seconds=5) < 4 * MIB
+    expect_whole(app)
 
 
 def test_download_goes_on_after_several_pauses(app: App) -> None:
     open_downloads(app)
-    pause_and_go_on(app, times=3, pause=1)
+    start_large(app)
+    for _ in range(3):
+        pause(app, seconds=1)
+    expect_whole(app)
 
 
 def test_download_goes_on_right_after_a_pause(app: App) -> None:
     open_downloads(app)
-    pause_and_go_on(app, times=1, pause=0)
+    start_large(app)
+    pause(app, seconds=0)
+    expect_whole(app)
 
 
 @both_modes
 def test_failed_download_can_be_tried_again(app: App, mode: str) -> None:
     open_downloads(app, mode)
-    # The screen saves from a host that is not there, and tries again once.
+    # The site is down for the first try of the screen, and back for the second.
     app.invoke("retry")
     wait_until(lambda: app.screen["verdicts"]["retry"] != "unknown", "the verdict")
-    assert app.screen["verdicts"]["retry"] == "pass", app.screen["details"]["retry"]
-    assert [download["state"] for download in app.screen["downloads"]] == ["Interrupted", "Interrupted"]
+    assert [download["state"] for download in app.screen["downloads"]] == ["Interrupted", "Completed"]
+    assert content(latest(app)) == (SITE_FILES / "page.pdf").read_bytes()
 
 
 def test_download_ends_with_its_profile(app: App) -> None:

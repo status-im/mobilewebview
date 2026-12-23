@@ -78,6 +78,10 @@ QString TestSite::otherUrl() const
 void TestSite::serve(QTcpSocket *socket)
 {
     connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+    if (m_down) {
+        socket->abort();
+        return;
+    }
     const auto request = std::make_shared<QByteArray>();
     connect(socket, &QTcpSocket::readyRead, this, [this, socket, request]() {
         request->append(socket->readAll());

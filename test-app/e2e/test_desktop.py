@@ -26,6 +26,23 @@ def test_page_is_seen_where_its_item_is(app: App, desktop: Desktop) -> None:
     wait_until(lambda: not any(map(is_magenta, desktop.colours(place, inside))), "the page to go")
 
 
+def test_hidden_view_comes_back_as_it_was(app: App, desktop: Desktop) -> None:
+    app.open("rendering")
+    app.go("/colour/ff00ff")
+    place = app.view["place"]
+
+    def page_is_seen() -> bool:
+        return is_magenta(desktop.colours(place, [(0.5, 0.5)])[0])
+
+    wait_until(page_is_seen, "the page on the screen")
+    app.js("(window.mark = 'kept', true)")
+    app.set(viewHidden=True)
+    wait_until(lambda: not page_is_seen(), "the page to go")
+    app.set(viewHidden=False)
+    wait_until(page_is_seen, "the page to come back")
+    assert app.js("window.mark") == "kept"
+
+
 def test_dialog_of_the_app_lies_over_the_page(app: App, desktop: Desktop) -> None:
     app.open("rendering")
     app.go("/colour/ff00ff")
@@ -77,12 +94,13 @@ def click_for_dialog(app: App, desktop: Desktop, element: str, x: float) -> None
     time.sleep(1)
 
 
-def test_person_answers_a_question_of_the_page(app: App, desktop: Desktop) -> None:
+@pytest.mark.parametrize(("question", "answer"), [("alert", "closed"), ("confirm", "true"), ("prompt", "me")])
+def test_person_answers_a_question_of_the_page(app: App, desktop: Desktop, question: str, answer: str) -> None:
     app.open("navigation")
     app.go("/form.html")
-    click_for_dialog(app, desktop, "confirm", x=0.5)
+    click_for_dialog(app, desktop, question, x=0.5)
     desktop.type("\r")
-    wait_until(lambda: app.js(ANSWER) == "true", "the answer in the page", timeout=10)
+    wait_until(lambda: app.js(ANSWER) == answer, "the answer in the page", timeout=10)
 
 
 def test_person_chooses_a_file(app: App, desktop: Desktop, tmp_path: Path) -> None:

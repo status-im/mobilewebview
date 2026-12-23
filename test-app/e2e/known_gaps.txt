@@ -1,5 +1,5 @@
 # What an engine does not do yet, though it should. Such a scenario still runs
-# and has to fail: once it passes, its line has to go.
+# and one of its checks has to fail: once it passes, its line has to go.
 #
 # platform | scenario | reason
 macos | test_zoom_stays_after_a_reload | the zoom is a style of the current page and goes with it
@@ -11,9 +11,12 @@ macos | test_cancelled_download_leaves_no_file | the part that had arrived stays
 macos | test_download_goes_on_after_several_pauses | from the second pause on the system asks for the wrong part, and the finished file has a hole
 macos | test_download_goes_on_right_after_a_pause | half a second after a pause its end stops the transfer that goes on already
 macos | test_view_goes_on_after_its_page_has_crashed | the app does not hear of it
-macos | test_person_answers_a_question_of_the_page | confirm() answers false and asks nobody
+macos | test_person_answers_a_question_of_the_page[alert-closed] | alert() shows nothing
+macos | test_person_answers_a_question_of_the_page[confirm-true] | confirm() answers false and asks nobody
+macos | test_person_answers_a_question_of_the_page[prompt-me] | prompt() answers null and asks nobody
 macos | test_person_chooses_a_file | the file chooser is cancelled at once
-macos | test_other_site_is_not_heard_after_the_app_opens_it | every site that the view shows is added to those given to installMessageBridge()
-macos | test_other_site_is_not_heard_after_a_link | every site that the view shows is added to those given to installMessageBridge()
-windows | test_other_site_is_not_heard_after_the_app_opens_it | every site that the view shows is added to those given to installMessageBridge()
-windows | test_other_site_is_not_heard_after_a_link | every site that the view shows is added to those given to installMessageBridge()
+macos | test_app_gets_the_value_of_a_script[True] | true comes as the number 1
+macos | test_other_site_is_not_heard_after_the_app_opens_it | loadUrl() puts the site it opens in the place of those given to installMessageBridge()
+macos | test_other_site_is_not_heard_after_a_link | the site that a link leads to joins those given to installMessageBridge()
+windows | test_other_site_is_not_heard_after_the_app_opens_it | loadUrl() puts the site it opens in the place of those given to installMessageBridge()
+windows | test_other_site_is_not_heard_after_a_link | the site that a link leads to joins those given to installMessageBridge()

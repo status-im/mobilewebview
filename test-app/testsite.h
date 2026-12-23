@@ -25,6 +25,8 @@ class TestSite : public QObject
     Q_OBJECT
     Q_PROPERTY(QString url READ url CONSTANT)
     Q_PROPERTY(QString otherUrl READ otherUrl CONSTANT)
+    /// A site that is down hangs up on every request.
+    Q_PROPERTY(bool down MEMBER m_down)
 
 public:
     explicit TestSite(QObject *parent = nullptr);
@@ -48,4 +50,5 @@ private:
     QTcpServer *m_server = nullptr;
     QJsonArray m_requests;
     bool m_slow = true;
+    bool m_down = false;
 };

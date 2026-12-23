@@ -1,6 +1,22 @@
 """Scripts of the app in a page, and calls between them over a WebChannel."""
 
-from testapp import App, wait_until
+import json
+
+import pytest
+from testapp import App, AppError, wait_until
+
+
+@pytest.mark.parametrize("value", [2, 0.5, "text", True, None])
+def test_app_gets_the_value_of_a_script(app: App, value: object) -> None:
+    app.open("navigation")
+    result = app.call("eval_js", script=json.dumps(value)).get("value")
+    assert (type(result), result) == (type(value), value)
+
+
+def test_app_gets_the_error_of_a_script(app: App) -> None:
+    app.open("navigation")
+    with pytest.raises(AppError, match="broken"):
+        app.call("eval_js", script="throw new Error('broken')")
 
 
 def test_page_and_app_call_each_other(app: App) -> None:

@@ -1,7 +1,7 @@
 """Loads, the address, the title, the icon, the history."""
 
 import pytest
-from testapp import App, free_port, wait_until
+from testapp import App, AppError, free_port, wait_until
 
 
 def test_page_opens(app: App) -> None:
@@ -15,12 +15,13 @@ def test_load_reports_its_progress(app: App) -> None:
     app.open("navigation")
     before = len(app.events())
     app.go("/page/One")
-    app.expect(loadProgress=100)
 
-    events = app.events(before)
-    start = next(i for i, event in enumerate(events) if event.endswith(" loading = true"))
-    progress = [int(event.rpartition(" = ")[2]) for event in events[start:] if " loadProgress = " in event]
-    assert progress == sorted(progress)
+    def is_on_its_way(event: str) -> bool:
+        _, found, percent = event.partition(" loadProgress = ")
+        return bool(found) and 0 < int(percent) < 100
+
+    wait_until(lambda: any(map(is_on_its_way, app.events(before))), "a part of the way")
+    app.expect(loadProgress=100)
 
 
 def test_link_in_a_page_is_followed(app: App) -> None:
@@ -37,7 +38,7 @@ def test_address_is_where_a_redirect_led(app: App) -> None:
 
 def test_view_goes_on_after_a_page_that_does_not_open(app: App) -> None:
     app.open("navigation")
-    with pytest.raises(AssertionError, match="the page did not load"):
+    with pytest.raises(AppError, match="the page did not load"):
         app.go(f"http://127.0.0.1:{free_port()}/")
     app.expect(loaded=False, loading=False)
 

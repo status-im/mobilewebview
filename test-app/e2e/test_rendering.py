@@ -23,10 +23,15 @@ def test_snapshot_shows_the_page(app: App) -> None:
     wait_until(lambda: is_magenta(app.colour(snapshot)), "the page in the snapshot")
 
 
+# A page behind the window of another program is hidden all the time.
+@pytest.mark.desktop
 def test_page_rests_behind_a_dialog_of_the_app(app: App) -> None:
+    def wait_for_visibility(state: str) -> None:
+        wait_until(lambda: app.js("document.visibilityState") == state, f"a {state} page")
+
     app.open("rendering")
-    shown = app.js("document.visibilityState")
+    wait_for_visibility("visible")
     app.invoke("open_dialog")
-    wait_until(lambda: app.js("document.visibilityState") == "hidden", "the page to rest")
+    wait_for_visibility("hidden")
     app.invoke("close_dialog")
-    wait_until(lambda: app.js("document.visibilityState") == shown, "the page to come back")
+    wait_for_visibility("visible")

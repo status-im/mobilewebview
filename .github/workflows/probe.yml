@@ -60,7 +60,7 @@ jobs:
         run: python3 trials/phone_probe.py ios trials/phone_ios.sh results
       - name: Run the scenarios
         run: |
-          uv run --directory test-app/e2e pytest -v --desktop -m "not desktop" --app="$PWD/trials/phone_ios.sh" --results="$PWD/results/e2e" || echo "SCENARIOS FAILED"
+          uv run --directory test-app/e2e pytest -v --app="$PWD/trials/phone_ios.sh" --results="$PWD/results/e2e" || echo "SCENARIOS FAILED"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -120,12 +120,10 @@ jobs:
         run: python3 trials/phone_probe.py android trials/phone_android.sh results
       - name: Run the scenarios
         run: |
-          # The process id of the app is one of the emulator.
-          sed -i 's/os.kill(self._pid, signal.SIGTERM)/self._process.terminate()/' test-app/e2e/testapp.py
           bash trials/phone_emulator.sh
-          uv run --directory test-app/e2e pytest -v --desktop -m "not desktop" --ignore=test_media.py --app="$PWD/trials/phone_android.sh" --results="$PWD/results/e2e" || echo "SCENARIOS FAILED"
+          uv run --directory test-app/e2e pytest -v --ignore=test_media.py --app="$PWD/trials/phone_android.sh" --results="$PWD/results/e2e" || echo "SCENARIOS FAILED"
           bash trials/phone_emulator.sh
-          uv run --directory test-app/e2e pytest -v --desktop test_media.py --app="$PWD/trials/phone_android.sh" --results="$PWD/results/e2e-media" || echo "SCENARIOS FAILED"
+          uv run --directory test-app/e2e pytest -v test_media.py --app="$PWD/trials/phone_android.sh" --results="$PWD/results/e2e-media" || echo "SCENARIOS FAILED"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

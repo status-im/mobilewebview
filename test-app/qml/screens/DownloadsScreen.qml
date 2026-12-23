@@ -179,6 +179,7 @@ ScreenScaffold {
         if (_downloadTest)
             _downloadTest.ensureDownloadsDir()
     }
+    Component.onDestruction: _site.down = false
 
     onOffTheRecordChanged: root._bridgeReady = false
     onStorageNameChanged: root._bridgeReady = false
@@ -366,11 +367,13 @@ ScreenScaffold {
         }
 
         if (scenario === "retry") {
-            // First terminal should be Interrupted; retry emits a new Request (separate entry).
-            if (st === MobileWebViewDownload.Interrupted && !root._retryWatch) {
+            _site.down = false
+            if (st === MobileWebViewDownload.Interrupted) {
+                // A retry emits a new Request, see noteRetryChild().
                 root._retryWatch = entry
                 Qt.callLater(function() { entry.download.retry() })
-                return
+            } else {
+                setVerdict("retry", "fail", "expected Interrupted, got " + stateName(st))
             }
             return
         }
@@ -473,8 +476,9 @@ ScreenScaffold {
         setVerdict("retry", "unknown", "running…")
         root._retryWatch = null
         pendingScenario = "retry"
-        // Unresolvable host → Interrupted after accept.
-        root.webView.downloadUrl("https://mwv-download-retry.invalid/missing.bin", "retry.bin")
+        // Interrupted after accept; the site is back before the retry.
+        _site.down = true
+        root.webView.downloadUrl(root.smallUrl, "retry.pdf")
     }
 
     function startProfileCancel() {
@@ -500,12 +504,12 @@ ScreenScaffold {
         download.accept(dest)
         entry.path = dest
         download.finished.connect(function() {
-            if (isTerminalState(download.state)) {
-                // New Request was emitted — that is the retry contract (network may still fail).
-                setVerdict("retry", "pass",
-                           "new Request id=" + download.downloadId
-                           + " state=" + stateName(download.state))
-                root._retryWatch = null
+            root._retryWatch = null
+            if (download.state === MobileWebViewDownload.Completed) {
+                var check = evaluateCompleted(entry)
+                setVerdict("retry", check.ok ? "pass" : "fail", "retried: " + check.detail)
+            } else {
+                setVerdict("retry", "fail", "the retry ended as " + stateName(download.state))
             }
         })
         return true
@@ -663,7 +667,7 @@ ScreenScaffold {
             }
             AppButton {
                 Layout.fillWidth: true
-                label: "Retry (bad host)"
+                label: "Retry (site down)"
                 onClicked: root.startRetry()
             }
             AppButton {

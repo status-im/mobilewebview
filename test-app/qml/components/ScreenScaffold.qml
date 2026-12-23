@@ -204,7 +204,7 @@ Item {
 
                         Item {
                             id: contentSlot
-                            width: parent.width
+                            width: contentColumn.width - contentColumn.leftPadding - contentColumn.rightPadding
                             implicitHeight: root.contentFillsViewport
                                 ? Math.max(0, contentFlickable.height - contentColumn.topPadding - contentColumn.bottomPadding)
                                 : childrenRect.height
