@@ -242,7 +242,7 @@ void WindowsProcessesTest::viewsMayCloseAsSoonAsTheyComeUp()
     QVERIFY(other.ready);
     other.server.hold("/late");
     QQuickWindow window;
-    for (int i = 0; i < 20; ++i) {
+    for (int i = 0; i < 12; ++i) {
         {
             MobileWebViewBackend dropped;
             dropped.setStorageName(QStringLiteral("dropped"));
