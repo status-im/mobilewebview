@@ -268,9 +268,9 @@ public:
     }
 
     // Whether the n-th page is on show, and all it has called so far was heard and answered.
-    bool servesPage(int n)
+    bool servesPage(int n, int timeout = 10000)
     {
-        if (!waitFor([&]() { return m_pages == n; }) || !pageKeepsCalling(m_backend))
+        if (!waitFor([&]() { return m_pages == n; }, timeout) || !pageKeepsCalling(m_backend))
             return false;
         const int made = callsMade(m_backend);
         return waitFor([&]() { return m_calls >= made; }, 5000) && m_pages == n && wrong.isEmpty()
@@ -696,7 +696,8 @@ void MobileWebViewE2ETest::pagesInAHurryAreHeardAsWell()
 
     backend.loadUrl(QUrl(first.origin() + QStringLiteral("/hop?12,") + second.origin()));
 
-    QVERIFY2(app.servesPage(13), qPrintable(app.state()));
+    // Now and then macOS takes 5 s to give the process of another site access to the fonts.
+    QVERIFY2(app.servesPage(13, 60000), qPrintable(app.state()));
 }
 
 void MobileWebViewE2ETest::pageThatWritesItselfAnewIsHeard()

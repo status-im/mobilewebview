@@ -84,9 +84,14 @@ static int run(QObject &test, const QStringList &functions = {})
     const int failed = QTest::qExec(&test, QStringList{QStringLiteral("live"), QStringLiteral("-o"),
                                                        path + QStringLiteral(",txt")} + functions);
     QFile log(path);
+    QByteArray before;
     if (log.open(QIODevice::ReadOnly))
-        for (const QByteArray &line : log.readAll().split('\\n'))
-            __android_log_write(ANDROID_LOG_INFO, "LIVE", line.constData());
+        for (const QByteArray &line : log.readAll().split('\\n')) {
+            // Hundreds of equal warnings in a row push the verdict out of the log.
+            if (line != before)
+                __android_log_write(ANDROID_LOG_INFO, "LIVE", line.constData());
+            before = line;
+        }
     return failed;
 }
 

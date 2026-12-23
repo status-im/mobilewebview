@@ -17,12 +17,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {code: after, loop: many, runs: 60, part: 1}
-          - {code: after, loop: many, runs: 60, part: 2}
-          - {code: after, loop: one, runs: 60, part: 1}
-          - {code: after, loop: one, runs: 60, part: 2}
-          - {code: before, loop: many, runs: 20, part: 1}
-          - {code: before, loop: one, runs: 20, part: 1}
+          - {code: after, loop: many, runs: 100, part: 1}
+          - {code: after, loop: many, runs: 100, part: 2}
+          - {code: after, loop: many, runs: 100, part: 3}
     name: ${{ matrix.code }}, ${{ matrix.loop }} loop(s) (${{ matrix.part }})
     runs-on: macos-latest
     timeout-minutes: 30
