@@ -1479,6 +1479,43 @@ void userAgent(View &v)
     show("own again");
 }
 
+// Does the engine go to https by itself, and what does a program see of it?
+void upgrades(View &v)
+{
+    const auto show = [&](const char *name, const QString &url) {
+        scene(name);
+        go(v, url);
+        settle(400);
+        say(QStringLiteral("shown: %1 | %2 | %3").arg(source(v), documentTitle(v),
+            compact(page(v, QStringLiteral("(document.body ? document.body.innerText : '').slice(0, 60)")))));
+    };
+    show("http page of a public site", QStringLiteral("http://www.example.com/"));
+    show("http page of a site without https", QStringLiteral("http://http.badssl.com/"));
+
+    ComPtr<ICoreWebView2_22> web22;
+    v.web.As(&web22);
+    web22->AddWebResourceRequestedFilterWithRequestSourceKinds(L"*", COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT, COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_DOCUMENT);
+    EventRegistrationToken token = {};
+    v.web->add_WebResourceRequested(Callback<ICoreWebView2WebResourceRequestedEventHandler>([](ICoreWebView2 *, ICoreWebView2WebResourceRequestedEventArgs *args) -> HRESULT {
+        ComPtr<ICoreWebView2WebResourceRequest> request;
+        args->get_Request(&request);
+        LPWSTR uri = nullptr;
+        request->get_Uri(&uri);
+        say(QStringLiteral("asked for ") + take(uri));
+        const QByteArray html = "<title>given</title>by the program";
+        ComPtr<IStream> body;
+        body.Attach(SHCreateMemStream(reinterpret_cast<const BYTE *>(html.constData()), UINT(html.size())));
+        ComPtr<ICoreWebView2WebResourceResponse> response;
+        environment->CreateWebResourceResponse(body.Get(), 200, L"OK", L"Content-Type: text/html", &response);
+        args->put_Response(response.Get());
+        return S_OK;
+    }).Get(), &token);
+    show("http page that the program answers", QStringLiteral("http://www.example.com/again"));
+    show("in another script", QStringLiteral("http://www.xn--bcher-kva.example.com/"));
+    show("on a port", QStringLiteral("http://www.example.com:8080/"));
+    show("https page that the program answers", QStringLiteral("https://www.example.com/more"));
+}
+
 void deaths(View &v)
 {
     scene("renderer crash");
@@ -1820,6 +1857,7 @@ int main(int argc, char **argv)
     part("pdf", [&] { pdf(*v); });
     part("parked", [&] { parked(*v); });
     part("leftovers", [&] { privateLeftovers(); });
+    part("upgrades", [&] { upgrades(*v); });
     part("deaths", [&] { deaths(*v); });
     scene("end");
     v->receivers.clear();
