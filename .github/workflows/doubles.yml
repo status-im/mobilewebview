@@ -17,8 +17,10 @@ jobs:
       fail-fast: false
       matrix:
         api: [35, 36]
-        variant: [final, first version, no guard, question alone, names alone]
+        variant: [final, first version, late copies, "late copies, no names", early copies, "early copies, no names"]
     name: android ${{ matrix.api }}, ${{ matrix.variant }}
+    env:
+      MODE: ${{ contains(matrix.variant, 'copies') && 'opens' || 'live' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -41,7 +43,7 @@ jobs:
           echo "$RUNNER_TEMP/qt/6.11.0/gcc_64/bin" >> "$GITHUB_PATH"
       - name: Build the app
         run: |
-          python3 trials/doubles/prepare.py "${{ matrix.variant }}" ${{ matrix.api }}
+          python3 trials/doubles/prepare.py "${{ matrix.variant }}" "$MODE" ${{ matrix.api }}
           git diff HEAD --stat -- mobilewebview | cat
           make build TARGET_OS=android-emulator
       - name: Let the emulator use KVM

@@ -24,9 +24,9 @@ public final class ScriptGuardTest {
 
         scripts = ScriptGuard.later(SCRIPTS);
         TestAssert.assertEquals(3, scripts.size());
-        TestAssert.assertEquals("first();\n;let __mwvScript0=1;", scripts.get(0));
-        TestAssert.assertEquals("second(); // the end\n;let __mwvScript1=1;", scripts.get(1));
-        TestAssert.assertEquals("third()\n;let __mwvScript2=1;", scripts.get(2));
+        TestAssert.assertEquals("first();\n;let __mwvScript0;", scripts.get(0));
+        TestAssert.assertEquals("second(); // the end\n;let __mwvScript1;", scripts.get(1));
+        TestAssert.assertEquals("third()\n;let __mwvScript2;", scripts.get(2));
 
         TestAssert.assertEquals(0, ScriptGuard.later(Collections.emptyList()).size());
         System.out.println("ScriptGuardTest passed");

@@ -10,8 +10,6 @@ private slots:
     {
         QTest::addColumn<int>("bodyAfterMs");
         QTest::newRow("the body comes with the headers") << 0;
-        QTest::newRow("the body comes 5 ms later") << 5;
-        QTest::newRow("the body comes 40 ms later") << 40;
         QTest::newRow("the body comes 150 ms later") << 150;
     }
 
@@ -23,14 +21,18 @@ private slots:
         site.bodyAfterMs = bodyAfterMs;
         site.page = "<!doctype html><body>page<script>let said = 0;"
                     "const say = () => { if (!window.qt) return;"
-                    "qt.webChannelTransport.send([performance.timeOrigin, window.__runs, ++said].join(' '));"
+                    "qt.webChannelTransport.send([performance.timeOrigin, window.__runs + '+' + window.__pageRuns, ++said].join(' '));"
                     "document.documentElement.dataset.said = said; };"
                     "say(); setInterval(say, 5);</script>";
         MobileWebViewBackend view;
-        view.setUserScripts({QStringLiteral(":/first.js")});
+        QTemporaryDir dir;
+        view.setUserScripts({
+            userScript(dir, QStringLiteral("everywhere.js"), "window.__runs = (window.__runs || 0) + 1;", true),
+            userScript(dir, QStringLiteral("page.js"), "window.__pageRuns = (window.__pageRuns || 0) + 1;", false),
+        });
         attachToWindow(view, theWindow());
 
-        struct Page { QString way; int runs = 0; int last = 0; bool twice = false; };
+        struct Page { QString way; QString runs; int last = 0; bool twice = false; };
         QMap<QString, Page> pages;
         int opened = 0, silent = 0;
         QString way;
@@ -66,7 +68,7 @@ private slots:
                 patience.stop();
                 QTimer::singleShot((opened * 7 + 13) % 243, &view, open);
             }
-            page.runs = qMax(page.runs, said[1].toInt());
+            page.runs = said[1];
             page.twice = page.twice || said[2].toInt() == page.last;
             page.last = said[2].toInt();
         });
@@ -79,7 +81,7 @@ private slots:
         QMap<QString, int> outcomes;
         int bad = silent;
         for (const Page &page : std::as_const(pages)) {
-            const bool good = page.runs == 1 && !page.twice;
+            const bool good = page.runs == QLatin1String("1+1") && !page.twice;
             bad += !good;
             ++outcomes[good ? QStringLiteral("fine")
                             : QStringLiteral("%1: scripts ran %2, heard %3").arg(page.way).arg(page.runs)

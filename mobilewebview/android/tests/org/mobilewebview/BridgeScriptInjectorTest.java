@@ -19,6 +19,7 @@ public final class BridgeScriptInjectorTest {
         scriptsWaitForThePageWhenTheWebViewRefusesOne();
         aPageThatBeganWithoutTheScriptsGetsThemOnce();
         anAnswerAboutAPageLeftBehindRunsNothing();
+        aPageRunsTheScriptsOnceWhenThoseOfThePageBeforeItLandThere();
         aPageRunsTheScriptsOnceWhenThePageBeforeItIsReportedLate();
         newScriptsReplaceTheOldOnes();
         emptyScriptsAreLeftOut();
@@ -119,6 +120,20 @@ public final class BridgeScriptInjectorTest {
         host.pages.open();
         begins(injector);
         host.pages.answer();
+
+        TestAssert.assertEquals(ALL, ran(host));
+    }
+
+    private static void aPageRunsTheScriptsOnceWhenThoseOfThePageBeforeItLandThere() {
+        FakeBridgeInjectorHost host = new FakeBridgeInjectorHost();
+        BridgeScriptInjector injector = new BridgeScriptInjector(host);
+        host.pages.open();
+        injector.configureInjectionMode();
+        injector.injectOnce(ScriptInjectionPhase.ON_PAGE_COMMIT_VISIBLE);
+
+        host.pages.commit();
+        host.pages.answer();
+        host.pages.start();
 
         TestAssert.assertEquals(ALL, ran(host));
     }

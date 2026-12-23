@@ -19,7 +19,7 @@ final class FakePages extends WebView {
     private static final Pattern NAMES = Pattern.compile("\\[([\\d,]*)\\]\\.forEach\\(.*window,'(\\w+)'\\+i");
     private static final Pattern AGAIN = Pattern.compile(
         "if\\(typeof (\\w+)==='number'\\)\\(function\\(\\)\\{(.*)\n\\}\\)\\.call\\(window\\);");
-    private static final Pattern NAMED = Pattern.compile("(.*)\n;(let|function) (\\w+)(=1;|\\(\\)\\{\\})");
+    private static final Pattern NAMED = Pattern.compile("(.*)\n;(let|function) (\\w+)(=1;|;|\\(\\)\\{\\})");
 
     boolean refusesDocumentStartScripts = false;
     /** How many scripts the pages refused. */
@@ -33,14 +33,24 @@ final class FakePages extends WebView {
 
     /** A new page; the document-start scripts run with it. */
     void open() {
+        commit();
+        start();
+    }
+
+    /** A new page that has yet to begin: it has no root element. */
+    void commit() {
         mPage = new Scope(false);
+    }
+
+    /** The page on show begins, and the document-start scripts run. */
+    void start() {
         documentStartScripts().forEach(mPage::run);
     }
 
     /** The page calls document.open(): what ran is gone, what it declared is not. */
     void beginAnew() {
         mPage.ran.clear();
-        documentStartScripts().forEach(mPage::run);
+        start();
     }
 
     /** The scripts the page on show has run, in order, without what ScriptGuard adds to them. */
@@ -100,15 +110,15 @@ final class FakePages extends WebView {
                     mDeclared.put(names.group(2) + number, "property");
                 }
             } else if (again.matches()) {
-                if ("let".equals(mDeclared.get(again.group(1)))) {
+                if ("let=1;".equals(mDeclared.get(again.group(1)))) {
                     ran.add(again.group(2));
                 }
             } else if (named.matches()) {
-                final String kind = named.group(2);
-                final String before = mDeclared.putIfAbsent(named.group(3), kind);
-                if (before == null || (before + kind).equals("functionfunction")) {
+                final boolean isFunction = named.group(2).equals("function");
+                final String before = mDeclared.putIfAbsent(named.group(3), named.group(2) + named.group(4));
+                if (before == null || isFunction && before.startsWith("function")) {
                     ran.add(named.group(1));
-                } else if (kind.equals("let")) {
+                } else if (!isFunction || ran.contains(named.group(1))) {
                     ++refused;
                 } else {
                     throw new IllegalStateException("refused, but its variables stay declared: " + script);
