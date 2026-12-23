@@ -12,6 +12,7 @@ private slots:
     void testNormalizeScriptPath();
     void testExtractUserScriptPath_data();
     void testExtractUserScriptPath();
+    void parseUserScriptsCoversVariants();
 };
 
 void UserScriptUtilsTest::testNormalizeScriptPath_data()
@@ -71,6 +72,29 @@ void UserScriptUtilsTest::testExtractUserScriptPath()
     QFETCH(QString, expectedPath);
 
     QCOMPARE(extractUserScriptPath(scriptVariant), expectedPath);
+}
+
+void UserScriptUtilsTest::parseUserScriptsCoversVariants()
+{
+    QVariantMap mapScript;
+    mapScript.insert(QStringLiteral("path"), QUrl(QStringLiteral("qrc:/CustomWebView/js/bootstrap_page.js")));
+    mapScript.insert(QStringLiteral("runOnSubFrames"), true);
+
+    QVariantMap emptyPath;
+    emptyPath.insert(QStringLiteral("path"), QString());
+
+    QVariantList scripts{
+        mapScript,
+        QStringLiteral(":/CustomWebView/js/bootstrap_bridge.js"),
+        emptyPath
+    };
+
+    const QList<UserScriptInfo> parsed = parseUserScripts(scripts);
+    QCOMPARE(parsed.size(), 2);
+    QCOMPARE(parsed[0].path, QStringLiteral(":/CustomWebView/js/bootstrap_page.js"));
+    QCOMPARE(parsed[0].runOnSubFrames, true);
+    QCOMPARE(parsed[1].path, QStringLiteral(":/CustomWebView/js/bootstrap_bridge.js"));
+    QCOMPARE(parsed[1].runOnSubFrames, false);
 }
 
 QTEST_MAIN(UserScriptUtilsTest)

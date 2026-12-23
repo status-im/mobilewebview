@@ -3,6 +3,7 @@
 #if defined(Q_OS_MACOS) || defined(Q_OS_IOS)
 
 #include "userscripts.h"
+#include "../common/bridgemessage.h"
 #include "../common/inlinedownloadcodec.h"
 #include "../common/origin_utils.h"
 #include "../common/userscript_utils.h"
@@ -230,6 +231,10 @@ static std::unique_ptr<WorldContext> createWorldContext()
     // Forward to Qt on the main queue for thread safety
     MobileWebViewBackend *backend = self.owner;
     QString qBody = QString::fromNSString(body);
+    // The page world, used without WKContentWorld, sends the body alone.
+    if (const auto message = parseBridgeMessage(qBody)) {
+        qBody = message->body;
+    }
 
     runOnMainThread(^{
         if (backend)

@@ -7,6 +7,7 @@ Cross-platform native WebView component for Qt/QML applications with WebChannel 
 - **Android** - Uses native Android WebView via JNI
 - **iOS** - Uses WKWebView
 - **macOS** - Uses WKWebView
+- **Windows, Linux** - Builds without an engine yet; `MobileWebViewCapabilities.available` is false
 
 ## Features
 
@@ -20,6 +21,8 @@ Cross-platform native WebView component for Qt/QML applications with WebChannel 
   statics — `isFindSupported()`, `hasNativeFindPanel()`, `isClearSiteDataSupported()` and
   `isInPageMediaPlaybackSupported()`, each mirrored as a property on both the singleton and
   `MobileWebViewBackend`
+- `MobileWebViewCapabilities.available`: whether this machine has an engine at all. Without one a view stays
+  blank and the host should browse with something else
 - Renderer loss survives the app (Android): a dead renderer drops only its WebView, and
   `renderProcessGone(crashed, willRevive)` tells the host. The view comes back with its history when shown
   or reloaded; a load into a dead view starts it fresh, without the old history. A system kill under a shown
@@ -101,12 +104,12 @@ For Android, you need to include the Java sources in your project. The path is e
 
 ```
 MobileWebView/
-├── include/MobileWebView/
-│   └── mobilewebviewbackend.h    # Public API
+├── include/MobileWebView/         # Public API
 ├── src/
 │   ├── common/                    # Platform-independent code
 │   ├── darwin/                    # iOS/macOS implementation (WKWebView)
 │   ├── android/                   # Android implementation (JNI)
+│   ├── unavailable/               # Stands in where there is no engine
 │   └── js/                        # JavaScript bridge scripts
 └── android/                       # Android Java sources
 ```

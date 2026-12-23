@@ -5,6 +5,12 @@
 #include <QJniEnvironment>
 #include <android/api-level.h>
 
+bool MobileWebViewCapabilities::isAvailable()
+{
+    // WebView comes with Android.
+    return true;
+}
+
 bool MobileWebViewCapabilities::isFindSupported()
 {
     // WebView.findAllAsync/clearMatches exist across the whole WebView 113+
