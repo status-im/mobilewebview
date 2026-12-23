@@ -60,10 +60,8 @@ jobs:
       max-parallel: 8
       matrix:
         include:
-          - { name: "times", variant: "", os: windows-2022, show: 1, run: "2 tst_windows_processes viewsMayCloseAsSoonAsTheyComeUp:'before its page comes'" }
-          - { name: "times on latest", variant: "", os: windows-latest, show: 1, run: "2 tst_windows_processes viewsMayCloseAsSoonAsTheyComeUp:'before its page comes'" }
-          - { name: "all rows", variant: "", os: windows-2022, show: 0, run: "6 tst_windows_processes viewsMayCloseAsSoonAsTheyComeUp" }
-          - { name: "all rows on latest", variant: "", os: windows-latest, show: 0, run: "6 tst_windows_processes viewsMayCloseAsSoonAsTheyComeUp" }
+          - { name: "hosts", variant: "", os: windows-2022, show: 0, run: "" }
+          - { name: "hosts on latest", variant: "", os: windows-latest, show: 0, run: "" }
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 28
@@ -85,4 +83,4 @@ jobs:
         env:
           MWV_VARIANT: ${{ matrix.variant }}
           SHOW: ${{ matrix.show }}
-        run: bash trials/repeats/run.sh ${{ matrix.run }}
+        run: if [ -n "${{ matrix.run }}" ]; then bash trials/repeats/run.sh ${{ matrix.run }}; else bash trials/repeats/hosts.sh; fi

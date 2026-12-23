@@ -30,6 +30,7 @@ private slots:
     void htmlTakesThePlaceOfThePageAtItsAddress();
     void addressOfHtmlStillLeadsToTheServer();
     void htmlComesBeforeAServiceWorker();
+    void publicPage();
     void htmlWinsOverTheLoadBefore_data();
     void htmlWinsOverTheLoadBefore();
     void reloadShowsTheHtmlAgain_data();
@@ -349,6 +350,19 @@ void ViewTest::htmlComesBeforeAServiceWorker()
 
     QVERIFY(loadHtml(backend, QStringLiteral("from the host"), server.url("/page")));
     QCOMPARE(shownText(backend), QStringLiteral("from the host"));
+}
+
+// Only for the trials: what does the engine ask for while a page of the web is on show?
+void ViewTest::publicPage()
+{
+    if (!qEnvironmentVariableIsSet("MWV_PUBLIC"))
+        QSKIP("Only by itself");
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    attachToWindow(backend, window);
+    const bool loaded = loadUrl(backend, QUrl(QStringLiteral("https://example.com/")));
+    qInfo() << "ENDS loaded" << loaded << backend.title();
+    QTest::qWait(30000);
 }
 
 void ViewTest::htmlWinsOverTheLoadBefore_data()
