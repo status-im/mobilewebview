@@ -1,6 +1,10 @@
 name: E2E trial
 
-on: workflow_dispatch
+on:
+  push:
+    branches:
+      - ab/issue-38-trials
+    paths: ['test-app/**', 'mobilewebview/src/**', '.github/workflows/e2e-trial.yml']
 
 permissions:
   contents: read
@@ -23,6 +27,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - os: macos-latest
+            part: 1
+            arch: clang_64
+            options: -G Ninja -DCMAKE_OSX_DEPLOYMENT_TARGET=14.4
+            program: build/MobileWebViewTest.app/Contents/MacOS/MobileWebViewTest
           - os: windows-latest
             part: 1
             arch: win64_msvc2022_64
@@ -32,6 +41,11 @@ jobs:
             arch: win64_msvc2022_64
             options: -DMOBILEWEBVIEW_STATIC_LIB=ON
             program: build/bin/Release/MobileWebViewTest.exe
+          - os: macos-latest
+            part: 2
+            arch: clang_64
+            options: -G Ninja -DCMAKE_OSX_DEPLOYMENT_TARGET=14.4
+            program: build/MobileWebViewTest.app/Contents/MacOS/MobileWebViewTest
           - os: windows-latest
             part: 2
             arch: win64_msvc2022_64
@@ -73,6 +87,9 @@ jobs:
       - name: Run in the background
         if: always() && matrix.os == 'macos-latest' && matrix.part == 1
         run: bash trials/background.sh "$PWD/${{ matrix.program }}"
+      - name: Run in the background of Windows
+        if: always() && runner.os == 'Windows' && matrix.part == 1
+        run: uv run --directory test-app/e2e python "$PWD/trials/repeats/background_windows.py" "$PWD/${{ matrix.program }}" "$PWD/results/background"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

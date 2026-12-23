@@ -1,39 +1,30 @@
-diff --git a/mobilewebview/src/darwin/mobilewebviewbackend_darwin.mm b/mobilewebview/src/darwin/mobilewebviewbackend_darwin.mm
-index 2d8c910..0dea184 100644
---- a/mobilewebview/src/darwin/mobilewebviewbackend_darwin.mm
-+++ b/mobilewebview/src/darwin/mobilewebviewbackend_darwin.mm
-@@ -192,8 +192,7 @@ - (WKWebView *)webView:(WKWebView *)webView
-         backend->emitNewWindowRequested(QUrl::fromNSURL(requestedUrl), userInitiated);
-     }
+diff --git a/mobilewebview/src/common/downloadregistry.cpp b/mobilewebview/src/common/downloadregistry.cpp
+index 82fad65..4bee23a 100644
+--- a/mobilewebview/src/common/downloadregistry.cpp
++++ b/mobilewebview/src/common/downloadregistry.cpp
+@@ -142,8 +142,6 @@ void DownloadRegistry::cancelAll()
+         MobileWebViewDownload *download = it.value();
+         if (!download)
+             continue;
+-        if (m_transfer)
+-            m_transfer->cancel(download->downloadId());
+         m_inlineWriter.discard(download->downloadId());
+         download->setCancelled();
+         download->deleteLater();
+diff --git a/mobilewebview/src/darwin/downloaddelegate.mm b/mobilewebview/src/darwin/downloaddelegate.mm
+index 6a9d598..7f47ced 100644
+--- a/mobilewebview/src/darwin/downloaddelegate.mm
++++ b/mobilewebview/src/darwin/downloaddelegate.mm
+@@ -415,6 +415,7 @@ - (void)resumeDownloadId:(uint64_t)downloadId webView:(WKWebView *)webView
  
--    // Returning nil blocks native popup creation. QML handles opening in a new tab.
--    return nil;
-+    return [[WKWebView alloc] initWithFrame:CGRectMake(0, 0, 100, 100) configuration:configuration];
- }
- 
- @end
-@@ -376,7 +375,6 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
-     if (m_downloadDelegate) {
-         // Null owner first so cancel/fail callbacks cannot re-enter the backend.
-         m_downloadDelegate.owner = nullptr;
--        [m_downloadDelegate cancelAll];
-     }
-     if (m_uiDelegate) {
-         m_uiDelegate.owner = nullptr;
-@@ -410,11 +408,9 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
-         m_uiDelegate = nullptr;
- 
-         runOnMainThread(^{
--            [webView stopLoading];
-             [webView removeFromSuperview];
-             webView.navigationDelegate = nil;
-             webView.UIDelegate = nil;
--            [webView release];
-             [delegate release];
-             [downloadDelegate release];
-             [uiDelegate release];
+ - (void)cancelAll
+ {
++    return;
+     NSArray<NSNumber *> *keys = [self.entriesById.allKeys copy];
+     for (NSNumber *key in keys)
+         [self cancelDownloadId:key.unsignedLongLongValue];
 diff --git a/mobilewebview/src/windows/mobilewebviewbackend_windows.cpp b/mobilewebview/src/windows/mobilewebviewbackend_windows.cpp
-index c05042e..c2e5783 100644
+index c05042e..887df27 100644
 --- a/mobilewebview/src/windows/mobilewebviewbackend_windows.cpp
 +++ b/mobilewebview/src/windows/mobilewebviewbackend_windows.cpp
 @@ -229,6 +229,9 @@ void WindowsWebViewPrivate::destroyNativeView()
@@ -46,11 +37,3 @@ index c05042e..c2e5783 100644
      m_page.reset();
      m_viewExists = false;
      m_waiting.clear();
-@@ -272,7 +275,6 @@ void WindowsWebViewPrivate::connectView()
-         m_page->find->onResult = [this](int active, int count) { emit q_ptr->findTextResult(active, count); };
- 
-     on(web, &ICoreWebView2::add_NewWindowRequested, m_guard, [this](ICoreWebView2NewWindowRequestedEventArgs *args) {
--        args->put_Handled(TRUE);
-         const QUrl url(textOf(args, &ICoreWebView2NewWindowRequestedEventArgs::get_Uri));
-         const bool byUser = valueOf(args, &ICoreWebView2NewWindowRequestedEventArgs::get_IsUserInitiated);
-         m_guard.post([this, url, byUser]() { q_ptr->emitNewWindowRequested(url, byUser); });

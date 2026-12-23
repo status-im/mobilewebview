@@ -35,16 +35,14 @@ WINDOW = {"width": 900, "height": 640}
 
 
 def wait_until(check: Callable[[], Any], what: str, timeout: float = TIMEOUT) -> Any:
-    """Asks until the answer is true, and gives it back. While the machine stands still, no time is lost."""
-    left = timeout
+    """Asks until the answer is true, and gives it back."""
+    deadline = time.monotonic() + timeout
     while True:
-        start = time.monotonic()
         answer = check()
         if answer:
             return answer
-        assert left > 0, f"waited {timeout:g} s for {what}, last answer: {answer!r}"
+        assert time.monotonic() < deadline, f"waited {timeout:g} s for {what}, last answer: {answer!r}"
         time.sleep(0.05)
-        left -= min(time.monotonic() - start, 1)
 
 
 def free_port() -> int:
