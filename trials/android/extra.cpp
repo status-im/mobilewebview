@@ -1,3 +1,7 @@
+#include <QCoreApplication>
+#include <QThread>
+#include <QTimer>
+
 // Pages off the list that call the native bridge themselves, past qt.webChannelTransport.
 class PastTheScript : public QObject
 {
@@ -9,7 +13,7 @@ private slots:
         Site listed;
         Site other;
         other.page = "<!doctype html><script>setInterval(() => NativeBridge.postMessage(JSON.stringify("
-                     "{invokeKey: 'guess', data: 'frame: ' + (window.qt ? 'bridge' : 'no bridge')})), 100)</script>";
+                     "{invokeKey: 'guess', data: 'frame: ' + (document.documentElement.dataset.sqBridgeReady ? 'bridge' : 'no bridge')})), 100)</script>";
         listed.page = "<!doctype html><body><iframe src='" + other.origin().toUtf8() + "/'></iframe>";
         QQuickWindow window;
         MobileWebViewBackend view;
@@ -22,27 +26,74 @@ private slots:
         QVERIFY(messages.first().at(0).toString().contains(QStringLiteral("no bridge")));
     }
 
-    void whileAPageArrives()
+    // A message carries the address the view knew when the page called. Does it keep up when
+    // the page calls as early as it can?
+    void callsAtDocumentStart_data()
     {
+        QTest::addColumn<bool>("list");
+        QTest::addColumn<int>("uiThreadSleepsMs");
+        QTest::newRow("list") << true << 0;
+        QTest::newRow("list, busy UI thread") << true << 8;
+        QTest::newRow("list, very busy UI thread") << true << 40;
+        QTest::newRow("no list, very busy UI thread") << false << 40;
+    }
+
+    void callsAtDocumentStart()
+    {
+        QFETCH(bool, list);
+        QFETCH(int, uiThreadSleepsMs);
         Site listed;
         Site other;
-        other.page = "<!doctype html><body><script>let n = 0; const call = () => NativeBridge.postMessage("
-                     "JSON.stringify({invokeKey: 'guess', data: 'other ' + (++n)})); call(); setInterval(call, 1)</script>";
         QQuickWindow window;
         MobileWebViewBackend view;
+        view.setUserScripts({QStringLiteral(":/first.js")});
         attachToWindow(view, window);
-        view.installMessageBridge(QStringLiteral("qt"), {listed.origin()}, QStringLiteral("key"));
+        if (list)
+            view.installMessageBridge(QStringLiteral("qt"), {listed.origin()}, QStringLiteral("key"));
         QSignalSpy messages(&view, &MobileWebViewBackend::webMessageReceived);
-        QStringList heard;
-        for (int round = 0; round < 10; ++round) {
-            view.loadUrl(QUrl(listed.origin() + QLatin1Char('/')));
-            QVERIFY(QTest::qWaitFor([&]() { return view.url().port() == listed.serverPort() && view.loaded(); }, 10000));
+        QTimer load;
+        connect(&load, &QTimer::timeout, this, [uiThreadSleepsMs]() {
+            QNativeInterface::QAndroidApplication::runOnAndroidMainThread([uiThreadSleepsMs]() {
+                QThread::msleep(uiThreadSleepsMs);
+                return QVariant();
+            });
+        });
+        if (uiThreadSleepsMs)
+            load.start(uiThreadSleepsMs + 4);
+
+        const auto show = [&view](const Site &site) {
+            runJs(view, QStringLiteral("location.href = '%1/'").arg(site.origin()));
+            return QTest::qWaitFor([&]() {
+                return runJs(view, QStringLiteral("location.port + document.readyState"))
+                    == QString::number(site.serverPort()) + QLatin1String("complete");
+            }, 10000);
+        };
+        const auto count = [&messages](const char *kind, const Site &site) {
+            int found = 0;
+            for (const QList<QVariant> &message : std::as_const(messages))
+                found += message.at(0).toString().contains(QLatin1String(kind) + QString::number(site.serverPort()));
+            return found;
+        };
+
+        view.loadUrl(QUrl(other.origin() + QLatin1Char('/')));
+        QVERIFY(QTest::qWaitFor([&]() { return view.loaded(); }, 10000));
+        const int visits = 25;
+        int bridged = 0;
+        int directListed = 0;
+        int directOther = 0;
+        for (int visit = 0; visit < visits; ++visit) {
             messages.clear();
-            runJs(view, QStringLiteral("location.href = '%1/'").arg(other.origin()));
-            QVERIFY(QTest::qWaitFor([&]() { return view.url().port() == other.serverPort() && view.loaded(); }, 10000));
-            QTest::qWait(200);
-            heard += QString::number(messages.count());
+            QVERIFY(show(listed));
+            QTest::qWait(60);
+            bridged += count("bridged ", listed);
+            directListed += count("direct ", listed);
+            messages.clear();
+            QVERIFY(show(other));
+            QTest::qWait(60);
+            directOther += count("direct ", other);
         }
-        qInfo().noquote() << "RESULT calls of a page off the list that got through, per visit:" << heard.join(QLatin1Char(' '));
+        qInfo().noquote() << "RESULT of" << visits << "visits: listed page heard" << bridged
+                          << "times over the bridge," << directListed << "times directly; other page heard"
+                          << directOther << "times directly";
     }
 };

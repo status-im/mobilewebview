@@ -22,6 +22,10 @@ live = swap((tests / 'tst_mobilewebview_e2e.mm').read_text(),
              '                        "const send = text => window.qt ? qt.webChannelTransport.send(text)"\n'
              '                        "    : NativeBridge.postMessage(JSON.stringify({invokeKey: \'guess\', data: text}));"'),
             ('qt.webChannelTransport.send(String(++calls))', 'send(String(++calls))'),
+            # Android cannot tell a frame from the page, and gives a file page no bridge at all.
+            ('    QVERIFY(readyPayload.isMainFrame);\n', ''),
+            ('    QVERIFY(ackPayload.isMainFrame);\n', ''),
+            ('QStringLiteral("file://") << false << true;', 'QStringLiteral("file://") << false << false;'),
             ('"qt.webChannelTransport.onmessage = event => shown.got = event.data;"',
              '"if (window.qt) qt.webChannelTransport.onmessage = event => shown.got = event.data;"'))
 live = live[:live.index('#else') if '\n#else' in live else live.index('\nQTEST_')]
@@ -57,6 +61,7 @@ int main(int argc, char **argv)
 ''')
 shutil.copy(here / 'CMakeLists.txt', app)
 shutil.copy(here / 'probe.js', app)
+shutil.copy(here / 'first.js', app)
 shutil.copy(tests / 'e2e_bridge_probe.js', app)
 manifest = app / 'android/AndroidManifest.xml'
 manifest.write_text(swap(manifest.read_text(),
