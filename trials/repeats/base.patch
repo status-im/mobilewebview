@@ -1,5 +1,5 @@
 diff --git a/mobilewebview/src/windows/mobilewebviewbackend_windows.cpp b/mobilewebview/src/windows/mobilewebviewbackend_windows.cpp
-index c692200..a589fb9 100644
+index c692200..9767760 100644
 --- a/mobilewebview/src/windows/mobilewebviewbackend_windows.cpp
 +++ b/mobilewebview/src/windows/mobilewebviewbackend_windows.cpp
 @@ -53,6 +53,7 @@ struct Page
@@ -51,15 +51,8 @@ index c692200..a589fb9 100644
      if (!load(*m_page))
          m_page->navigation.failLoad();
  }
-@@ -744,4 +756,4 @@ MobileWebViewBackendPrivate *createPlatformBackend(MobileWebViewBackend *q)
-     if (MobileWebViewCapabilities::isAvailable())
-         return new WindowsWebViewPrivate(q);
-     return createUnavailableBackend(q);
--}
-+}
-\ No newline at end of file
 diff --git a/mobilewebview/src/windows/webview2view.cpp b/mobilewebview/src/windows/webview2view.cpp
-index 561f8c6..1df7401 100644
+index b14e1e9..eec78c2 100644
 --- a/mobilewebview/src/windows/webview2view.cpp
 +++ b/mobilewebview/src/windows/webview2view.cpp
 @@ -5,10 +5,9 @@
@@ -74,31 +67,32 @@ index 561f8c6..1df7401 100644
  #include <vector>
  
  using Microsoft::WRL::Callback;
-@@ -17,32 +16,13 @@ using Microsoft::WRL::ComPtr;
- namespace {
+@@ -18,33 +17,12 @@ namespace {
  
  using Ready = std::function<void(HRESULT, std::shared_ptr<WebView2View>)>;
--using Created = std::function<void(HRESULT, std::unique_ptr<WebView2View>)>;
--using Holder = std::unique_ptr<WebView2View>;
  
--// A view that closes right after it came up can end the engine of Runtime 131, and
--// every other view with it.
 -constexpr int kYoungMs = 1000;
--// The engine closes a profile with its last view and writes the newest cookies only
--// then: a view that opens it again at once would miss them.
 -constexpr int kProfileHoldMs = 10000;
 +constexpr int kUnusedViewLifeMs = 1000;
  
  QString defaultUserAgent;
  
+-/// An empty view that keeps a profile open, and the views that close once it does.
+-struct Holder
++void shutDefaults(ICoreWebView2Settings9 *settings)
+ {
+-    std::shared_ptr<WebView2View> view;
+-    std::vector<std::shared_ptr<WebView2View>> closing;
+-    bool isReady = false; // or cannot be made
+-};
+-
 -// By the name of the profile.
 -QHash<QString, int> openViews;
 -QHash<QString, std::weak_ptr<Holder>> holders;
 -
 -void shutDefaults(const WebView2View &view)
-+void shutDefaults(ICoreWebView2Settings9 *settings)
- {
--    // A page would get a window of the engine.
+-{
+-    // Otherwise a page gets a window of the engine.
 -    EventRegistrationToken token = {};
 -    view.web->add_NewWindowRequested(Callback<ICoreWebView2NewWindowRequestedEventHandler>(
 -        [](ICoreWebView2 *, ICoreWebView2NewWindowRequestedEventArgs *args) -> HRESULT {
@@ -109,40 +103,25 @@ index 561f8c6..1df7401 100644
  #ifdef QT_DEBUG
      settings->put_AreDevToolsEnabled(TRUE);
  #else
-@@ -86,12 +66,17 @@ HRESULT fill(WebView2View &view, ICoreWebView2Controller *controller)
- Ready onEventLoop(Ready ready)
- {
-     return [ready = std::move(ready)](HRESULT code, const std::shared_ptr<WebView2View> &view) {
--        if (QObject *loop = QCoreApplication::instance())
--            QMetaObject::invokeMethod(loop, [ready, code, view]() { ready(code, view); }, Qt::QueuedConnection);
-+        if (QObject *loop = QCoreApplication::instance()) {
-+            QMetaObject::invokeMethod(loop, [ready, code, view]() {
-+                ready(code, SUCCEEDED(code) ? view : nullptr);
+@@ -91,6 +69,8 @@ Ready onEventLoop(Ready ready)
+         if (QObject *loop = QCoreApplication::instance()) {
+             QMetaObject::invokeMethod(loop, [ready, code, view]() {
+                 ready(code, SUCCEEDED(code) ? view : nullptr);
 +                if (view.use_count() == 1 && view->controller)
 +                    closeLater(view); // nobody took it
-+            }, Qt::QueuedConnection);
-+        }
+             }, Qt::QueuedConnection);
+         }
      };
- }
- 
--void createInEnvironment(ICoreWebView2Environment10 *environment, const WebView2Profile &profile, Created ready)
-+void createInEnvironment(ICoreWebView2Environment10 *environment, const WebView2Profile &profile, Ready ready)
- {
-     ComPtr<ICoreWebView2ControllerOptions> options;
-     HRESULT code = environment->CreateCoreWebView2ControllerOptions(&options);
-@@ -102,10 +87,8 @@ void createInEnvironment(ICoreWebView2Environment10 *environment, const WebView2
- 
-     const auto created = [environment = ComPtr<ICoreWebView2Environment10>(environment), profile,
+@@ -109,8 +89,6 @@ void createInEnvironment(ICoreWebView2Environment10 *environment, const WebView2
                            ready](HRESULT code, ICoreWebView2Controller *controller) {
--        auto view = std::make_unique<WebView2View>();
-+        const auto view = std::make_shared<WebView2View>();
+         const auto view = std::make_shared<WebView2View>();
          view->environment = environment;
 -        view->asked = profile;
 -        view->age.start();
          if (controller)
              code = fill(*view, controller);
          else if (SUCCEEDED(code))
-@@ -116,12 +99,12 @@ void createInEnvironment(ICoreWebView2Environment10 *environment, const WebView2
+@@ -121,7 +99,7 @@ void createInEnvironment(ICoreWebView2Environment10 *environment, const WebView2
                  view->endingFolder = textOf(view->profile.Get(), &ICoreWebView2Profile::get_ProfilePath);
              view->controller->put_IsVisible(FALSE);
              view->controller->put_ShouldDetectMonitorScaleChanges(FALSE); // the backend sets the scale
@@ -151,13 +130,7 @@ index 561f8c6..1df7401 100644
              if (defaultUserAgent.isEmpty())
                  defaultUserAgent = textOf(view->settings.Get(), &ICoreWebView2Settings2::get_UserAgent);
              view->profile->put_DefaultDownloadFolderPath(wide(QDir::toNativeSeparators(WebView2Runtime::waitingDownloadsFolder())));
-         }
--        ready(code, std::move(view));
-+        ready(code, view);
-     };
-     const auto answer = std::make_shared<Answer<ICoreWebView2Controller *>>(created);
-     if (SUCCEEDED(code)) {
-@@ -137,63 +120,6 @@ void createInEnvironment(ICoreWebView2Environment10 *environment, const WebView2
+@@ -142,69 +120,6 @@ void createInEnvironment(ICoreWebView2Environment10 *environment, const WebView2
          answer->give(code, nullptr);
  }
  
@@ -178,68 +151,74 @@ index 561f8c6..1df7401 100644
 -    });
 -}
 -
--// Lets an empty view keep the profile open, unless another view of a host does.
--void holdProfile(const WebView2View &closing)
+-// The engine closes a profile with its last view and writes the newest cookies only
+-// then: a view that opens it again at once would miss them. So an empty view keeps it
+-// open for a while, and the last one waits until that is there.
+-void holdProfile(const std::shared_ptr<WebView2View> &closing)
 -{
--    const QString name = closing.asked.name;
+-    const QString name = closing->asked.name;
 -    std::shared_ptr<Holder> holder = holders.value(name).lock();
 -    if (!holder) {
 -        if (openViews.contains(name))
 -            return;
 -        holder = std::make_shared<Holder>();
 -        holders.insert(name, holder);
--        createInEnvironment(closing.environment.Get(), closing.asked,
--                            [waiting = std::weak_ptr<Holder>(holder)](HRESULT, std::unique_ptr<WebView2View> view) {
--            if (const auto holder = waiting.lock())
--                *holder = std::move(view);
--        });
+-        const auto onCreated = [created = std::weak_ptr<Holder>(holder)](HRESULT, const std::shared_ptr<WebView2View> &view) {
+-            if (const auto ready = created.lock()) {
+-                ready->view = view;
+-                ready->isReady = true;
+-                ready->closing.clear();
+-            }
+-        };
+-        createInEnvironment(closing->environment.Get(), closing->asked, onEventLoop(onCreated));
 -    }
+-    if (!holder->isReady)
+-        holder->closing.push_back(closing);
 -    keep(holder, kProfileHoldMs);
 -}
 -
--// Closes a view that the last owner let go.
--void letGo(WebView2View *released)
+-// Closes a view that no host has any more, at once or a little later.
+-void letGo(std::shared_ptr<WebView2View> view)
 -{
--    std::unique_ptr<WebView2View> view(released);
 -    if (!--openViews[view->asked.name])
 -        openViews.remove(view->asked.name);
 -    if (!QCoreApplication::instance())
 -        return;
+-    // One that closes right after it came up can end the engine of Runtime 131, and
+-    // every other view with it.
+-    if (view->age.elapsed() < kYoungMs)
+-        keep(view, kYoungMs);
 -    if (!view->empty && !view->asked.offTheRecord)
--        holdProfile(*view);
--    if (view->age.elapsed() >= kYoungMs)
+-        holdProfile(view);
+-    if (view.use_count() == 1)
 -        return;
 -    view->controller->put_IsVisible(FALSE);
 -    view->controller->put_ParentWindow(parkingWindow());
--    if (!view->empty) {
--        view->web->put_IsMuted(TRUE);
--        view->web->Navigate(L"about:blank");
--    }
--    keep(std::move(view), kYoungMs);
+-    view->web->put_IsMuted(TRUE);
 -}
 -
  void createOnce(const WebView2Profile &profile, Ready ready)
  {
      WebView2Runtime::withEnvironment(
-@@ -203,14 +129,10 @@ void createOnce(const WebView2Profile &profile, Ready ready)
-                 return;
+@@ -215,15 +130,9 @@ void createOnce(const WebView2Profile &profile, Ready ready)
              }
              createInEnvironment(environment, profile, [ready, used = ComPtr<ICoreWebView2Environment10>(environment)](
--                                                          HRESULT code, std::unique_ptr<WebView2View> view) {
+                                                           HRESULT code, const std::shared_ptr<WebView2View> &view) {
 -                if (FAILED(code)) {
-+                                                          HRESULT code, const std::shared_ptr<WebView2View> &view) {
 +                if (FAILED(code))
                      WebView2Runtime::dropEnvironment(used.Get());
 -                    ready(code, nullptr);
 -                    return;
 -                }
 -                ++openViews[view->asked.name];
--                ready(code, std::shared_ptr<WebView2View>(view.release(), letGo));
+-                ready(code, std::shared_ptr<WebView2View>(view.get(), [owned = view](WebView2View *) mutable {
+-                    letGo(std::move(owned));
+-                }));
 +                ready(code, view);
              });
          });
  }
-@@ -229,6 +151,20 @@ WebView2View::~WebView2View()
+@@ -242,6 +151,20 @@ WebView2View::~WebView2View()
      controller->Close();
  }
  
@@ -260,15 +239,8 @@ index 561f8c6..1df7401 100644
  void createWebView2(const WebView2Profile &profile, Ready ready)
  {
      createOnce(profile, [profile, ready](HRESULT code, std::shared_ptr<WebView2View> view) {
-@@ -274,4 +210,4 @@ void withDefaultUserAgent(std::function<void(const QString &)> known)
-         for (const auto &known : std::exchange(waiting, {}))
-             known(defaultUserAgent);
-     });
--}
-+}
-\ No newline at end of file
 diff --git a/mobilewebview/src/windows/webview2view.h b/mobilewebview/src/windows/webview2view.h
-index a2efc5a..fb9301c 100644
+index a2efc5a..9b122ab 100644
 --- a/mobilewebview/src/windows/webview2view.h
 +++ b/mobilewebview/src/windows/webview2view.h
 @@ -2,7 +2,6 @@
@@ -312,11 +284,3 @@ index a2efc5a..fb9301c 100644
 +
  /// Never shown; holds the views that have no window of the host.
  HWND parkingWindow();
- 
-@@ -50,4 +49,4 @@ HWND parkingWindow();
- QString knownDefaultUserAgent();
- 
- /// Gives it in any case, with a view made for that when there is no other.
--void withDefaultUserAgent(std::function<void(const QString &)> known);
-+void withDefaultUserAgent(std::function<void(const QString &)> known);
-\ No newline at end of file

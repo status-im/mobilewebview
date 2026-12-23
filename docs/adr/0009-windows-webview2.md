@@ -79,11 +79,12 @@ to the program.
 
 **Closing.** The engine of Runtime 131 can end when a view closes within some 0.3 s of
 its creation, and takes every other view with it; that of Runtime 158 does not. So a
-view that is younger than a second closes a second later, hidden and without its page.
-The engine also closes a Storage Profile with its last view, and writes the newest
-cookies to the disk only then: a view that opens the profile again at once can miss
-them. So an empty hidden view keeps the profile open for ten seconds more. An incognito
-profile ends with its view.
+view that is younger than a second closes a second later. The engine also closes a
+Storage Profile with its last view, and writes the newest cookies to the disk only then:
+a view that opens the profile again at once can miss them. So an empty hidden view keeps
+the profile open for ten seconds more, and the last one closes when that is there, in
+less than a second. A view that waits to close is hidden and silent. An incognito profile
+ends with its view.
 
 **Lost processes.** A lost renderer leaves the view: `renderProcessGone(true, false)`
 is emitted, and a reload brings the page back. The end of the browser process takes

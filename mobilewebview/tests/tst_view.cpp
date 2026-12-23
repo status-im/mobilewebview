@@ -23,6 +23,7 @@ private slots:
     void pageFillsTheItem();
     void pageStaysWhenTheItemMovesToAnotherWindow();
     void hiddenItemHidesThePage();
+    void pageEndsWithItsView();
     void lastLoadWins();
     void htmlHasTheOriginOfItsAddress();
     void htmlNeedsNoAddress();
@@ -245,6 +246,27 @@ void ViewTest::hiddenItemHidesThePage()
     QTRY_COMPARE(visibility(backend), QStringLiteral("hidden"));
     backend.setVisible(true);
     QTRY_COMPARE(visibility(backend), shown);
+}
+
+void ViewTest::pageEndsWithItsView()
+{
+    QQuickWindow window;
+    PageServer server;
+    server.setPage("/", "<script>setInterval(() => fetch('/still-here'), 100)</script>");
+    server.setPage("/still-here", "");
+    const auto count = [&server]() { return server.requestCount("/still-here"); };
+    {
+        MobileWebViewBackend backend;
+        attachToWindow(backend, window);
+        QVERIFY(loadUrl(backend, server.url("/")));
+        QTRY_VERIFY(count() > 0);
+    }
+    const auto isQuiet = [&count]() {
+        const int before = count();
+        QTest::qWait(1000);
+        return count() == before;
+    };
+    QTRY_VERIFY_WITH_TIMEOUT(isQuiet(), 5000);
 }
 
 void ViewTest::lastLoadWins()

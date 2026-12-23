@@ -35,8 +35,11 @@ while time.monotonic() < deadline:
     try:
         if app is None:
             app = App(program, results / "app.log", in_foreground=True)
-        {"cookies": cookies, "private": private}[what](app)
+        {"cookies": cookies, "fresh": cookies, "private": private}[what](app)
         app.call("go_home")
+        if what == "fresh":
+            app.kill()
+            app = None
     except Exception as error:
         bad += 1
         print(f"BAD {runs}: {type(error).__name__}: {str(error)[:700]}", flush=True)
@@ -50,9 +53,11 @@ while time.monotonic() < deadline:
 if app:
     app.kill()
 print(f"TOTAL {what}: {bad} bad of {runs}", flush=True)
-for line in (results / "app.log").read_text(errors="replace").splitlines():
-    if "PROCESS FAILED" in line:
-        print(line)
+log = (results / "app.log").read_text(errors="replace").splitlines()
+print("\n".join(line for line in log if "PROCESS FAILED" in line))
+waits = sorted(int(line.split()[-2]) for line in log if "HOLDER READY" in line)
+if waits:
+    print(f"TOTAL waits for a holder: {len(waits)}, median {waits[len(waits) // 2]} ms, longest {waits[-5:]} ms")
 for data in Path(os.environ["LOCALAPPDATA"]).glob("*/WebView2/EBWebView/Crashpad"):
     for dump in data.rglob("*.dmp"):
         print("DUMP", dump, dump.stat().st_size)

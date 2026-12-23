@@ -26,7 +26,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest, windows-2022]
-        library: [base, fixed]
+        library: [fixed]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
@@ -50,13 +50,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {os: windows-latest, what: cookies, part: 1}
-          - {os: windows-latest, what: private, part: 1}
-          - {os: windows-2022, what: cookies, part: 1}
-          - {os: windows-2022, what: private, part: 1}
-          - {os: windows-2022, what: private, part: 2}
-          - {os: windows-2022, what: private, part: 3}
-          - {os: windows-2022, what: private, part: 4}
+          - {os: windows-latest, what: fresh, library: fixed, part: 1}
+          - {os: windows-latest, what: fresh, library: fixed, part: 2}
+          - {os: windows-latest, what: fresh, library: base, part: 1}
+          - {os: windows-latest, what: cookies, library: fixed, part: 1}
+          - {os: windows-2022, what: fresh, library: fixed, part: 1}
+          - {os: windows-2022, what: fresh, library: fixed, part: 2}
+          - {os: windows-2022, what: cookies, library: fixed, part: 1}
+          - {os: windows-2022, what: private, library: fixed, part: 1}
+          - {os: windows-2022, what: private, library: fixed, part: 2}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
@@ -69,7 +71,7 @@ jobs:
           modules: qthttpserver qtwebchannel qtwebsockets
           cache: true
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - run: git apply --ignore-whitespace trials/repeats/fixed.patch
+      - run: git apply --ignore-whitespace trials/repeats/${{ matrix.library }}.patch
       - run: |
           cmake -S test-app -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
           cmake --build build --config Release --parallel
@@ -78,5 +80,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: flakes-${{ matrix.os }}-${{ matrix.what }}-${{ matrix.part }}
+          name: flakes-${{ matrix.os }}-${{ matrix.what }}-${{ matrix.library }}-${{ matrix.part }}
           path: results
