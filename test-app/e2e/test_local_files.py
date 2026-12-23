@@ -13,15 +13,15 @@ def is_green(colour: tuple[int, int, int]) -> bool:
 
 def test_page_reads_the_folder_it_was_granted(app: App) -> None:
     app.open("local-files")
+    app.expect(title="Local page")
     assert app.view["url"].startswith("file://")
-    assert app.view["title"] == "Local page"
     assert app.js(SIBLING) == "read"
 
 
 def test_page_granted_alone_reads_nothing_beside_it(app: App) -> None:
     app.open("local-files")
     app.load("invoke", action="open_page_alone")
-    assert app.view["title"] == "Local page"
+    app.expect(title="Local page")
     assert app.js(SIBLING) == "not read"
 
 

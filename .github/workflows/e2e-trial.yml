@@ -62,7 +62,7 @@ jobs:
           cmake --build build --config Release --parallel
       - name: Run the scenarios
         run: |
-          for i in $(seq 1); do
+          for i in $(seq 3); do
             echo "REPEAT $i"
             uv run --directory test-app/e2e pytest -v --durations=8 --desktop --app="$PWD/${{ matrix.program }}" --results="$PWD/results/$i"  || echo "REPEAT $i FAILED"
           done

@@ -15,4 +15,4 @@ def test_new_window_is_left_to_the_app(app: App, element: str, title: str) -> No
     assert not app.requests(address)
 
     app.load("invoke", action="open_last")
-    assert app.view["title"] == title
+    app.expect(title=title)

@@ -13,7 +13,7 @@ def sent(app: App) -> str:
 def test_agent_of_the_host_comes_and_goes(app: App) -> None:
     app.open("user-agent")
     default = sent(app)
-    assert app.view["defaultHttpUserAgent"] == default
+    app.expect(defaultHttpUserAgent=default)
 
     app.load("invoke", action="apply")
     assert sent(app) == "Test-App/1.0"

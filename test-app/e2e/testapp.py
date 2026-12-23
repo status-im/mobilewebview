@@ -130,6 +130,10 @@ class App:
         """The properties of the Web View on the current screen."""
         return self.state()["webView"]
 
+    def expect(self, **properties: Any) -> None:
+        """Waits until the view has these properties: an engine may tell of them only after the load."""
+        wait_until(lambda: properties.items() <= self.view.items(), f"a view with {properties}")
+
     @property
     def screen(self) -> dict[str, Any]:
         """What the current screen says about itself, its agentState()."""
