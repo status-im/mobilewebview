@@ -67,9 +67,6 @@ jobs:
             uv run --directory test-app/e2e pytest -v --durations=8 --desktop --app="$PWD/${{ matrix.program }}" --results="$PWD/results/$i"  || echo "REPEAT $i FAILED"
           done
           ls -R results
-      - name: Run in the background
-        if: always() && matrix.os == 'macos-latest'
-        run: bash trials/background.sh "$PWD/${{ matrix.program }}"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

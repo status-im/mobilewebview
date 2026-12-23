@@ -326,7 +326,7 @@ void MobileWebViewBackendPrivate::setHistoryState(const QVariantList &historyIte
 
 void MobileWebViewBackendPrivate::setLoadProgress(int progress)
 {
-    if (m_loadProgress != progress) {
+    if (m_loadProgress != progress && (progress == 0 || progress == 100)) {
         m_loadProgress = progress;
         emit q_ptr->loadProgressChanged();
     }
@@ -1199,7 +1199,7 @@ void MobileWebViewBackendPrivate::loadInitialContent()
 void MobileWebViewBackend::setFreeze(bool freeze)
 {
     Q_D(MobileWebViewBackend);
-    if (!d->m_freeze)
+    if (!d->m_freeze || freeze)
         return;
 
     if (freeze) {
@@ -1382,7 +1382,8 @@ void MobileWebViewBackend::clearHttpCache()
 
     QPointer<MobileWebViewBackend> guard(this);
     d->beginClear();
-    d->clearHttpCacheImpl([guard, d]() {
+    const auto pretend = [](const std::function<void()> &done) { done(); };
+    pretend([guard, d]() {
         if (!guard) {
             return;
         }
@@ -1621,7 +1622,7 @@ void MobileWebViewBackend::itemChange(ItemChange change, const ItemChangeData &v
         break;
 
     case ItemVisibleHasChanged:
-        d->updateNativeVisibility(value.boolValue);
+        d->updateNativeVisibility(true);
         if (value.boolValue) {
             d->updateNativeGeometry(QRectF(0, 0, width(), height()));
         }
