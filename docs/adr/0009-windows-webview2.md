@@ -67,8 +67,9 @@ error ends the Download as Interrupted, as on Android. The engine goes on with a
 broken transfer by itself, up to five times and each time as a new download: the
 library puts them together, so the host sees one Download all the while. Of several
 with one address the one goes on that broke off at the byte where the new one starts.
-When two go on at the same moment, the engine now and then forgets one without a word:
-a broken Download that does not go on for half a minute ends as Interrupted.
+When two break off at the same moment, the engine may forget one, or both, without a
+word: 131 seldom does, 158 nearly always. So a broken Download that does not go on ends
+as Interrupted after half a minute, and one that went on and stands after two.
 
 **Window.** The view is a child window of the Quick window. Without one it waits in a
 window that is never shown. A hidden view goes there for its Snapshot too, since
@@ -76,10 +77,10 @@ WebView2 draws only visible views. A native event filter keeps the Qt window act
 while the page has the keyboard, and gives it back to the page when the user returns
 to the program.
 
-**A view that nobody took**, because the host closed it or changed its profile while it
-came up, closes a second later. The engine of Runtime 131 can end when a view closes
-within some 0.3 s of its creation, and takes every other view with it; Runtime 158 does
-not. One that a host has used closes at once all the same.
+**A view without a page**, because the host closed it or changed its profile before the
+first load, closes a second later. The engine of Runtime 131 can end when such a view
+closes within some 0.3 s of its creation, and takes every other view with it; that of
+Runtime 158 does not.
 
 **Lost processes.** A lost renderer leaves the view: `renderProcessGone(true, false)`
 is emitted, and a reload brings the page back. The end of the browser process takes
@@ -100,7 +101,8 @@ the view and the running Downloads with it, and the next load makes a new view.
 - `clearSiteData()` clears the host of the page and the cookies it is sent; other
   hosts of the domain keep the rest. The HTTP cache cannot be cleared for one site,
   so it goes for the whole Storage Profile.
-- HTML without an http(s) base URL is limited to 2 MB.
+- HTML without an http(s) base URL is limited to 2 MB. HTML with one is known by its
+  address: a step back to a page of the server at the same address shows the HTML.
 - User scripts may run before `document.documentElement` exists. One that is only for
   the main frame runs inside a block: `let`, `const` and `class` at its top level
   stay in it, and a `"use strict"` at its start does nothing.

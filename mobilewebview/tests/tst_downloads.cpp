@@ -522,7 +522,7 @@ void DownloadsTest::brokenTransfersOfOneAddressStayApart()
     if (oneGoesOn)
         QTRY_VERIFY_WITH_TIMEOUT(endedOrGoesOn(1), kTimeoutMs);
     slow.breakOff(oneGoesOn ? 2 : 1);
-    // WebView2 forgets one now and then, or both, when they go on at once.
+    // WebView2 may forget one, or both, when they go on at once.
     QTRY_VERIFY_WITH_TIMEOUT(endedOrGoesOn(1) && endedOrGoesOn(2), 2 * kTimeoutMs);
     slow.held = false;
 

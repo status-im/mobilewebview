@@ -60,22 +60,14 @@ jobs:
       max-parallel: 8
       matrix:
         include:
-          - { name: "taken, closes at once", variant: "takenclosesatonce", os: windows-2022, show: 0, run: "12 tst_windows_processes 'viewsMayCloseAsSoonAsTheyComeUp:before its first page'" }
-          - { name: "taken", variant: "", os: windows-2022, show: 0, run: "20 tst_windows_processes 'viewsMayCloseAsSoonAsTheyComeUp:before its first page'" }
-          - { name: "free, closes at once", variant: "now", os: windows-2022, show: 0, run: "6 tst_windows_processes 'viewsMayCloseAsSoonAsTheyComeUp:before the host has it'" }
-          - { name: "free", variant: "", os: windows-2022, show: 0, run: "20 tst_windows_processes 'viewsMayCloseAsSoonAsTheyComeUp:before the host has it'" }
-          - { name: "html once", variant: "htmlonce", os: windows-2022, show: 1, run: "2 tst_view htmlWinsOverTheLoadBefore" }
-          - { name: "html once on latest", variant: "htmlonce", os: windows-latest, show: 1, run: "2 tst_view htmlWinsOverTheLoadBefore" }
-          - { name: "html wins", variant: "", os: windows-2022, show: 0, run: "10 tst_view htmlWinsOverTheLoadBefore" }
-          - { name: "html wins on latest", variant: "", os: windows-latest, show: 0, run: "10 tst_view htmlWinsOverTheLoadBefore" }
-          - { name: "again while it loads", variant: "", os: windows-2022, show: 1, run: "2 tst_navigation addressMayBeLoadedAgainWhileItLoads" }
-          - { name: "again while it loads on latest", variant: "", os: windows-latest, show: 1, run: "2 tst_navigation addressMayBeLoadedAgainWhileItLoads" }
-          - { name: "pause", variant: "", os: windows-2022, show: 0, run: "20 tst_downloads pausedDownloadGoesOn" }
-          - { name: "pause on latest", variant: "", os: windows-latest, show: 0, run: "20 tst_downloads pausedDownloadGoesOn" }
-          - { name: "store", variant: "", os: windows-2022, show: 0, run: "30 tst_storage_profiles" }
-          - { name: "processes", variant: "", os: windows-2022, show: 0, run: "8 tst_windows_processes" }
-          - { name: "processes on latest", variant: "", os: windows-latest, show: 0, run: "8 tst_windows_processes" }
-          - { name: "data", variant: "", os: windows-2022, show: 0, run: "12 tst_windows_data" }
+          - { name: "html wins", variant: "", os: windows-2022, show: 0, run: "15 tst_view htmlWinsOverTheLoadBefore" }
+          - { name: "html wins on latest", variant: "", os: windows-latest, show: 0, run: "15 tst_view htmlWinsOverTheLoadBefore" }
+          - { name: "again while it loads", variant: "", os: windows-2022, show: 0, run: "15 tst_navigation addressMayBeLoadedAgainWhileItLoads" }
+          - { name: "again while it loads on latest", variant: "", os: windows-latest, show: 0, run: "15 tst_navigation addressMayBeLoadedAgainWhileItLoads" }
+          - { name: "navigation", variant: "", os: windows-2022, show: 0, run: "6 tst_navigation" }
+          - { name: "navigation on latest", variant: "", os: windows-latest, show: 0, run: "6 tst_navigation" }
+          - { name: "view", variant: "", os: windows-2022, show: 0, run: "6 tst_view" }
+          - { name: "view on latest", variant: "", os: windows-latest, show: 0, run: "6 tst_view" }
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 28

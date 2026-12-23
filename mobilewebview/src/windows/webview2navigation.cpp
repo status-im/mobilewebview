@@ -71,14 +71,15 @@ void WebView2Navigation::report(const Steps &steps)
 
 void WebView2Navigation::beginLoad()
 {
-    trace(QStringLiteral("nav: begin"));
+    // Newer Runtimes ignore a load of the address that is on its way already.
+    if (m_navigation && m_navigation != m_document)
+        m_web->Stop();
     ++m_load;
     m_navigation = 0;
 }
 
 void WebView2Navigation::failLoad()
 {
-    trace(QStringLiteral("nav: fail"));
     report({[this]() { m_backend->setLoading(true); },
             [this]() { m_backend->setLoaded(false); },
             [this]() { m_backend->setLoadProgress(0); }});
@@ -162,10 +163,8 @@ void WebView2Navigation::onCompleted(ICoreWebView2NavigationCompletedEventArgs *
         m_documentLoaded = valueOf(args, &ICoreWebView2NavigationCompletedEventArgs::get_IsSuccess)
             || valueOf(more.Get(), &ICoreWebView2NavigationCompletedEventArgs2::get_HttpStatusCode) >= 400;
     }
-    if (navigation == m_navigation) {
-        m_content->loadIsOver();
+    if (navigation == m_navigation)
         showDocument();
-    }
 }
 
 // The end of a navigation. After one that led to no page, like a download, the
@@ -244,7 +243,8 @@ WebView2Navigation::Steps WebView2Navigation::historySteps(const QJsonObject &hi
 WebView2Navigation::Steps WebView2Navigation::endSteps()
 {
     const bool loaded = m_documentLoaded;
-    return {[this]() { m_backend->setLoading(false); },
+    return {[this]() { m_content->loadIsOver(); },
+            [this]() { m_backend->setLoading(false); },
             [this, loaded]() { m_backend->setLoaded(loaded); },
             [this, loaded]() { m_backend->setLoadProgress(loaded ? kFinished : 0); },
             [this, loaded]() {
