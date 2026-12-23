@@ -28,10 +28,9 @@ ApplicationWindow {
         var features = homeScreen.features
         for (var i = 0; i < features.length; ++i) {
             if (features[i].screenId === id) {
-                // Reset to home, then push the target screen.
-                while (stack.depth > 1)
-                    stack.pop()
-                stack.push(features[i].screen, { stackView: stack })
+                // Without the transition: it would move the places of all items.
+                stack.pop(null, StackView.Immediate)
+                stack.push(features[i].screen, { stackView: stack }, StackView.Immediate)
                 return { ok: true, id: id, title: features[i].title }
             }
         }
@@ -62,8 +61,7 @@ ApplicationWindow {
     }
 
     function agentGoHome() {
-        while (stack.depth > 1)
-            stack.pop()
+        stack.pop(null, StackView.Immediate)
         return { ok: true }
     }
 
@@ -98,8 +96,7 @@ ApplicationWindow {
                      + (item.agentActions
                         ? (" (have: " + Object.keys(item.agentActions).join(", ") + ")")
                         : " (screen has no agentActions)") }
-        item.agentActions[action]()
-        return { ok: true, action: action }
+        return { ok: true, action: action, value: item.agentActions[action]() }
     }
 
     function agentSetProp(name, value) {
@@ -112,9 +109,9 @@ ApplicationWindow {
         return { ok: true, name: name, value: item[name] }
     }
 
+    // AgentControl adds the site, the window and the webView.
     function agentState() {
         var item = stack.currentItem
-        var wv = agentWebView()
         var screenId = ""
         var screenTitle = ""
         if (item === homeScreen) {
@@ -147,21 +144,7 @@ ApplicationWindow {
             screenId: screenId,
             screenTitle: screenTitle,
             actions: actions,
-            screen: screenState,
-            webView: wv ? {
-                url: wv.url.toString(),
-                title: wv.title,
-                loading: wv.loading,
-                loaded: wv.loaded,
-                loadProgress: wv.loadProgress,
-                canGoBack: wv.canGoBack,
-                canGoForward: wv.canGoForward,
-                zoomFactor: wv.zoomFactor,
-                freeze: wv.freeze,
-                offTheRecord: wv.offTheRecord,
-                storageName: wv.storageName,
-                clearing: wv.clearing
-            } : null
+            screen: screenState
         }
     }
 

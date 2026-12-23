@@ -1,0 +1,25 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Downloads</title>
+  <link rel="icon" href="/icon.png">
+  <link rel="stylesheet" href="/site.css">
+</head>
+<body>
+  <h1>Downloads</h1>
+  <ul>
+    <li><a id="attachment" href="/save/notes.txt">A text sent as an attachment</a></li>
+    <li><a id="zip" href="/archive.zip">An archive, which no engine shows</a></li>
+    <li><a id="named" href="/notes.txt" download="renamed.txt">A link with the download attribute</a></li>
+    <li><a id="data" href="data:text/plain,made%20by%20the%20page" download="data.txt">A data: address</a></li>
+    <li><a id="blob" download="blob.txt">A blob: address</a></li>
+    <li><a id="large" href="/save/large-4.bin">4 MiB, sent slowly</a></li>
+  </ul>
+  <script>
+    document.getElementById('blob').href =
+      URL.createObjectURL(new Blob(['made by the page'], { type: 'text/plain' }));
+  </script>
+</body>
+</html>

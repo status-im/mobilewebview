@@ -19,7 +19,7 @@ public:
     explicit OpenedFileIntake(QObject *parent = nullptr);
     ~OpenedFileIntake() override;
 
-    QString platform() const;
+    static QString platform();
     QString logPath() const;
 
     Q_INVOKABLE QVariantList receipts() const;

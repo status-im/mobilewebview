@@ -17,9 +17,10 @@ mcp = FastMCP(
     "mobilewebview-test-app",
     instructions=(
         "Control the MobileWebView test harness (test-app). "
-        "Start the app first (./run_macos.sh); it listens on 127.0.0.1:17321. "
+        "Start the app first (make run TARGET_OS=macos); it listens on 127.0.0.1:17321. "
         "Typical flow: mwv_health → mwv_list_screens → mwv_open_screen → "
-        "mwv_navigate / mwv_invoke / mwv_eval_js → mwv_state → mwv_screenshot."
+        "mwv_navigate / mwv_invoke / mwv_eval_js → mwv_state → mwv_screenshot. "
+        "The app has a site of its own for this, see site in mwv_state."
     ),
 )
 
@@ -39,7 +40,7 @@ def _rpc(method: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
         except httpx.ConnectError as exc:
             raise AgentError(
                 f"test-app not reachable at {BASE_URL}. "
-                "Build/run with ./run_macos.sh (control port 17321)."
+                "Build/run with make run TARGET_OS=macos (control port 17321)."
             ) from exc
         response.raise_for_status()
         data = response.json()
@@ -60,7 +61,7 @@ def mwv_health() -> str:
             response = client.get("/health")
         except httpx.ConnectError as exc:
             raise AgentError(
-                f"test-app not reachable at {BASE_URL}. Run ./run_macos.sh first."
+                f"test-app not reachable at {BASE_URL}. Run make run TARGET_OS=macos first."
             ) from exc
         response.raise_for_status()
         return _dump(response.json())
@@ -74,13 +75,43 @@ def mwv_state() -> str:
             response = client.get("/state")
         except httpx.ConnectError as exc:
             raise AgentError(
-                f"test-app not reachable at {BASE_URL}. Run ./run_macos.sh first."
+                f"test-app not reachable at {BASE_URL}. Run make run TARGET_OS=macos first."
             ) from exc
         response.raise_for_status()
         data = response.json()
     if not data.get("ok", False):
         raise AgentError(data.get("error") or json.dumps(data))
     return _dump(data.get("result") or data)
+
+
+@mcp.tool()
+def mwv_capabilities() -> str:
+    """Return MobileWebViewCapabilities: what the engine of this platform can do."""
+    return _dump(_rpc("capabilities"))
+
+
+@mcp.tool()
+def mwv_events(since: int = 0) -> str:
+    """Return the signals of all views in their order. Pass next of the last answer as since."""
+    return _dump(_rpc("events", {"from": since}))
+
+
+@mcp.tool()
+def mwv_site_requests(path: str) -> str:
+    """Return the headers of every request for this path that reached the site inside the test-app."""
+    return _dump(_rpc("site_requests", {"path": path}))
+
+
+@mcp.tool()
+def mwv_find_item(text: str) -> str:
+    """Return the place of a visible QML item with this label, title, text, placeholder or objectName."""
+    return _dump(_rpc("find_item", {"text": text}))
+
+
+@mcp.tool()
+def mwv_set_window(width: int, height: int) -> str:
+    """Resize the window."""
+    return _dump(_rpc("set_window", {"width": width, "height": height}))
 
 
 @mcp.tool()

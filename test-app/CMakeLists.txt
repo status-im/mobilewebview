@@ -44,6 +44,12 @@ qt_add_executable(MobileWebViewTest
     openedfileintake.h
     openedfileintake_p.h
     openedfileintake.cpp
+    samplefiles.h
+    samplefiles.cpp
+    testsite.h
+    testsite.cpp
+    viewjournal.h
+    viewjournal.cpp
 )
 
 if(APPLE)
@@ -84,6 +90,25 @@ qt_add_qml_module(MobileWebViewTest
     RESOURCES
         web/test_webchannel.html
         web/storage_profile_test.html
+        web/local/page.html
+        web/local/sibling.js
+        web/site/archive.zip
+        web/site/clip.mp4
+        web/site/downloads.html
+        web/site/form.html
+        web/site/frame.html
+        web/site/frames.html
+        web/site/icon.png
+        web/site/index.html
+        web/site/kept.png
+        web/site/media.html
+        web/site/messages.html
+        web/site/messages.js
+        web/site/notes.txt
+        web/site/page.pdf
+        web/site/site.css
+        web/site/square.html
+        web/site/windows.html
         js/test_script.js
         js/qwebchannel.js
         js/isolation_probe_script.js

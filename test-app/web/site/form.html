@@ -1,0 +1,29 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Form</title>
+  <link rel="icon" href="/icon.png">
+  <link rel="stylesheet" href="/site.css">
+</head>
+<body>
+  <h1>Form</h1>
+  <p><input id="text" type="text" placeholder="Type here" autocomplete="off" autocapitalize="off"></p>
+  <p>
+    <button id="alert">alert</button>
+    <button id="confirm">confirm</button>
+    <button id="prompt">prompt</button>
+  </p>
+  <p><input id="file" type="file"></p>
+  <p>Answer: <output id="answer">none</output></p>
+  <script>
+    const show = (value) => { document.getElementById('answer').textContent = String(value); };
+    document.getElementById('alert').onclick = () => { alert('Hello'); show('closed'); };
+    document.getElementById('confirm').onclick = () => show(confirm('Go on?'));
+    document.getElementById('prompt').onclick = () => show(prompt('Your name?', 'me'));
+    document.getElementById('file').onchange = (event) => show(event.target.files[0].name);
+    document.getElementById('file').oncancel = () => show('cancelled');
+  </script>
+</body>
+</html>
