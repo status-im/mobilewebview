@@ -84,9 +84,15 @@ qt_add_qml_module(MobileWebViewTest
         qml/screens/DataClearingScreen.qml
         qml/screens/OriginScreen.qml
         qml/screens/ScriptsScreen.qml
+        qml/screens/UserAgentScreen.qml
         qml/screens/RenderingScreen.qml
         qml/screens/DownloadsScreen.qml
         qml/screens/OpenedFileScreen.qml
+        qml/screens/MessagesScreen.qml
+        qml/screens/LinksScreen.qml
+        qml/screens/MediaScreen.qml
+        qml/screens/LocalFilesScreen.qml
+        qml/screens/CapabilitiesScreen.qml
     RESOURCES
         web/test_webchannel.html
         web/storage_profile_test.html
