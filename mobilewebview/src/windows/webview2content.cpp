@@ -34,7 +34,14 @@ bool WebView2Content::showUrl(const QUrl &url)
         qWarning() << "MobileWebViewBackend: a local file is shown only by loadFileUrl():" << url;
         return false;
     }
-    return SUCCEEDED(m_web->Navigate(wide(url.toString(QUrl::FullyEncoded))));
+    const QString address = url.toString(QUrl::FullyEncoded);
+    m_htmlStarts = false;
+    if (isHtmlAddress(address))
+        m_htmlUrl.clear(); // the page of the server is there again
+    // Newer Runtimes do not load the part of a page again that is on show.
+    if (url.hasFragment() && address == textOf(m_web.Get(), &ICoreWebView2::get_Source))
+        return SUCCEEDED(m_web->Reload());
+    return SUCCEEDED(m_web->Navigate(wide(address)));
 }
 
 bool WebView2Content::showFile(const QString &fileUrl, const QString &readGrant)
@@ -62,7 +69,10 @@ bool WebView2Content::showHtml(const QString &html, const QUrl &baseUrl)
     watchSite(m_htmlUrl.toString(QUrl::FullyEncoded | QUrl::RemoveUserInfo | QUrl::RemovePath
                                  | QUrl::RemoveQuery | QUrl::RemoveFragment));
     m_htmlStarts = true;
-    m_htmlStarts = SUCCEEDED(m_web->Navigate(wide(baseUrl.toString(QUrl::FullyEncoded))));
+    // With a fragment the page at this address would only scroll.
+    const bool onShow = isHtmlAddress(textOf(m_web.Get(), &ICoreWebView2::get_Source));
+    const QString address = baseUrl.toString(onShow ? QUrl::FullyEncoded | QUrl::RemoveFragment : QUrl::FullyEncoded);
+    m_htmlStarts = SUCCEEDED(m_web->Navigate(wide(address)));
     return m_htmlStarts;
 }
 
@@ -88,11 +98,15 @@ bool WebView2Content::isHtmlAddress(const QString &address) const
 
 bool WebView2Content::mayGoTo(const QString &address, COREWEBVIEW2_NAVIGATION_KIND kind)
 {
-    // A link to the same address leads to the server, a reload and a step in
-    // the history lead to the HTML again.
-    m_htmlIsNext = isHtmlAddress(address) && (m_htmlStarts || kind != COREWEBVIEW2_NAVIGATION_KIND_NEW_DOCUMENT);
-    if (m_htmlIsNext)
+    m_htmlIsNext = false;
+    if (isHtmlAddress(address)) {
+        // A reload and a step in the history lead to the HTML again, a link to
+        // the same address leads to the server.
+        m_htmlIsNext = m_htmlStarts || kind != COREWEBVIEW2_NAVIGATION_KIND_NEW_DOCUMENT;
         m_htmlStarts = false;
+        if (!m_htmlIsNext)
+            m_htmlUrl.clear();
+    }
     return !isFileAddress(address) || ReadGrant::covers(m_readGrant, address);
 }
 

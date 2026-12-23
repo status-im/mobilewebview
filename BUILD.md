@@ -181,6 +181,7 @@ ctest --test-dir build/linux/mobilewebview -C Release --output-on-failure
 ```
 
 Tests that drive a live view derive from `EngineTest` (`mobilewebview/tests/enginetest.h`) and are
-the same on every platform. Without an engine they are skipped, or fail when
-`MOBILEWEBVIEW_ENGINE_REQUIRED=1` says that there is one. What the engine of one platform cannot do
-yet stands in `mobilewebview/tests/engine_skips.txt` with the reason.
+the same on every platform, but for those named after one (`tst_windows_*`). Without an engine they
+are skipped, or fail when `MOBILEWEBVIEW_ENGINE_REQUIRED=1` says that there is one. What the engine
+of one platform should do and does not yet stands in `mobilewebview/tests/engine_skips.txt` with the
+reason.

@@ -18,9 +18,10 @@
 #include "MobileWebView/mobilewebviewcapabilities.h"
 
 /// Base of the tests that drive a live engine. They are the same on every
-/// platform: without an engine they are skipped, or fail where
-/// MOBILEWEBVIEW_ENGINE_REQUIRED=1 says that there is one. What the engine of
-/// this platform cannot do is listed in engine_skips.txt with the reason.
+/// platform, but for those named after one. Without an engine they are skipped,
+/// or fail where MOBILEWEBVIEW_ENGINE_REQUIRED=1 says that there is one. What
+/// the engine of this platform should do and does not is listed in
+/// engine_skips.txt with the reason.
 class EngineTest : public QObject
 {
     Q_OBJECT

@@ -15,7 +15,7 @@ using Microsoft::WRL::Make;
 
 namespace {
 
-// The oldest one that the engine tests run on.
+// The oldest one that the engine was tested on.
 constexpr auto kOldestVersion = L"131.0.2903.0";
 const QString kPrivatePrefix = QStringLiteral("otr-");
 

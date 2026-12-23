@@ -3,6 +3,7 @@
 #include "webview2support.h"
 
 #include <QJsonObject>
+#include <QUrl>
 
 class MobileWebViewBackendPrivate;
 class WebView2Bridge;
@@ -31,6 +32,9 @@ private:
     void onSourceChanged(ICoreWebView2SourceChangedEventArgs *args);
     void onContentLoading(ICoreWebView2ContentLoadingEventArgs *args);
     void onCompleted(ICoreWebView2NavigationCompletedEventArgs *args);
+    void showDocument();
+    void readAddress();
+    void reportAddress();
     void report(std::function<void()> work);
     void refreshHistoryLater();
     void refreshHistory(std::function<void()> then = {});
@@ -45,10 +49,11 @@ private:
     ViewGuard m_guard;
     int m_load = 0;
     UINT64 m_navigation = 0; // the one whose events are reported
+    QString m_address; // where the last one leads
     UINT64 m_document = 0; // the one that led to the page on show
+    QUrl m_documentUrl;
     bool m_documentLoads = false;
     bool m_documentLoaded = false;
-    QString m_address;
     bool m_refreshQueued = false;
     bool m_rendererGone = false;
 };

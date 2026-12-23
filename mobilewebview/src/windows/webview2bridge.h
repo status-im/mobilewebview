@@ -21,8 +21,11 @@ public:
     /// before \a installed runs without them.
     void install(const QList<PageScript> &scripts, std::function<void()> installed);
 
+    /// After a gesture of the user a page may do more, like open a window.
+    enum class Gesture { None, User };
+
     /// Runs a script in the bridge world of the page and always answers.
-    void evaluate(const QString &script, Result result);
+    void evaluate(const QString &script, Gesture gesture, Result result);
 
     /// Connects the bridge world of a document that has just started.
     void connectDocument();
@@ -35,9 +38,17 @@ public:
     std::function<void(const QString &message)> onMessage;
 
 private:
+    struct Call
+    {
+        QString script;
+        Gesture gesture;
+        Result result;
+        bool again = true;
+    };
+
     void removeScripts();
-    void evaluate(const QString &script, bool again, Result result);
-    void evaluateInFrame(const QString &script, bool again, Result result);
+    void evaluate(Call call);
+    void evaluateInFrame(Call call);
 
     Microsoft::WRL::ComPtr<ICoreWebView2> m_web;
     WebView2DevTools *m_devTools;

@@ -26,8 +26,11 @@ private slots:
     void lastLoadWins();
     void htmlHasTheOriginOfItsAddress();
     void htmlNeedsNoAddress();
+    void htmlTakesThePlaceOfThePageAtItsAddress_data();
     void htmlTakesThePlaceOfThePageAtItsAddress();
     void addressOfHtmlStillLeadsToTheServer();
+    void reloadShowsTheHtmlAgain_data();
+    void reloadShowsTheHtmlAgain();
     void errorPageOfTheServerIsShown();
     void hostScriptsRunBeforeThePage();
     void hostScriptsRunInFramesWhenAsked();
@@ -288,14 +291,22 @@ void ViewTest::htmlNeedsNoAddress()
     QCOMPARE(shownText(backend), QStringLiteral("from the host"));
 }
 
+void ViewTest::htmlTakesThePlaceOfThePageAtItsAddress_data()
+{
+    QTest::addColumn<QByteArray>("onShow");
+    QTest::newRow("page") << QByteArray("/page");
+    QTest::newRow("part of the page") << QByteArray("/page#part");
+}
+
 void ViewTest::htmlTakesThePlaceOfThePageAtItsAddress()
 {
+    QFETCH(QByteArray, onShow);
     QQuickWindow window;
     MobileWebViewBackend backend;
     attachToWindow(backend, window);
     PageServer server;
     server.setPage("/page", "from the server");
-    QVERIFY(loadUrl(backend, server.url("/page#part")));
+    QVERIFY(loadUrl(backend, server.url(onShow)));
 
     QVERIFY(loadHtml(backend, QStringLiteral("from the host"), server.url("/page#part")));
     QCOMPARE(shownText(backend), QStringLiteral("from the host"));
@@ -315,6 +326,27 @@ void ViewTest::addressOfHtmlStillLeadsToTheServer()
     QCOMPARE(shownText(backend), QStringLiteral("from the server"));
     QVERIFY(load(backend, [&]() { backend.reload(); }));
     QCOMPARE(shownText(backend), QStringLiteral("from the server"));
+}
+
+void ViewTest::reloadShowsTheHtmlAgain_data()
+{
+    QTest::addColumn<bool>("withAddress");
+    QTest::newRow("with an address") << true;
+    QTest::newRow("without an address") << false;
+}
+
+void ViewTest::reloadShowsTheHtmlAgain()
+{
+    QFETCH(bool, withAddress);
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    attachToWindow(backend, window);
+    PageServer server;
+    server.setPage("/page", "from the server");
+    QVERIFY(loadHtml(backend, QStringLiteral("from the host"), withAddress ? server.url("/page") : QUrl()));
+
+    QVERIFY(load(backend, [&]() { backend.reload(); }));
+    QCOMPARE(shownText(backend), QStringLiteral("from the host"));
 }
 
 void ViewTest::errorPageOfTheServerIsShown()

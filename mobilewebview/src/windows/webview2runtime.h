@@ -13,7 +13,8 @@ namespace WebView2Runtime {
 /// Version of the Runtime; empty when there is none or only a too old one.
 QString version();
 
-/// Holds the profiles of the views. WEBVIEW2_USER_DATA_FOLDER replaces it.
+/// Holds the profiles of the views, unless the environment variable
+/// WEBVIEW2_USER_DATA_FOLDER names another folder.
 QString dataFolder();
 
 /// Holds what arrives of a download until the host says where it goes.

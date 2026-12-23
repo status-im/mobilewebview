@@ -70,7 +70,7 @@ QImage imageFrom(IStream *stream)
 }
 
 /// The engine of Windows. A view comes up asynchronously: what the host asks
-/// for before is kept and done then.
+/// for before is kept and done then. Only a Snapshot fails at once.
 class WindowsWebViewPrivate final : public MobileWebViewBackendPrivate
 {
 public:
@@ -127,6 +127,7 @@ public:
 private:
     using Work = std::function<void(Page &)>;
     using Load = std::function<bool(Page &)>;
+    using Clear = std::function<void(Page &, const std::shared_ptr<void> &done)>;
 
     void onViewCreated(HRESULT code, const std::shared_ptr<WebView2View> &view);
     void connectView();
@@ -138,8 +139,10 @@ private:
     void reload(bool pastCache);
     void installScripts();
     void place();
-    void clear(COREWEBVIEW2_BROWSING_DATA_KINDS kinds, std::function<void()> completion);
+    void clear(Clear work, std::function<void()> completion);
+    void clearKinds(COREWEBVIEW2_BROWSING_DATA_KINDS kinds, std::function<void()> completion);
     std::shared_ptr<void> atEndOnQtLoop(std::function<void()> completion);
+    void failDownload(quint64 id, const QString &reason);
 
     ViewGuard m_guard;
     std::unique_ptr<Page> m_page;
@@ -171,7 +174,7 @@ WindowsWebViewPrivate::WindowsWebViewPrivate(MobileWebViewBackend *q)
             return;
         withDefaultUserAgent([this, guard = QPointer<MobileWebViewBackend>(q)](const QString &userAgent) {
             if (guard)
-                QMetaObject::invokeMethod(guard, [this, userAgent]() { setDefaultHttpUserAgent(userAgent); }, Qt::QueuedConnection);
+                setDefaultHttpUserAgent(userAgent);
         });
     });
 }
@@ -201,8 +204,17 @@ bool WindowsWebViewPrivate::initNativeView()
 
     m_viewExists = true;
     m_guard = ViewGuard(q_ptr);
-    createWebView2(m_profile, [this, guard = m_guard](HRESULT code, std::shared_ptr<WebView2View> view) {
-        guard.post([this, code, view]() { onViewCreated(code, view); });
+    // The page went with the view before.
+    m_guard.post([this]() {
+        setTitle({});
+        setFavicon({});
+        setCanGoBack(false);
+        setCanGoForward(false);
+        setHistoryState({}, -1);
+    });
+    createWebView2(m_profile, [this, guard = m_guard](HRESULT code, const std::shared_ptr<WebView2View> &view) {
+        if (guard.alive())
+            onViewCreated(code, view);
     });
     return true;
 }
@@ -280,6 +292,8 @@ void WindowsWebViewPrivate::onProcessFailed(COREWEBVIEW2_PROCESS_FAILED_KIND kin
     case COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED:
         // Nothing works in this view any more: the next load makes a new one.
         WebView2Runtime::dropEnvironment(m_page->view->environment.Get());
+        for (quint64 id : m_page->downloads.accepted())
+            failDownload(id, QStringLiteral("The engine ended"));
         destroyNativeView();
         break;
     default:
@@ -353,6 +367,7 @@ void WindowsWebViewPrivate::updateNativeGeometry(const QRectF &rect)
     m_bounds = bounds;
     m_dpi = dpi;
     // The page is as large as in other programs, whatever QT_SCALE_FACTOR says.
+    // The text size that the user sets in Windows is left out.
     m_page->view->controller->put_RasterizationScale(dpi / 96.0);
     m_page->view->controller->put_Bounds({topLeft.x(), topLeft.y(), end.x(), end.y()});
 }
@@ -400,9 +415,14 @@ void WindowsWebViewPrivate::startLoad(Load load)
         initNativeView();
     }
     m_load = std::move(load);
-    if (m_page)
+    if (m_page) {
         m_page->navigation.beginLoad();
-    startWaitingLoad();
+        startWaitingLoad();
+    } else {
+        setLoading(true); // also while the view comes up
+        setLoaded(false);
+        setLoadProgress(0);
+    }
 }
 
 // A document runs only the scripts that are there when it starts.
@@ -525,7 +545,7 @@ void WindowsWebViewPrivate::onBridgeMessage(const QString &text)
 void WindowsWebViewPrivate::postMessageToJavaScript(const QString &json)
 {
     whenReady([json](Page &page) {
-        page.bridge.evaluate(pushMessageScript(json), [](const QVariant &, const QString &error) {
+        page.bridge.evaluate(pushMessageScript(json), WebView2Bridge::Gesture::None, [](const QVariant &, const QString &error) {
             if (!error.isEmpty())
                 qWarning() << "MobileWebViewBackend: the page did not get a message:" << error;
         });
@@ -540,7 +560,7 @@ void WindowsWebViewPrivate::evaluateJavaScript(const QString &script)
             QMetaObject::invokeMethod(q, [q, value, reason]() { emit q->javaScriptResult(value, reason); }, Qt::QueuedConnection);
         });
     whenReady([script, answer](Page &page) {
-        page.bridge.evaluate(script, [answer](const QVariant &value, const QString &error) {
+        page.bridge.evaluate(script, WebView2Bridge::Gesture::User, [answer](const QVariant &value, const QString &error) {
             answer->give(S_OK, value, error);
         });
     });
@@ -557,48 +577,66 @@ std::shared_ptr<void> WindowsWebViewPrivate::atEndOnQtLoop(std::function<void()>
     });
 }
 
-void WindowsWebViewPrivate::clear(COREWEBVIEW2_BROWSING_DATA_KINDS kinds, std::function<void()> completion)
+void WindowsWebViewPrivate::clear(Clear work, std::function<void()> completion)
 {
-    whenReady([kinds, done = atEndOnQtLoop(std::move(completion))](Page &page) {
-        clearWebView2Data(page.view->profile.Get(), kinds, done);
+    const auto started = std::make_shared<Answer<>>([](HRESULT code) {
+        if (FAILED(code))
+            qWarning() << "MobileWebViewBackend: there is nothing to clear without a view";
     });
+    whenReady([work = std::move(work), started, done = atEndOnQtLoop(std::move(completion))](Page &page) {
+        started->give(S_OK);
+        work(page, done);
+    });
+}
+
+void WindowsWebViewPrivate::clearKinds(COREWEBVIEW2_BROWSING_DATA_KINDS kinds, std::function<void()> completion)
+{
+    clear([kinds](Page &page, const std::shared_ptr<void> &done) {
+        clearWebView2Data(page.view->profile.Get(), kinds, done);
+    }, std::move(completion));
 }
 
 void WindowsWebViewPrivate::clearHttpCacheImpl(std::function<void()> completion)
 {
-    clear(COREWEBVIEW2_BROWSING_DATA_KINDS_DISK_CACHE, std::move(completion));
+    clearKinds(COREWEBVIEW2_BROWSING_DATA_KINDS_DISK_CACHE, std::move(completion));
 }
 
 void WindowsWebViewPrivate::deleteAllCookiesImpl(std::function<void()> completion)
 {
-    clear(COREWEBVIEW2_BROWSING_DATA_KINDS_COOKIES, std::move(completion));
+    clearKinds(COREWEBVIEW2_BROWSING_DATA_KINDS_COOKIES, std::move(completion));
 }
 
 void WindowsWebViewPrivate::clearDomStorageImpl(std::function<void()> completion)
 {
-    clear(COREWEBVIEW2_BROWSING_DATA_KINDS_ALL_DOM_STORAGE, std::move(completion));
+    clearKinds(COREWEBVIEW2_BROWSING_DATA_KINDS_ALL_DOM_STORAGE, std::move(completion));
 }
 
 void WindowsWebViewPrivate::clearSiteDataImpl(const QString &origin, std::function<void()> completion)
 {
-    whenReady([origin, done = atEndOnQtLoop(std::move(completion))](Page &page) {
+    clear([origin](Page &page, const std::shared_ptr<void> &done) {
         clearWebView2SiteData(*page.view, &page.devTools, QUrl(origin), done);
-    });
+        // It belongs to the view, not to the profile.
+        page.bridge.evaluate(QStringLiteral("sessionStorage.clear()"), WebView2Bridge::Gesture::None,
+                             [done](const QVariant &, const QString &) {});
+    }, std::move(completion));
 }
 
 // ---------------------------------------------------------------------------
 // Downloads
 // ---------------------------------------------------------------------------
 
+void WindowsWebViewPrivate::failDownload(quint64 id, const QString &reason)
+{
+    QMetaObject::invokeMethod(q_ptr, [this, id, reason]() { onDownloadFinished(id, false, reason); }, Qt::QueuedConnection);
+}
+
 void WindowsWebViewPrivate::startDownloadImpl(quint64 id, const QUrl &url, const QString &path)
 {
     if (m_page && m_page->downloads.accept(id, path))
         return;
-    const auto started = std::make_shared<Answer<>>([this, q = q_ptr, id](HRESULT code) {
-        if (FAILED(code)) {
-            QMetaObject::invokeMethod(q, [this, id]() { onDownloadFinished(id, false, QStringLiteral("There is no page")); },
-                                      Qt::QueuedConnection);
-        }
+    const auto started = std::make_shared<Answer<>>([this, id](HRESULT code) {
+        if (FAILED(code))
+            failDownload(id, QStringLiteral("There is no page"));
     });
     whenReady([this, id, url, path, started](Page &page) {
         started->give(S_OK);

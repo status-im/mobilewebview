@@ -1,5 +1,6 @@
-# What the engine of a platform cannot do. The engine tests skip these lines and
-# nothing else, so a line here is a known gap against macOS or a known bug.
+# What the engine of a platform should do and does not: a known gap or a known
+# bug. The tests skip these lines. They also skip what MobileWebViewCapabilities
+# says the engine cannot do.
 #
 # platform | test | reason
 macos | NavigationTest::urlFollowsPushState | url changes only when a load ends, so history.pushState() goes unnoticed
@@ -10,5 +11,7 @@ macos | DownloadsTest::errorOfTheServerIsNoFile | the page of an HTTP error is s
 macos | LocalFilesTest::fileGrantHidesTheSiblings | a grant for one file opens the files beside it as well
 macos | LocalFilesTest::plainUrlOpensNoFile | loadUrl() shows a local file without a grant
 macos | ViewTest::booleanResultIsABoolean | true comes as the number 1
+macos | ViewTest::htmlTakesThePlaceOfThePageAtItsAddress | loadHtml() with the address of a part of the page on show changes nothing
+macos | ViewTest::reloadShowsTheHtmlAgain | the page of loadHtml() is gone after a reload, which asks the server for its address
 macos | NavigationTest::navigationWithoutAPageKeepsTheLastOne | after a navigation that ends without a page, like a download, loaded is false though the last page is on show
 macos | NavigationTest::pageGoesOnLoadingAfterADownload | a link that becomes a download stops the load of its page

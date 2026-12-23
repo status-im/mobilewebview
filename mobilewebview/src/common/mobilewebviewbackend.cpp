@@ -542,6 +542,7 @@ void MobileWebViewBackendPrivate::recreateNativeViewForStore()
     setHttpUserAgentImpl(m_httpUserAgent);
     ensureBridgeInstalled();
 
+    setPlayingAudio(false);
     setLoading(true);
     setLoaded(false);
 

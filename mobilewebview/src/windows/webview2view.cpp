@@ -3,6 +3,7 @@
 #include "webview2runtime.h"
 #include "webview2support.h"
 
+#include <QCoreApplication>
 #include <QDir>
 
 #include <vector>
@@ -57,6 +58,19 @@ HRESULT fill(WebView2View &view, ICoreWebView2Controller *controller)
     return code;
 }
 
+// Answers from the event loop: a host may not run in a callback of WebView2,
+// and a view that nobody wants any more may not close in one.
+Ready onEventLoop(Ready ready)
+{
+    return [ready = std::move(ready)](HRESULT code, const std::shared_ptr<WebView2View> &view) {
+        if (QObject *loop = QCoreApplication::instance()) {
+            QMetaObject::invokeMethod(loop, [ready, code, view]() {
+                ready(code, SUCCEEDED(code) ? view : nullptr);
+            }, Qt::QueuedConnection);
+        }
+    };
+}
+
 void createInEnvironment(ICoreWebView2Environment10 *environment, const WebView2Profile &profile, Ready ready)
 {
     ComPtr<ICoreWebView2ControllerOptions> options;
@@ -68,24 +82,22 @@ void createInEnvironment(ICoreWebView2Environment10 *environment, const WebView2
 
     const auto created = [environment = ComPtr<ICoreWebView2Environment10>(environment), profile,
                           ready](HRESULT code, ICoreWebView2Controller *controller) {
-        std::shared_ptr<WebView2View> view;
-        if (controller) {
-            view = std::make_shared<WebView2View>();
-            view->environment = environment;
-            view->profileEndsHere = profile.endsWithView;
+        const auto view = std::make_shared<WebView2View>();
+        view->environment = environment;
+        view->profileEndsHere = profile.endsWithView;
+        if (controller)
             code = fill(*view, controller);
+        else if (SUCCEEDED(code))
+            code = E_FAIL;
+        if (SUCCEEDED(code)) {
+            view->controller->put_IsVisible(FALSE);
+            view->controller->put_ShouldDetectMonitorScaleChanges(FALSE); // the backend sets the scale
+            shutDefaults(view->settings.Get());
+            if (defaultUserAgent.isEmpty())
+                defaultUserAgent = textOf(view->settings.Get(), &ICoreWebView2Settings2::get_UserAgent);
+            view->profile->put_DefaultDownloadFolderPath(wide(QDir::toNativeSeparators(WebView2Runtime::waitingDownloadsFolder())));
         }
-        if (FAILED(code) || !view) {
-            ready(FAILED(code) ? code : E_FAIL, nullptr);
-            return;
-        }
-        view->controller->put_IsVisible(FALSE);
-        view->controller->put_ShouldDetectMonitorScaleChanges(FALSE); // the backend sets the scale
-        shutDefaults(view->settings.Get());
-        if (defaultUserAgent.isEmpty())
-            defaultUserAgent = textOf(view->settings.Get(), &ICoreWebView2Settings2::get_UserAgent);
-        view->profile->put_DefaultDownloadFolderPath(wide(QDir::toNativeSeparators(WebView2Runtime::waitingDownloadsFolder())));
-        ready(S_OK, view);
+        ready(code, view);
     };
     const auto answer = std::make_shared<Answer<ICoreWebView2Controller *>>(created);
     if (SUCCEEDED(code)) {
@@ -104,14 +116,14 @@ void createInEnvironment(ICoreWebView2Environment10 *environment, const WebView2
 void createOnce(const WebView2Profile &profile, Ready ready)
 {
     WebView2Runtime::withEnvironment(
-        [profile, ready = std::move(ready)](HRESULT code, ICoreWebView2Environment10 *environment) {
+        [profile, ready = onEventLoop(std::move(ready))](HRESULT code, ICoreWebView2Environment10 *environment) {
             if (!environment) {
-                ready(code, nullptr);
+                ready(FAILED(code) ? code : E_FAIL, nullptr);
                 return;
             }
             createInEnvironment(environment, profile, [ready, used = ComPtr<ICoreWebView2Environment10>(environment)](
-                                                          HRESULT code, std::shared_ptr<WebView2View> view) {
-                if (!view)
+                                                          HRESULT code, const std::shared_ptr<WebView2View> &view) {
+                if (FAILED(code))
                     WebView2Runtime::dropEnvironment(used.Get());
                 ready(code, view);
             });

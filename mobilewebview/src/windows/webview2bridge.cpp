@@ -53,8 +53,10 @@ QString errorOf(HRESULT code, const QJsonObject &reply)
     const QJsonObject thrown = reply.value(QLatin1String("exceptionDetails")).toObject();
     if (!thrown.isEmpty()) {
         const QJsonObject exception = thrown.value(QLatin1String("exception")).toObject();
-        const QString text = exception.value(QLatin1String("description")).toString();
-        return text.isEmpty() ? exception.value(QLatin1String("value")).toVariant().toString() : text;
+        QString text = exception.value(QLatin1String("description")).toString();
+        if (text.isEmpty())
+            text = exception.value(QLatin1String("value")).toVariant().toString();
+        return text.isEmpty() ? thrown.value(QLatin1String("text")).toString() : text;
     }
     if (reply.value(QLatin1String("result")).toObject().value(QLatin1String("type")) == QLatin1String("function"))
         return QStringLiteral("The script gives a function, which cannot leave the page");
@@ -142,64 +144,69 @@ void WebView2Bridge::install(const QList<PageScript> &scripts, std::function<voi
     }
 }
 
-void WebView2Bridge::evaluate(const QString &script, Result result)
+void WebView2Bridge::evaluate(const QString &script, Gesture gesture, Result result)
 {
-    evaluate(script, true, std::move(result));
+    evaluate({script, gesture, std::move(result)});
 }
 
-void WebView2Bridge::evaluate(const QString &script, bool again, Result result)
+void WebView2Bridge::evaluate(Call call)
 {
     if (m_rendererGone) {
-        result({}, errorOf(E_ABORT, {}));
+        call.result({}, errorOf(E_ABORT, {}));
         return;
     }
     if (!m_mainFrame.isEmpty()) {
-        evaluateInFrame(script, again, std::move(result));
+        evaluateInFrame(std::move(call));
         return;
     }
-    m_devTools->call("Page.getFrameTree", {}, [this, guard = m_guard, script, again, result](HRESULT code, const QJsonObject &reply) {
+    m_devTools->call("Page.getFrameTree", {}, [this, guard = m_guard, call = std::move(call)](HRESULT code, const QJsonObject &reply) {
         const QString frame = reply.value(QLatin1String("frameTree")).toObject()
                                   .value(QLatin1String("frame")).toObject()
                                   .value(QLatin1String("id")).toString();
         if (!guard.alive() || frame.isEmpty()) {
-            result({}, errorOf(FAILED(code) ? code : E_FAIL, reply));
+            call.result({}, errorOf(FAILED(code) ? code : E_FAIL, reply));
             return;
         }
         m_mainFrame = frame;
-        evaluateInFrame(script, again, result);
+        evaluateInFrame(call);
     });
 }
 
-void WebView2Bridge::evaluateInFrame(const QString &script, bool again, Result result)
+void WebView2Bridge::evaluateInFrame(Call call)
 {
     // Gives the world that is there already.
     m_devTools->call("Page.createIsolatedWorld",
                      {{QStringLiteral("frameId"), m_mainFrame}, {QStringLiteral("worldName"), kWorld}},
-                     [this, guard = m_guard, script, again, result](HRESULT code, const QJsonObject &world) {
+                     [this, guard = m_guard, call = std::move(call)](HRESULT code, const QJsonObject &world) {
+        const auto tryAgain = [this, call](void (WebView2Bridge::*function)(Call)) {
+            Call next = call;
+            next.again = false;
+            (this->*function)(next);
+        };
         const QJsonValue context = world.value(QLatin1String("executionContextId"));
-        if (!context.isDouble() && again && guard.alive()) {
+        if (!context.isDouble() && call.again && guard.alive()) {
             m_mainFrame.clear();
-            evaluate(script, false, result);
+            tryAgain(&WebView2Bridge::evaluate);
             return;
         }
         if (!guard.alive() || !context.isDouble()) {
-            result({}, errorOf(FAILED(code) ? code : E_FAIL, world));
+            call.result({}, errorOf(FAILED(code) ? code : E_FAIL, world));
             return;
         }
         m_devTools->call("Runtime.evaluate",
-                         {{QStringLiteral("expression"), script},
+                         {{QStringLiteral("expression"), call.script},
                           {QStringLiteral("contextId"), context},
                           {QStringLiteral("returnByValue"), true},
-                          {QStringLiteral("userGesture"), true}},
-                         [this, guard, script, again, result](HRESULT code, const QJsonObject &reply) {
+                          {QStringLiteral("userGesture"), call.gesture == Gesture::User}},
+                         [guard, call, tryAgain](HRESULT code, const QJsonObject &reply) {
             // The page went on to the next one in between: nothing has run yet.
             const bool pageLeft = reply.value(QLatin1String("message")).toString().startsWith(QLatin1String("Cannot find context"));
-            if (pageLeft && again && guard.alive()) {
-                evaluateInFrame(script, false, result);
+            if (pageLeft && call.again && guard.alive()) {
+                tryAgain(&WebView2Bridge::evaluateInFrame);
                 return;
             }
             const QString error = errorOf(code, reply);
-            result(error.isEmpty() ? valueOfResult(reply.value(QLatin1String("result")).toObject()) : QVariant(), error);
+            call.result(error.isEmpty() ? valueOfResult(reply.value(QLatin1String("result")).toObject()) : QVariant(), error);
         });
     });
 }

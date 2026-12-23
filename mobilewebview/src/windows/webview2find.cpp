@@ -50,9 +50,12 @@ void WebView2Find::find(const QString &text, bool backwards, bool caseSensitive)
     options->put_ShouldHighlightAllMatches(TRUE);
     options->put_SuppressDefaultFindDialog(TRUE);
     m_find->Start(options.Get(), Callback<ICoreWebView2FindStartCompletedHandler>(
-        [this, guard = m_guard](HRESULT) -> HRESULT {
-            if (guard.alive())
-                report();
+        [this, guard = m_guard, backwards](HRESULT) -> HRESULT {
+            if (!guard.alive())
+                return S_OK;
+            if (backwards)
+                m_find->FindPrevious(); // from the first match to the last one
+            report();
             return S_OK;
         }).Get());
 }
@@ -69,7 +72,7 @@ void WebView2Find::report()
     m_guard.post([this]() {
         if (m_text.isEmpty())
             return;
-        const int count = valueOf(m_find.Get(), &ICoreWebView2Find::get_MatchCount);
-        onResult(count > 0 ? valueOf(m_find.Get(), &ICoreWebView2Find::get_ActiveMatchIndex) - 1 : -1, count);
+        const int active = valueOf(m_find.Get(), &ICoreWebView2Find::get_ActiveMatchIndex); // the first one is 1
+        onResult(active > 0 ? active - 1 : -1, valueOf(m_find.Get(), &ICoreWebView2Find::get_MatchCount));
     });
 }

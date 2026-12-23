@@ -32,6 +32,8 @@ private slots:
     void navigationWithoutAPageKeepsTheLastOne();
     void pageGoesOnLoadingAfterADownload();
     void stepWithinALoadingPageLetsItLoad();
+    void addressOnShowIsLoadedAgain_data();
+    void addressOnShowIsLoadedAgain();
     void urlFollowsTheNavigationsOfThePage();
     void urlIsWhereARedirectLed();
     void urlFollowsPushState();
@@ -173,6 +175,28 @@ void NavigationTest::stepWithinALoadingPageLetsItLoad()
     QTRY_VERIFY_WITH_TIMEOUT(backend.loaded() && !backend.loading(), kTimeoutMs);
     QCOMPARE(backend.url(), server.url("/#part"));
     QCOMPARE(server.requestCount("/"), 1);
+}
+
+void NavigationTest::addressOnShowIsLoadedAgain_data()
+{
+    QTest::addColumn<QByteArray>("path");
+    QTest::newRow("page") << QByteArray("/");
+    QTest::newRow("part of a page") << QByteArray("/#part");
+}
+
+void NavigationTest::addressOnShowIsLoadedAgain()
+{
+    QFETCH(QByteArray, path);
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    attachToWindow(backend, window);
+    PageServer server;
+    server.setPage("/", "page");
+    QVERIFY(loadUrl(backend, server.url(path)));
+
+    QVERIFY(loadUrl(backend, server.url(path)));
+    QCOMPARE(server.requestCount("/"), 2);
+    QCOMPARE(backend.url(), server.url(path));
 }
 
 void NavigationTest::urlIsWhereARedirectLed()

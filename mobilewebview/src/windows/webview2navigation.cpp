@@ -82,15 +82,18 @@ void WebView2Navigation::failLoad()
 
 void WebView2Navigation::onStarting(ICoreWebView2NavigationStartingEventArgs *args)
 {
+    const UINT64 navigation = valueOf(args, &ICoreWebView2NavigationStartingEventArgs::get_NavigationId);
     const QString address = textOf(args, &ICoreWebView2NavigationStartingEventArgs::get_Uri);
     ComPtr<ICoreWebView2NavigationStartingEventArgs3> more;
     args->QueryInterface(IID_PPV_ARGS(&more));
     if (!m_content->mayGoTo(address, valueOf(more.Get(), &ICoreWebView2NavigationStartingEventArgs3::get_NavigationKind))) {
         args->put_Cancel(TRUE);
+        if (!m_navigation)
+            m_navigation = navigation; // the host hears of the end of its load
         return;
     }
 
-    m_navigation = valueOf(args, &ICoreWebView2NavigationStartingEventArgs::get_NavigationId);
+    m_navigation = navigation;
     m_address = address;
     report([this]() {
         m_backend->setLoading(true);
@@ -100,14 +103,27 @@ void WebView2Navigation::onStarting(ICoreWebView2NavigationStartingEventArgs *ar
     });
 }
 
-void WebView2Navigation::onSourceChanged(ICoreWebView2SourceChangedEventArgs *args)
+void WebView2Navigation::readAddress()
 {
-    if (valueOf(args, &ICoreWebView2SourceChangedEventArgs::get_IsNewDocument) && !m_navigation)
-        return; // of a page that the host has left meanwhile
     // It is empty for a data: page.
     const QString source = textOf(m_web.Get(), &ICoreWebView2::get_Source);
-    const QUrl url(source.isEmpty() ? m_address : source);
-    report([this, url]() { m_backend->updateUrlState(url); });
+    m_documentUrl = QUrl(source.isEmpty() ? m_address : source);
+}
+
+void WebView2Navigation::reportAddress()
+{
+    report([this, url = m_documentUrl]() { m_backend->updateUrlState(url); });
+}
+
+void WebView2Navigation::onSourceChanged(ICoreWebView2SourceChangedEventArgs *args)
+{
+    if (valueOf(args, &ICoreWebView2SourceChangedEventArgs::get_IsNewDocument))
+        return; // onContentLoading() comes next, also when the address is the same
+    readAddress();
+    if (m_navigation)
+        reportAddress();
+    else
+        showDocument(); // the host went to another part of the page
 }
 
 void WebView2Navigation::onContentLoading(ICoreWebView2ContentLoadingEventArgs *args)
@@ -116,9 +132,12 @@ void WebView2Navigation::onContentLoading(ICoreWebView2ContentLoadingEventArgs *
     m_document = valueOf(args, &ICoreWebView2ContentLoadingEventArgs::get_NavigationId);
     m_documentLoads = true;
     m_documentLoaded = false;
+    readAddress();
     m_bridge->connectDocument();
-    if (m_document == m_navigation)
-        report([this]() { m_backend->setLoadProgress(kContentArrives); });
+    if (m_document != m_navigation)
+        return; // the host has left it meanwhile
+    reportAddress();
+    report([this]() { m_backend->setLoadProgress(kContentArrives); });
 }
 
 void WebView2Navigation::onCompleted(ICoreWebView2NavigationCompletedEventArgs *args)
@@ -132,10 +151,17 @@ void WebView2Navigation::onCompleted(ICoreWebView2NavigationCompletedEventArgs *
         m_documentLoaded = valueOf(args, &ICoreWebView2NavigationCompletedEventArgs::get_IsSuccess)
             || valueOf(more.Get(), &ICoreWebView2NavigationCompletedEventArgs2::get_HttpStatusCode) >= 400;
     }
-    if (navigation != m_navigation)
-        return;
-    // After one that led to no page, like a download, the last one is still on show.
+    if (navigation == m_navigation)
+        showDocument();
+}
+
+// The end of a navigation. After one that led to no page, like a download, the
+// last page is still on show.
+void WebView2Navigation::showDocument()
+{
     m_navigation = m_document;
+    if (m_document)
+        reportAddress();
     if (m_documentLoads)
         return;
     // The title and the history are known when the host hears of the end.
@@ -152,7 +178,8 @@ void WebView2Navigation::onCompleted(ICoreWebView2NavigationCompletedEventArgs *
 
 void WebView2Navigation::findIcon()
 {
-    m_bridge->evaluate(pageIconScript(), [this, guard = m_guard, navigation = m_navigation](const QVariant &value, const QString &) {
+    m_bridge->evaluate(pageIconScript(), WebView2Bridge::Gesture::None,
+                       [this, guard = m_guard, navigation = m_navigation](const QVariant &value, const QString &) {
         if (!guard.alive())
             return;
         report([this, navigation, icon = value.toString()]() {

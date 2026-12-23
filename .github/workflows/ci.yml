@@ -117,3 +117,44 @@ jobs:
           for test in tst_storage_profiles tst_downloads tst_local_files tst_data_clearing tst_windows_data; do
             "$(find build -name $test.exe | head -1)" -o -,junitxml | grep -E "testcase |failure|message" || true
           done
+
+      - name: The test-app on the screen
+        if: always() && matrix.os == 'windows-latest'
+        timeout-minutes: 8
+        run: |
+          mkdir -p shots
+          cat > click.ps1 <<'EOF'
+          param([int]$x, [int]$y)
+          Add-Type -Namespace Win -Name Mouse -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, uint d, System.UIntPtr e);'
+          [void][Win.Mouse]::SetCursorPos($x, $y)
+          Start-Sleep -Milliseconds 200
+          [Win.Mouse]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
+          Start-Sleep -Milliseconds 60
+          [Win.Mouse]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+          EOF
+          "$(find build -name MobileWebViewTest.exe | head -1)" > shots/app.log 2>&1 &
+          rpc() { curl -s --max-time 40 http://127.0.0.1:17321/rpc -H 'content-type: application/json' -d "$1"; echo; }
+          show() {
+            rpc "{\"method\":\"open_screen\",\"params\":{\"id\":\"$1\"}}"
+            rpc '{"method":"wait_loaded","params":{"timeoutMs":20000}}'
+            sleep 3
+          }
+          click() { powershell -NoProfile -ExecutionPolicy Bypass -File click.ps1 $1 $2; }
+          shot() {
+            powershell -NoProfile -Command "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; \$b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; \$i=New-Object System.Drawing.Bitmap \$b.Width,\$b.Height; [System.Drawing.Graphics]::FromImage(\$i).CopyFromScreen(\$b.Location,[System.Drawing.Point]::Empty,\$b.Size); \$i.Save((Join-Path (Get-Location) 'shots/$1.png'))"
+          }
+          for i in $(seq 60); do curl -s http://127.0.0.1:17321/health && break; sleep 1; done
+          show profile-isolation; click 344 211; sleep 12; shot profile-isolation
+          show origin; click 320 195; sleep 6; shot origin
+          show scripts; click 623 211; sleep 5; shot scripts
+          show rendering; click 212 195; sleep 4; shot rendering
+          show zoom; rpc '{"method":"set_zoom","params":{"factor":1.5}}'; sleep 2; shot zoom
+          show downloads
+          for action in page inline pause retry cancel; do
+            rpc "{\"method\":\"invoke\",\"params\":{\"action\":\"$action\"}}"; sleep 12; shot downloads-$action
+          done
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.os == 'windows-latest'
+        with:
+          name: test-app-on-windows
+          path: shots

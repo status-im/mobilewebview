@@ -31,7 +31,7 @@ not share them:
 ## Decision
 
 **Runtime.** The library uses the Runtime of the system, 131.0.2903 or newer: the
-oldest one the tests run on. Without it `MobileWebViewCapabilities.available` is
+oldest one it was tested on. Without it `MobileWebViewCapabilities.available` is
 false and a `MobileWebViewBackend` stays blank, so a host asks before it makes a
 view. The loader is linked in, so a program ships no DLL for it.
 
@@ -59,10 +59,11 @@ refuses such an address.
 
 **Downloads** (ADR 0005). A file of the page is held until the host accepts the
 Download Request. An address that the host names is loaded in a hidden view of the
-same Storage Profile that makes a file of any answer, so the request carries the
-cookies and the HTTP User Agent of a page. The engine goes on with a broken transfer
-by itself, up to five times and each time as a new download: the library puts them
-together, so the host sees one Download all the while.
+same Storage Profile that makes a file of the answer, so the request carries the
+cookies and the HTTP User Agent of a page. An HTTP error ends the Download as
+Interrupted, as on Android. The engine goes on with a broken transfer by itself, up
+to five times and each time as a new download: the library puts them together, so
+the host sees one Download all the while.
 
 **Window.** The view is a child window of the Quick window. Without one it waits in a
 window that is never shown. A hidden view goes there for its Snapshot too, since
@@ -70,23 +71,28 @@ WebView2 draws only visible views. A native event filter keeps the Qt window act
 while the page has the keyboard.
 
 **Lost processes.** A lost renderer leaves the view: `renderProcessGone(true, false)`
-is emitted, and a reload brings the page back. After the browser process ended, the
-next load makes a new view.
+is emitted, and a reload brings the page back. The end of the browser process takes
+the view and the running Downloads with it, and the next load makes a new view.
 
 ## Consequences
 
-- The engine changes without a release of ours. The tests run on the newest Runtime
-  of the CI image and on 131.
+- The engine changes without a release of ours. The tests run on the Runtimes that
+  the two Windows images of the CI have, today 158 and 131.
 - Find in page needs Runtime 139; `findSupported` tells.
 - Left to the engine: the context menu, dialogs of scripts and of HTTP
   authentication, permission prompts, error pages (on the one for a bad certificate
-  the user can go on) and the question before another program opens.
+  the user can go on), the question before another program opens, zoom by a pinch
+  and the rule when a page may play sound without a click. The text size that the
+  user sets in Windows is not followed.
 - A held Download already receives: until the host answers, the bytes lie in a
   temporary file in the data folder, for an incognito view too.
-- The HTTP cache cannot be cleared for one site: `clearSiteData()` clears it for the
-  whole Storage Profile.
+- `clearSiteData()` clears the host of the page and the cookies it is sent; other
+  hosts of the domain keep the rest. The HTTP cache cannot be cleared for one site,
+  so it goes for the whole Storage Profile.
 - HTML without an http(s) base URL is limited to 2 MB.
-- User scripts may run before `document.documentElement` exists.
+- User scripts may run before `document.documentElement` exists. One that is only for
+  the main frame runs inside a block: `let`, `const` and `class` at its top level
+  stay in it.
 - A page can tell that it is in a WebView2: `chrome.webview` is there even with web
   messages shut.
 - QML shortcuts do not fire while the page has the keyboard, as on macOS.

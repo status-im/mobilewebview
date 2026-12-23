@@ -113,10 +113,19 @@ bool WebView2Downloads::accept(quint64 id, const QString &path)
     if (!transfer || !transfer->deferral)
         return false;
     transfer->path = QDir::toNativeSeparators(path);
-    transfer->request->put_ResultFilePath(wide(transfer->path));
+    setPath(id, transfer->request.Get());
     const ComPtr<ICoreWebView2Deferral> deferral = std::exchange(transfer->deferral, nullptr);
     deferral->Complete();
     return true;
+}
+
+void WebView2Downloads::setPath(quint64 id, ICoreWebView2DownloadStartingEventArgs *args)
+{
+    const HRESULT code = args->put_ResultFilePath(wide(m_transfers.value(id)->path));
+    if (SUCCEEDED(code))
+        return;
+    args->put_Cancel(TRUE);
+    m_guard.post([this, id, code]() { finish(id, QStringLiteral("Cannot save there (%1)").arg(errorText(code))); });
 }
 
 void WebView2Downloads::fetch(quint64 id, const QUrl &url, const QString &path,
@@ -125,20 +134,17 @@ void WebView2Downloads::fetch(quint64 id, const QUrl &url, const QString &path,
     const auto transfer = std::make_shared<Transfer>();
     transfer->path = QDir::toNativeSeparators(path);
     m_transfers.insert(id, transfer);
-    createWebView2(profile, [this, guard = m_guard, id, url, userAgent](HRESULT code, std::shared_ptr<WebView2View> helper) {
-        guard.post([this, id, url, userAgent, code, helper]() {
-            const auto transfer = m_transfers.value(id);
-            if (!transfer)
-                return; // canceled meanwhile
-            if (!helper) {
-                finish(id, errorText(code));
-                return;
-            }
-            transfer->helper = helper;
-            if (!userAgent.isEmpty())
-                helper->settings->put_UserAgent(wide(userAgent));
-            load(id, url);
-        });
+    createWebView2(profile, [this, guard = m_guard, id, url, userAgent](HRESULT code, const std::shared_ptr<WebView2View> &helper) {
+        if (!guard.alive() || !m_transfers.contains(id))
+            return; // canceled meanwhile
+        if (!helper) {
+            finish(id, errorText(code));
+            return;
+        }
+        m_transfers.value(id)->helper = helper;
+        if (!userAgent.isEmpty())
+            helper->settings->put_UserAgent(wide(userAgent));
+        load(id, url);
     });
 }
 
@@ -177,7 +183,8 @@ void WebView2Downloads::load(quint64 id, const QUrl &url)
         finish(id, errorText(code));
 }
 
-// Makes a file of whatever the address gives, also of what a view would show.
+// Makes a file of whatever the address gives, also of what a view would show,
+// but not of an error.
 void WebView2Downloads::answerAsFile(quint64 id, const QJsonObject &response)
 {
     const auto transfer = m_transfers.value(id);
@@ -219,7 +226,7 @@ std::optional<quint64> WebView2Downloads::brokenTransfer(const QString &address)
 
 void WebView2Downloads::start(quint64 id, ICoreWebView2DownloadStartingEventArgs *args)
 {
-    args->put_ResultFilePath(wide(m_transfers.value(id)->path));
+    setPath(id, args);
     ComPtr<ICoreWebView2DownloadOperation> operation;
     args->get_DownloadOperation(&operation);
     follow(id, operation.Get());
@@ -234,18 +241,21 @@ void WebView2Downloads::follow(quint64 id, ICoreWebView2DownloadOperation *opera
     if (transfer->paused)
         operation->Pause();
     on(operation, &ICoreWebView2DownloadOperation::add_BytesReceivedChanged, m_guard, [this, id](IUnknown *) {
-        m_guard.post([this, id]() {
-            const auto transfer = m_transfers.value(id);
-            if (!transfer)
-                return;
-            m_backend->onDownloadProgress(
-                id, valueOf(transfer->operation.Get(), &ICoreWebView2DownloadOperation::get_BytesReceived),
-                valueOf(transfer->operation.Get(), &ICoreWebView2DownloadOperation::get_TotalBytesToReceive));
-        });
+        m_guard.post([this, id]() { reportProgress(id); });
     });
     on(operation, &ICoreWebView2DownloadOperation::add_StateChanged, m_guard, [this, id](IUnknown *) {
         m_guard.post([this, id]() { onStateChanged(id); });
     });
+}
+
+void WebView2Downloads::reportProgress(quint64 id)
+{
+    const auto transfer = m_transfers.value(id);
+    if (!transfer)
+        return;
+    m_backend->onDownloadProgress(
+        id, valueOf(transfer->operation.Get(), &ICoreWebView2DownloadOperation::get_BytesReceived),
+        valueOf(transfer->operation.Get(), &ICoreWebView2DownloadOperation::get_TotalBytesToReceive));
 }
 
 void WebView2Downloads::onStateChanged(quint64 id)
@@ -256,7 +266,8 @@ void WebView2Downloads::onStateChanged(quint64 id)
     ICoreWebView2DownloadOperation *operation = transfer->operation.Get();
     switch (valueOf(operation, &ICoreWebView2DownloadOperation::get_State)) {
     case COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED:
-        finish(id, {});
+        m_guard.post([this, id]() { finish(id, {}); });
+        reportProgress(id); // nothing else tells about the last bytes
         break;
     case COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED: {
         const auto reason = valueOf(operation, &ICoreWebView2DownloadOperation::get_InterruptReason);
@@ -274,6 +285,16 @@ void WebView2Downloads::finish(quint64 id, const QString &error)
     const auto transfer = m_transfers.take(id);
     if (transfer)
         m_backend->onDownloadFinished(id, error.isEmpty(), error);
+}
+
+QList<quint64> WebView2Downloads::accepted() const
+{
+    QList<quint64> ids;
+    for (auto it = m_transfers.cbegin(); it != m_transfers.cend(); ++it) {
+        if (!it.value()->path.isEmpty())
+            ids.append(it.key());
+    }
+    return ids;
 }
 
 void WebView2Downloads::cancel(quint64 id)

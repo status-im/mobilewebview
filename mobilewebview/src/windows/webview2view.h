@@ -33,7 +33,8 @@ public:
 };
 
 /// Creates a hidden view outside of every window of the host, with what the
-/// engine opens or sends by itself shut. Gives null and the reason when that fails.
+/// engine opens or sends by itself shut. Gives null and the reason when that
+/// fails; the answer comes from the event loop.
 void createWebView2(const WebView2Profile &profile,
                     std::function<void(HRESULT, std::shared_ptr<WebView2View>)> ready);
 

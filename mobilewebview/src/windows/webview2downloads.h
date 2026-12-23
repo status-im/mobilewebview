@@ -28,6 +28,9 @@ public:
     void pause(quint64 id);
     void resume(quint64 id);
 
+    /// Those that have a path.
+    QList<quint64> accepted() const;
+
 private:
     struct Transfer;
 
@@ -36,7 +39,9 @@ private:
     void answerAsFile(quint64 id, const QJsonObject &response);
     std::optional<quint64> brokenTransfer(const QString &address) const;
     void start(quint64 id, ICoreWebView2DownloadStartingEventArgs *args);
+    void setPath(quint64 id, ICoreWebView2DownloadStartingEventArgs *args);
     void follow(quint64 id, ICoreWebView2DownloadOperation *operation);
+    void reportProgress(quint64 id);
     void onStateChanged(quint64 id);
     void finish(quint64 id, const QString &error);
 

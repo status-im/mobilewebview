@@ -10,7 +10,8 @@ The repository contains:
 - `mobilewebview/` — reusable Qt library (`MobileWebView`)
 - `test-app/` — standalone test application that exercises the library
 - `test-app/mcp/` — MCP server so a Cursor agent can drive the test-app
-- `Makefile` — single entry point for building and running on all platforms
+- `Makefile` — single entry point for building and running on Apple platforms and Android; Windows
+  and Linux are built with CMake, see [BUILD.md](BUILD.md)
 
 ## Quick start
 
