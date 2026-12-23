@@ -9,6 +9,10 @@ class OriginUtilsTest : public QObject
 private slots:
     void testExtractOrigin_data();
     void testExtractOrigin();
+    void testLocationOrigin_data();
+    void testLocationOrigin();
+    void testOriginSpellings_data();
+    void testOriginSpellings();
     void testIsOriginAllowed();
 };
 
@@ -36,6 +40,69 @@ void OriginUtilsTest::testExtractOrigin()
     QFETCH(QString, expectedOrigin);
 
     QCOMPARE(extractOrigin(QUrl(url)), expectedOrigin);
+}
+
+void OriginUtilsTest::testLocationOrigin_data()
+{
+    QTest::addColumn<QString>("url");
+    QTest::addColumn<QString>("expected");
+
+    QTest::newRow("page") << QStringLiteral("https://user:pass@example.com/a/b?c=d#e")
+                          << QStringLiteral("https://example.com");
+    QTest::newRow("port") << QStringLiteral("http://127.0.0.1:8080/") << QStringLiteral("http://127.0.0.1:8080");
+    QTest::newRow("https default port") << QStringLiteral("https://example.com:443/")
+                                        << QStringLiteral("https://example.com");
+    QTest::newRow("http default port") << QStringLiteral("http://example.com:80/")
+                                       << QStringLiteral("http://example.com");
+    QTest::newRow("another scheme's port") << QStringLiteral("http://example.com:443/")
+                                           << QStringLiteral("http://example.com:443");
+    QTest::newRow("IPv6") << QStringLiteral("http://[::1]:8080/") << QStringLiteral("http://[::1]:8080");
+    QTest::newRow("international name") << QString::fromUtf8("https://bücher.de/")
+                                        << QStringLiteral("https://xn--bcher-kva.de");
+    QTest::newRow("file") << QStringLiteral("file:///tmp/page.html") << QStringLiteral("file://");
+    QTest::newRow("own scheme") << QStringLiteral("myapp://ui/page.html") << QStringLiteral("myapp://");
+    QTest::newRow("no page") << QString() << QString();
+}
+
+void OriginUtilsTest::testLocationOrigin()
+{
+    QFETCH(QString, url);
+    QFETCH(QString, expected);
+
+    QCOMPARE(locationOrigin(QUrl(url)), expected);
+}
+
+void OriginUtilsTest::testOriginSpellings_data()
+{
+    QTest::addColumn<QString>("entry");
+    QTest::addColumn<QStringList>("spellings");
+
+    const QString origin = QStringLiteral("https://example.com");
+    for (const char *entry : {"https://example.com", "https://example.com/", "https://Example.COM",
+                              "https://example.com:443", "https://example.com/app?x=1"}) {
+        QTest::newRow(entry) << QString::fromLatin1(entry) << QStringList{origin};
+    }
+    const QStringList international{QString::fromUtf8("https://bücher.de"),
+                                    QStringLiteral("https://xn--bcher-kva.de")};
+    for (const QString &entry : international) {
+        QTest::newRow(qPrintable(entry)) << entry << international;
+    }
+    for (const char *pattern : {"*", "https://*", "https://*.example.com", "*.example.com", "*://example.com"}) {
+        QTest::newRow(pattern) << QString::fromLatin1(pattern) << QStringList{QString::fromLatin1(pattern)};
+    }
+    QTest::newRow("file") << QStringLiteral("file://") << QStringList{QStringLiteral("file://")};
+    QTest::newRow("own scheme") << QStringLiteral("myapp://ui")
+                                << QStringList{QStringLiteral("myapp://ui"), QStringLiteral("myapp://")};
+    QTest::newRow("capitals in a pattern") << QStringLiteral("https://*.Example.COM")
+                                           << QStringList{QStringLiteral("https://*.example.com")};
+}
+
+void OriginUtilsTest::testOriginSpellings()
+{
+    QFETCH(QString, entry);
+    QFETCH(QStringList, spellings);
+
+    QCOMPARE(originSpellings(entry), spellings);
 }
 
 void OriginUtilsTest::testIsOriginAllowed()
