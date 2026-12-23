@@ -17,7 +17,9 @@ namespace {
 class SlowFile : public QTcpServer
 {
 public:
-    enum Break { Never, Once, Always }; // Once: what goes on after a break gets the rest
+    // Once: what goes on after a break gets the rest. WhenTold: a transfer stops
+    // before its end, each at a byte of its own, and waits for breakOff().
+    enum Break { Never, Once, Always, WhenTold };
 
     explicit SlowFile(int size)
         : size(size)
@@ -36,6 +38,11 @@ public:
         for (QTcpSocket *socket : sockets)
             socket->abort();
     }
+    void breakOff(int transfer)
+    {
+        if (QTcpSocket *socket = stopped.take(transfer))
+            socket->abort();
+    }
 
     QByteArray content(int transfer = 1) const { return m_bytes.mid(transfer % 26, size); }
 
@@ -44,8 +51,13 @@ public:
     int broken = 0;
     int requests = 0;
     int transfers = 0; // running now
+    QHash<int, QPointer<QTcpSocket>> stopped; // by number, the first one is 1
+    int stopOf(int transfer) const { return (size / (transfer + 1) / kPart + 1) * kPart; }
+    bool held = false; // what goes on after a break sends a part and waits
 
 private:
+    static constexpr int kPart = 32 * 1024;
+
     void serve()
     {
         while (QTcpSocket *socket = nextPendingConnection()) {
@@ -79,14 +91,22 @@ private:
         auto *step = new QTimer(socket);
         const auto sent = std::make_shared<int>(first);
         const bool willBreak = breaks == Always || (breaks == Once && first == 0);
-        connect(step, &QTimer::timeout, socket, [this, socket, step, sent, willBreak, bytes = content(transfer)]() {
+        const bool willStop = breaks == WhenTold && first == 0;
+        connect(step, &QTimer::timeout, socket, [this, socket, step, first, sent, transfer, willBreak, willStop, bytes = content(transfer)]() {
+            if (held && first > 0 && *sent > first)
+                return;
+            if (willStop && *sent == stopOf(transfer)) {
+                step->stop();
+                stopped.insert(transfer, socket);
+                return;
+            }
             if (willBreak && *sent > size / 2) {
                 ++broken;
                 step->stop();
                 socket->abort();
                 return;
             }
-            const QByteArray part = bytes.mid(*sent, 32 * 1024);
+            const QByteArray part = bytes.mid(*sent, kPart);
             *sent += int(part.size());
             socket->write(part);
             if (*sent == size) {
@@ -468,28 +488,42 @@ void DownloadsTest::transferMayBreakBeforeTheHostAnswers()
 
 void DownloadsTest::brokenTransfersOfOneAddressStayApart_data()
 {
-    QTest::addColumn<int>("apart");
-    QTest::newRow("at once") << 0;
-    QTest::newRow("one goes on already") << 250;
+    QTest::addColumn<bool>("oneGoesOn");
+    QTest::newRow("at once") << false;
+    QTest::newRow("one goes on already") << true;
 }
 
 void DownloadsTest::brokenTransfersOfOneAddressStayApart()
 {
-    QFETCH(int, apart);
+    QFETCH(bool, oneGoesOn);
     Browser browser;
     SlowFile slow(1024 * 1024);
-    slow.breaks = SlowFile::Once;
+    slow.breaks = SlowFile::WhenTold;
+    slow.held = true;
     QVERIFY(browser.showPage());
     const QStringList paths{browser.path(QStringLiteral("first.bin")), browser.path(QStringLiteral("second.bin"))};
+    QList<QPointer<MobileWebViewDownload>> downloads;
     for (qsizetype i = 0; i < paths.size(); ++i) {
         browser.startDownload(slow.url(), true);
         QTRY_COMPARE_WITH_TIMEOUT(browser.requests, i + 1, kTimeoutMs);
         browser.download->accept(paths.at(i));
-        QTest::qWait(apart);
+        downloads.append(browser.download);
     }
+    QTRY_COMPARE_WITH_TIMEOUT(slow.stopped.size(), 2, kTimeoutMs);
+
+    const auto endedOrGoesOn = [&](int transfer) {
+        const MobileWebViewDownload *download = downloads.at(transfer - 1);
+        return !download || download->state() == State::Interrupted
+            || download->receivedBytes() > slow.stopOf(transfer);
+    };
+    slow.breakOff(oneGoesOn ? 1 : 2);
+    if (oneGoesOn)
+        QTRY_VERIFY_WITH_TIMEOUT(endedOrGoesOn(1), kTimeoutMs);
+    slow.breakOff(oneGoesOn ? 2 : 1);
+    QTRY_VERIFY_WITH_TIMEOUT(endedOrGoesOn(1) && endedOrGoesOn(2), kTimeoutMs);
+    slow.held = false;
 
     QTRY_COMPARE_WITH_TIMEOUT(browser.ends.size(), 2, kTimeoutMs);
-    QCOMPARE(slow.broken, 2);
     const State end = slow.requests > 2 ? State::Completed : State::Interrupted;
     QCOMPARE(browser.ends, QList<State>({end, end}));
     if (end == State::Completed) {

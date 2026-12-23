@@ -106,7 +106,6 @@ jobs:
           MOBILEWEBVIEW_ENGINE_REQUIRED: ${{ matrix.has-engine }}
         run: ctest --test-dir build/mobilewebview -C Release --output-on-failure --no-tests=error --timeout 300
 
-
       - name: The test-app on the screen
         if: always() && matrix.os == 'windows-latest'
         timeout-minutes: 8
@@ -122,6 +121,7 @@ jobs:
           [Win.Mouse]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
           EOF
           "$(find build -name MobileWebViewTest.exe | head -1)" > shots/app.log 2>&1 &
+          app=$!
           rpc() { curl -s --max-time 40 http://127.0.0.1:17321/rpc -H 'content-type: application/json' -d "$1"; echo; }
           show() {
             rpc "{\"method\":\"open_screen\",\"params\":{\"id\":\"$1\"}}"
@@ -142,6 +142,7 @@ jobs:
           for action in page inline pause retry cancel; do
             rpc "{\"method\":\"invoke\",\"params\":{\"action\":\"$action\"}}"; sleep 12; shot downloads-$action
           done
+          kill $app; wait $app || true; sleep 2
       - uses: actions/upload-artifact@v4
         if: always() && matrix.os == 'windows-latest'
         with:

@@ -77,7 +77,7 @@ public:
             if (LOWORD(event->wParam) == WA_INACTIVE && it->page && !it->left) {
                 it->left = true;
                 // It may have gone from page to page.
-                if (const HWND last = GetFocus(); IsChild(event->hwnd, last) && qEnvironmentVariable("MWV_VARIANT") != QLatin1String("firstpage"))
+                if (const HWND last = GetFocus(); IsChild(event->hwnd, last))
                     it->page = last;
                 SendMessageW(event->hwnd, WM_KILLFOCUS, 0, 0);
             }

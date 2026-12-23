@@ -25,7 +25,11 @@ env:
 
 jobs:
   build:
-    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -46,7 +50,7 @@ jobs:
           done
       - uses: actions/upload-artifact@v4
         with:
-          name: tests
+          name: tests-${{ matrix.os }}
           path: bin
 
   repeat:
@@ -56,20 +60,16 @@ jobs:
       max-parallel: 8
       matrix:
         include:
-          - { name: store 1, variant: "", run: "35 tst_storage_profiles" }
-          - { name: store 2, variant: "", run: "35 tst_storage_profiles" }
-          - { name: store late 1, variant: late, run: "35 tst_storage_profiles" }
-          - { name: store late 2, variant: late, run: "35 tst_storage_profiles" }
-          - { name: store coalesce 1, variant: coalesce, run: "35 tst_storage_profiles" }
-          - { name: store coalesce 2, variant: coalesce, run: "35 tst_storage_profiles" }
-          - { name: downloads 1, variant: "", run: "60 tst_downloads brokenTransfersOfOneAddressStayApart" }
-          - { name: downloads 2, variant: "", run: "60 tst_downloads brokenTransfersOfOneAddressStayApart" }
-          - { name: scripts swept, variant: sweep, run: "3 tst_bridge bridgeStaysWhenHostScriptsChangeTwice" }
-          - { name: scripts left, variant: leave, run: "3 tst_bridge bridgeStaysWhenHostScriptsChangeTwice" }
-          - { name: first page, variant: firstpage, run: "3 tst_windows_window lastPageGetsTheKeyboardBackWithTheProgram" }
-          - { name: page, variant: "", run: "20 tst_windows_window" }
+          - { name: hold 30, variant: "hold30", os: windows-2022, run: "35 tst_storage_profiles" }
+          - { name: hold 100, variant: "hold100", os: windows-2022, run: "35 tst_storage_profiles" }
+          - { name: hold 300, variant: "hold300", os: windows-2022, run: "35 tst_storage_profiles" }
+          - { name: hold 1000, variant: "hold1000", os: windows-2022, run: "35 tst_storage_profiles" }
+          - { name: no hold on latest 1, variant: "none", os: windows-latest, run: "35 tst_storage_profiles" }
+          - { name: no hold on latest 2, variant: "none", os: windows-latest, run: "35 tst_storage_profiles" }
+          - { name: downloads, variant: "hold1000", os: windows-2022, run: "40 tst_downloads brokenTransfersOfOneAddressStayApart transferThatBreaksOnceEnds transferMayBreakBeforeTheHostAnswers" }
+          - { name: downloads on latest, variant: "hold1000", os: windows-latest, run: "40 tst_downloads brokenTransfersOfOneAddressStayApart transferThatBreaksOnceEnds transferMayBreakBeforeTheHostAnswers" }
     name: ${{ matrix.name }}
-    runs-on: windows-2022
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 28
     steps:
       - uses: actions/checkout@v4
@@ -82,7 +82,7 @@ jobs:
           cache: true
       - uses: actions/download-artifact@v4
         with:
-          name: tests
+          name: tests-${{ matrix.os }}
           path: bin
       - name: Repeat
         timeout-minutes: 24

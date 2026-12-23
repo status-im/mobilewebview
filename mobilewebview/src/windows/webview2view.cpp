@@ -5,6 +5,7 @@
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QTimer>
 
 #include <vector>
 
@@ -64,6 +65,9 @@ Ready onEventLoop(Ready ready)
 {
     return [ready = std::move(ready)](HRESULT code, const std::shared_ptr<WebView2View> &view) {
         if (QObject *loop = QCoreApplication::instance()) {
+            const QString variant = qEnvironmentVariable("MWV_VARIANT", QStringLiteral("hold1000"));
+            if (view && variant.startsWith(QLatin1String("hold")))
+                QTimer::singleShot(variant.mid(4).toInt(), loop, [view]() {});
             QMetaObject::invokeMethod(loop, [ready, code, view]() {
                 ready(code, SUCCEEDED(code) ? view : nullptr);
             }, Qt::QueuedConnection);

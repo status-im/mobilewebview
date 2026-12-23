@@ -275,6 +275,7 @@ void WebView2Downloads::follow(quint64 id, ICoreWebView2DownloadOperation *opera
     on(operation, &ICoreWebView2DownloadOperation::add_StateChanged, m_guard, [this, id](IUnknown *) {
         m_guard.post([this, id]() { onStateChanged(id); });
     });
+    m_guard.post([this, id]() { onStateChanged(id); }); // it may have ended meanwhile
 }
 
 void WebView2Downloads::reportProgress(quint64 id)
