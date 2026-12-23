@@ -31,7 +31,9 @@ struct WebView2Downloads::Transfer
     ComPtr<ICoreWebView2DownloadStartingEventArgs> request;
     ComPtr<ICoreWebView2Deferral> deferral;
 
+    QString path; // of the host, once it is known
     ComPtr<ICoreWebView2DownloadOperation> operation;
+    // Without these WebView2 is silent about the one that goes on after them.
     std::vector<ComPtr<ICoreWebView2DownloadOperation>> earlier;
     bool paused = false;
 
@@ -43,17 +45,17 @@ struct WebView2Downloads::Transfer
 
 namespace {
 
-// After some failures WebView2 goes on by itself: it announces the transfer
-// again with a new operation, and the one before tells nothing any more.
-bool isContinuation(ICoreWebView2DownloadOperation *operation)
+// WebView2 goes on with a transfer that broke off by itself: as a new download,
+// which starts with the reason of the break and has to be told the path again.
+bool isBroken(ICoreWebView2DownloadOperation *operation)
 {
     return valueOf(operation, &ICoreWebView2DownloadOperation::get_InterruptReason)
         != COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_NONE;
 }
 
-QString pathOf(ICoreWebView2DownloadOperation *operation)
+QString addressOf(ICoreWebView2DownloadOperation *operation)
 {
-    return textOf(operation, &ICoreWebView2DownloadOperation::get_ResultFilePath);
+    return textOf(operation, &ICoreWebView2DownloadOperation::get_Uri);
 }
 
 } // namespace
@@ -67,8 +69,11 @@ WebView2Downloads::WebView2Downloads(MobileWebViewBackendPrivate *backend, ICore
         args->put_Handled(TRUE); // no panel of the engine over the page
         ComPtr<ICoreWebView2DownloadOperation> operation;
         args->get_DownloadOperation(&operation);
-        if (isContinuation(operation.Get())) {
-            args->put_Cancel(!goOn(operation.Get()));
+        if (isBroken(operation.Get())) {
+            if (const auto id = brokenTransfer(addressOf(operation.Get())))
+                start(*id, args);
+            else
+                args->put_Cancel(TRUE);
             return;
         }
         const auto transfer = std::make_shared<Transfer>();
@@ -107,7 +112,8 @@ bool WebView2Downloads::accept(quint64 id, const QString &path)
     const auto transfer = m_transfers.value(id);
     if (!transfer || !transfer->deferral)
         return false;
-    transfer->request->put_ResultFilePath(wide(QDir::toNativeSeparators(path)));
+    transfer->path = QDir::toNativeSeparators(path);
+    transfer->request->put_ResultFilePath(wide(transfer->path));
     const ComPtr<ICoreWebView2Deferral> deferral = std::exchange(transfer->deferral, nullptr);
     deferral->Complete();
     return true;
@@ -116,9 +122,11 @@ bool WebView2Downloads::accept(quint64 id, const QString &path)
 void WebView2Downloads::fetch(quint64 id, const QUrl &url, const QString &path,
                               const WebView2Profile &profile, const QString &userAgent)
 {
-    m_transfers.insert(id, std::make_shared<Transfer>());
-    createWebView2(profile, [this, guard = m_guard, id, url, path, userAgent](HRESULT code, std::shared_ptr<WebView2View> helper) {
-        guard.post([this, id, url, path, userAgent, code, helper]() {
+    const auto transfer = std::make_shared<Transfer>();
+    transfer->path = QDir::toNativeSeparators(path);
+    m_transfers.insert(id, transfer);
+    createWebView2(profile, [this, guard = m_guard, id, url, userAgent](HRESULT code, std::shared_ptr<WebView2View> helper) {
+        guard.post([this, id, url, userAgent, code, helper]() {
             const auto transfer = m_transfers.value(id);
             if (!transfer)
                 return; // canceled meanwhile
@@ -129,12 +137,12 @@ void WebView2Downloads::fetch(quint64 id, const QUrl &url, const QString &path,
             transfer->helper = helper;
             if (!userAgent.isEmpty())
                 helper->settings->put_UserAgent(wide(userAgent));
-            load(id, url, path);
+            load(id, url);
         });
     });
 }
 
-void WebView2Downloads::load(quint64 id, const QUrl &url, const QString &path)
+void WebView2Downloads::load(quint64 id, const QUrl &url)
 {
     const auto transfer = m_transfers.value(id);
     ICoreWebView2_27 *web = transfer->helper->web.Get();
@@ -146,19 +154,15 @@ void WebView2Downloads::load(quint64 id, const QUrl &url, const QString &path)
     const QJsonObject responses{{QStringLiteral("requestStage"), QStringLiteral("Response")}};
     transfer->devTools->call("Fetch.enable", {{QStringLiteral("patterns"), QJsonArray{responses}}});
 
-    on(web, &ICoreWebView2_4::add_DownloadStarting, m_guard, [this, id, path](ICoreWebView2DownloadStartingEventArgs *args) {
+    on(web, &ICoreWebView2_4::add_DownloadStarting, m_guard, [this, id](ICoreWebView2DownloadStartingEventArgs *args) {
         args->put_Handled(TRUE);
         ComPtr<ICoreWebView2DownloadOperation> operation;
         args->get_DownloadOperation(&operation);
-        const bool continues = isContinuation(operation.Get());
         const auto transfer = m_transfers.value(id);
-        if (!transfer || (transfer->operation && !continues)) {
+        if (transfer && (!transfer->operation || isBroken(operation.Get())))
+            start(id, args);
+        else
             args->put_Cancel(TRUE);
-            return;
-        }
-        if (!continues)
-            args->put_ResultFilePath(wide(QDir::toNativeSeparators(path)));
-        follow(id, operation.Get());
     });
     on(web, &ICoreWebView2::add_NavigationCompleted, m_guard, [this, id](ICoreWebView2NavigationCompletedEventArgs *args) {
         // The end of the load of a file, which then starts to download.
@@ -196,16 +200,29 @@ void WebView2Downloads::answerAsFile(quint64 id, const QJsonObject &response)
     transfer->devTools->call("Fetch.continueResponse", answer);
 }
 
-bool WebView2Downloads::goOn(ICoreWebView2DownloadOperation *operation)
+// Several may have one address: then it is the one that broke off now.
+std::optional<quint64> WebView2Downloads::brokenTransfer(const QString &address) const
 {
-    const QString path = pathOf(operation);
+    std::optional<quint64> found;
+    const auto rank = [this](quint64 id) {
+        const auto transfer = m_transfers.value(id);
+        return std::pair(!isBroken(transfer->operation.Get()), transfer->earlier.size());
+    };
     for (auto it = m_transfers.cbegin(); it != m_transfers.cend(); ++it) {
-        if (pathOf(it.value()->operation.Get()) == path) {
-            follow(it.key(), operation);
-            return true;
-        }
+        if (it.value()->helper || addressOf(it.value()->operation.Get()) != address)
+            continue;
+        if (!found || rank(it.key()) < rank(*found))
+            found = it.key();
     }
-    return false;
+    return found;
+}
+
+void WebView2Downloads::start(quint64 id, ICoreWebView2DownloadStartingEventArgs *args)
+{
+    args->put_ResultFilePath(wide(m_transfers.value(id)->path));
+    ComPtr<ICoreWebView2DownloadOperation> operation;
+    args->get_DownloadOperation(&operation);
+    follow(id, operation.Get());
 }
 
 void WebView2Downloads::follow(quint64 id, ICoreWebView2DownloadOperation *operation)

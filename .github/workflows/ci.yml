@@ -117,3 +117,31 @@ jobs:
           for test in tst_storage_profiles tst_downloads tst_local_files tst_data_clearing tst_windows_data; do
             "$(find build -name $test.exe | head -1)" -o -,junitxml | grep -E "testcase |failure|message" || true
           done
+      - name: The test-app on the screen
+        if: always() && matrix.os == 'windows-latest'
+        timeout-minutes: 5
+        run: |
+          mkdir -p shots
+          "$(find build -name MobileWebViewTest.exe | head -1)" > shots/app.log 2>&1 &
+          rpc() { curl -s --max-time 40 http://127.0.0.1:17321/rpc -H 'content-type: application/json' -d "$1"; echo; }
+          shot() {
+            powershell -NoProfile -Command "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; \$b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; \$i=New-Object System.Drawing.Bitmap \$b.Width,\$b.Height; [System.Drawing.Graphics]::FromImage(\$i).CopyFromScreen(\$b.Location,[System.Drawing.Point]::Empty,\$b.Size); \$i.Save((Join-Path (Get-Location) 'shots/$1.png'))"
+          }
+          for i in $(seq 60); do curl -s http://127.0.0.1:17321/health && break; sleep 1; done
+          rpc '{"method":"list_screens","params":{}}'
+          rpc '{"method":"open_screen","params":{"id":"find"}}'
+          rpc '{"method":"wait_loaded","params":{"timeoutMs":30000}}'
+          rpc '{"method":"find_text","params":{"text":"domain"}}'
+          sleep 2
+          shot find
+          for id in profile-isolation scripts zoom origin rendering; do
+            rpc "{\"method\":\"open_screen\",\"params\":{\"id\":\"$id\"}}"
+            rpc '{"method":"wait_loaded","params":{"timeoutMs":20000}}'
+            sleep 3
+            shot $id
+          done
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.os == 'windows-latest'
+        with:
+          name: test-app-on-windows
+          path: shots

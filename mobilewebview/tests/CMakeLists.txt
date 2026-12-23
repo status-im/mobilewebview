@@ -310,6 +310,7 @@ if(MSVC)
     foreach(windows_test IN ITEMS
         tst_windows_window
         tst_windows_data
+        tst_windows_processes
         tst_windows_no_runtime
     )
         add_executable(${windows_test} ${windows_test}.cpp)

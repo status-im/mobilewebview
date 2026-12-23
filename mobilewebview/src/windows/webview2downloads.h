@@ -7,6 +7,8 @@
 #include <QJsonObject>
 #include <QUrl>
 
+#include <optional>
+
 class MobileWebViewBackendPrivate;
 
 /// The files a view downloads. A file waits for the host to say where it goes.
@@ -30,10 +32,11 @@ private:
     struct Transfer;
 
     void offer(const std::shared_ptr<Transfer> &transfer);
-    void load(quint64 id, const QUrl &url, const QString &path);
+    void load(quint64 id, const QUrl &url);
     void answerAsFile(quint64 id, const QJsonObject &response);
+    std::optional<quint64> brokenTransfer(const QString &address) const;
+    void start(quint64 id, ICoreWebView2DownloadStartingEventArgs *args);
     void follow(quint64 id, ICoreWebView2DownloadOperation *operation);
-    bool goOn(ICoreWebView2DownloadOperation *operation);
     void onStateChanged(quint64 id);
     void finish(quint64 id, const QString &error);
 

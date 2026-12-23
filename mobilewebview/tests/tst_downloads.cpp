@@ -17,6 +17,8 @@ namespace {
 class SlowFile : public QTcpServer
 {
 public:
+    enum Break { Never, Once, Always }; // Once: what goes on after a break gets the rest
+
     explicit SlowFile(int size)
     {
         for (int i = 0; i < size; ++i)
@@ -27,9 +29,16 @@ public:
     }
 
     QUrl url() const { return QUrl(QStringLiteral("http://127.0.0.1:%1/slow.bin").arg(serverPort())); }
+    void cutConnections()
+    {
+        const auto sockets = findChildren<QTcpSocket *>();
+        for (QTcpSocket *socket : sockets)
+            socket->abort();
+    }
 
     QByteArray content;
-    int breaks = 0; // this many times in the middle
+    Break breaks = Never;
+    int broken = 0;
     int requests = 0;
     int transfers = 0; // running now
 
@@ -64,9 +73,10 @@ private:
         connect(socket, &QTcpSocket::disconnected, this, [this]() { --transfers; });
         auto *step = new QTimer(socket);
         const auto sent = std::make_shared<int>(first);
-        connect(step, &QTimer::timeout, socket, [this, socket, step, sent]() {
-            if (breaks > 0 && *sent > content.size() / 2) {
-                --breaks;
+        const bool willBreak = breaks == Always || (breaks == Once && first == 0);
+        connect(step, &QTimer::timeout, socket, [this, socket, step, sent, willBreak]() {
+            if (willBreak && *sent > content.size() / 2) {
+                ++broken;
                 step->stop();
                 socket->abort();
                 return;
@@ -98,6 +108,7 @@ public:
             token = requestToken;
             QObject::connect(requested, &MobileWebViewDownload::finished, &backend, [this, requested]() {
                 end = requested->state();
+                ends.append(end);
                 error = requested->errorString();
             });
         });
@@ -122,6 +133,7 @@ public:
     QString token;
     int requests = 0;
     State end = State::Requested;
+    QList<State> ends;
     QString error;
 };
 
@@ -144,12 +156,15 @@ private slots:
     void cancelEndsTheTransfer();
     void cancelledDownloadLeavesNoFile();
     void addressIsSavedOnRequest();
+    void pausedDownloadGoesOn_data();
     void pausedDownloadGoesOn();
     void brokenTransferIsInterrupted_data();
     void brokenTransferIsInterrupted();
     void transferThatBreaksOnceEnds_data();
     void transferThatBreaksOnceEnds();
     void transferMayBreakBeforeTheHostAnswers();
+    void brokenTransfersOfOneAddressStayApart();
+    void interruptedDownloadLeavesNoFile();
     void runningDownloadEndsWithTheView();
     void everyDownloadOfAScriptIsAsked();
 };
@@ -252,12 +267,31 @@ void DownloadsTest::addressIsSavedOnRequest()
     QCOMPARE(browser.backend.url(), browser.site.url("/page"));
 }
 
+static void addWhoStarts()
+{
+    QTest::addColumn<bool>("byPage");
+    QTest::newRow("page") << true;
+    QTest::newRow("host") << false;
+}
+
+void DownloadsTest::pausedDownloadGoesOn_data()
+{
+    QTest::addColumn<bool>("byPage");
+    QTest::addColumn<bool>("serverLeaves"); // as it does after a long pause
+    QTest::newRow("page") << true << false;
+    QTest::newRow("host") << false << false;
+    QTest::newRow("page, the server leaves") << true << true;
+    QTest::newRow("host, the server leaves") << false << true;
+}
+
 void DownloadsTest::pausedDownloadGoesOn()
 {
+    QFETCH(bool, byPage);
+    QFETCH(bool, serverLeaves);
     Browser browser;
     SlowFile slow(4 * 1024 * 1024);
     QVERIFY(browser.showPage());
-    browser.backend.downloadUrl(slow.url());
+    browser.startDownload(slow.url(), byPage);
     QTRY_VERIFY_WITH_TIMEOUT(browser.download, kTimeoutMs);
     const QString path = browser.path(QStringLiteral("paused.bin"));
     browser.download->accept(path);
@@ -269,19 +303,15 @@ void DownloadsTest::pausedDownloadGoesOn()
     QTest::qWait(1000);
     QVERIFY(browser.download->isPaused());
     const qint64 received = browser.download->receivedBytes();
+    if (serverLeaves)
+        slow.cutConnections();
     QTest::qWait(300);
     QCOMPARE(browser.download->receivedBytes(), received);
 
     browser.download->resume();
     QTRY_COMPARE_WITH_TIMEOUT(browser.end, State::Completed, 2 * kTimeoutMs);
     QVERIFY(contentOf(path) == slow.content);
-}
-
-static void addWhoStarts()
-{
-    QTest::addColumn<bool>("byPage");
-    QTest::newRow("page") << true;
-    QTest::newRow("host") << false;
+    QCOMPARE(browser.requests, 1);
 }
 
 void DownloadsTest::brokenTransferIsInterrupted_data()
@@ -294,7 +324,7 @@ void DownloadsTest::brokenTransferIsInterrupted()
     QFETCH(bool, byPage);
     Browser browser;
     SlowFile slow(1024 * 1024);
-    slow.breaks = 1000;
+    slow.breaks = SlowFile::Always;
     QVERIFY(browser.showPage());
     browser.startDownload(slow.url(), byPage);
     QTRY_VERIFY_WITH_TIMEOUT(browser.download, kTimeoutMs);
@@ -316,7 +346,7 @@ void DownloadsTest::transferThatBreaksOnceEnds()
     QFETCH(bool, byPage);
     Browser browser;
     SlowFile slow(1024 * 1024);
-    slow.breaks = 1;
+    slow.breaks = SlowFile::Once;
     QVERIFY(browser.showPage());
     browser.startDownload(slow.url(), byPage);
     QTRY_VERIFY_WITH_TIMEOUT(browser.download, kTimeoutMs);
@@ -336,11 +366,11 @@ void DownloadsTest::transferMayBreakBeforeTheHostAnswers()
 {
     Browser browser;
     SlowFile slow(1024 * 1024);
-    slow.breaks = 1;
+    slow.breaks = SlowFile::Once;
     QVERIFY(browser.showPage());
     browser.startDownload(slow.url(), true);
     QTRY_VERIFY_WITH_TIMEOUT(browser.download, kTimeoutMs);
-    QTRY_COMPARE_WITH_TIMEOUT(slow.breaks, 0, kTimeoutMs);
+    QTRY_COMPARE_WITH_TIMEOUT(slow.broken, 1, kTimeoutMs);
     QTest::qWait(1000);
     const QString path = browser.path(QStringLiteral("late answer.bin"));
     if (browser.end == State::Requested)
@@ -351,6 +381,43 @@ void DownloadsTest::transferMayBreakBeforeTheHostAnswers()
     if (browser.end == State::Completed)
         QVERIFY(contentOf(path) == slow.content);
     QCOMPARE(browser.requests, 1);
+}
+
+void DownloadsTest::brokenTransfersOfOneAddressStayApart()
+{
+    Browser browser;
+    SlowFile slow(1024 * 1024);
+    slow.breaks = SlowFile::Once;
+    QVERIFY(browser.showPage());
+    const QStringList paths{browser.path(QStringLiteral("first.bin")), browser.path(QStringLiteral("second.bin"))};
+    for (qsizetype i = 0; i < paths.size(); ++i) {
+        browser.startDownload(slow.url(), true);
+        QTRY_COMPARE_WITH_TIMEOUT(browser.requests, i + 1, kTimeoutMs);
+        browser.download->accept(paths.at(i));
+    }
+
+    QTRY_COMPARE_WITH_TIMEOUT(browser.ends.size(), 2, kTimeoutMs);
+    QCOMPARE(slow.broken, 2);
+    const State end = slow.requests > 2 ? State::Completed : State::Interrupted;
+    QCOMPARE(browser.ends, QList<State>({end, end}));
+    if (end == State::Completed) {
+        for (const QString &path : paths)
+            QVERIFY(contentOf(path) == slow.content);
+    }
+    QCOMPARE(browser.requests, 2);
+}
+
+void DownloadsTest::interruptedDownloadLeavesNoFile()
+{
+    Browser browser;
+    SlowFile slow(1024 * 1024);
+    slow.breaks = SlowFile::Always;
+    QVERIFY(browser.showPage());
+    browser.startDownload(slow.url(), true);
+    QTRY_VERIFY_WITH_TIMEOUT(browser.download, kTimeoutMs);
+    browser.download->accept(browser.path(QStringLiteral("broken.bin")));
+    QTRY_COMPARE_WITH_TIMEOUT(browser.end, State::Interrupted, kTimeoutMs);
+    QTRY_COMPARE(QDir(browser.dir.path()).entryList(QDir::Files), QStringList());
 }
 
 void DownloadsTest::runningDownloadEndsWithTheView()
