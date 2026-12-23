@@ -1,3 +1,5 @@
+#include <QMap>
+#include <QRegularExpression>
 #include <QCoreApplication>
 #include <QThread>
 #include <QTimer>
@@ -68,32 +70,47 @@ private slots:
                     == QString::number(site.serverPort()) + QLatin1String("complete");
             }, 10000);
         };
-        const auto count = [&messages](const char *kind, const Site &site) {
-            int found = 0;
-            for (const QList<QVariant> &message : std::as_const(messages))
-                found += message.at(0).toString().contains(QLatin1String(kind) + QString::number(site.serverPort()));
-            return found;
+        // The runs of the script in one visit that were heard: "1", "1 2", or "none".
+        const auto runs = [&messages](const char *kind, const Site &site) {
+            QStringList found;
+            const QRegularExpression call(QLatin1String(kind) + QString::number(site.serverPort())
+                                          + QStringLiteral(" run (\\d+);"));
+            for (const QList<QVariant> &message : std::as_const(messages)) {
+                const auto match = call.match(message.at(0).toString());
+                if (match.hasMatch())
+                    found += match.captured(1);
+            }
+            return found.isEmpty() ? QStringLiteral("none") : found.join(QLatin1Char(' '));
+        };
+        const auto tally = [](const QStringList &visits) {
+            QMap<QString, int> kinds;
+            for (const QString &visit : visits)
+                ++kinds[visit];
+            QStringList text;
+            for (auto kind = kinds.cbegin(); kind != kinds.cend(); ++kind)
+                text += QStringLiteral("%1 x [%2]").arg(kind.value()).arg(kind.key());
+            return text.join(QStringLiteral(", "));
         };
 
         view.loadUrl(QUrl(other.origin() + QLatin1Char('/')));
         QVERIFY(QTest::qWaitFor([&]() { return view.loaded(); }, 10000));
         const int visits = 25;
-        int bridged = 0;
-        int directListed = 0;
-        int directOther = 0;
+        QStringList bridged;
+        QStringList directListed;
+        QStringList directOther;
         for (int visit = 0; visit < visits; ++visit) {
             messages.clear();
             QVERIFY(show(listed));
             QTest::qWait(60);
-            bridged += count("bridged ", listed);
-            directListed += count("direct ", listed);
+            bridged += runs("bridged ", listed);
+            directListed += runs("direct ", listed);
             messages.clear();
             QVERIFY(show(other));
             QTest::qWait(60);
-            directOther += count("direct ", other);
+            directOther += runs("direct ", other);
         }
-        qInfo().noquote() << "RESULT of" << visits << "visits: listed page heard" << bridged
-                          << "times over the bridge," << directListed << "times directly; other page heard"
-                          << directOther << "times directly";
+        qInfo().noquote() << "RESULT listed page over the bridge:" << tally(bridged);
+        qInfo().noquote() << "RESULT listed page directly:" << tally(directListed);
+        qInfo().noquote() << "RESULT other page directly:" << tally(directOther);
     }
 };

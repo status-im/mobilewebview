@@ -19,5 +19,5 @@ if ! adb logcat -d -s LIVE:I | grep -q "DONE, failed"; then
   exit 1
 fi
 echo "== what the library said"
-adb logcat -d -v raw | grep -E "origin off the list|disallowed origin" | sort | uniq -c | sort -rn | head -20
+adb logcat -d -v raw | grep "origin off the list" | grep callsAt | sed -E 's/.*callsAtDocumentStart\(([^)]*)\).*(127.0.0.1:[0-9]+).*(direct|bridged) ([0-9]+) run ([0-9]+).*/\1: taken for \2, sent by \4, \3, run \5/' | sort | uniq -c | sort -k2 | head -40
 adb logcat -d -s LIVE:I | grep -q "DONE, failed: 0"
