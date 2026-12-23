@@ -34,7 +34,13 @@ jobs:
           uvx --from "$AQT_SOURCE" aqt install-qt mac desktop $QT_VERSION clang_64 -m $QT_MODULES -O "$HOME/Qt"
           uvx --from "$AQT_SOURCE" aqt install-qt mac ios $QT_VERSION ios_simulator_arm64 -m $QT_MODULES -O "$HOME/Qt"
           ls "$HOME/Qt/$QT_VERSION"
+      - id: built
+        uses: actions/cache@v4
+        with:
+          path: build
+          key: phone-ios-${{ hashFiles('mobilewebview/**', 'test-app/*.*', 'test-app/qml/**', 'test-app/js/**', 'test-app/web/**', 'test-app/ios/**') }}
       - name: Build
+        if: steps.built.outputs.cache-hit != 'true'
         run: |
           xcodebuild -version
           chmod +x "$HOME/Qt/$QT_VERSION"/*/bin/* || true
@@ -86,10 +92,19 @@ jobs:
       - name: Install an emulator
         run: |
           tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
           yes | "$tools/sdkmanager" "emulator" "platforms;android-36" "system-images;android-35;google_apis;x86_64" > /dev/null || true
           echo no | "$tools/avdmanager" create avd -n probe -k "system-images;android-35;google_apis;x86_64" --device pixel_6 --force
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+      - id: built
+        uses: actions/cache@v4
+        with:
+          path: build
+          key: phone-android-${{ hashFiles('mobilewebview/**', 'test-app/*.*', 'test-app/qml/**', 'test-app/js/**', 'test-app/web/**', 'test-app/android/**') }}
       - name: Build
+        if: steps.built.outputs.cache-hit != 'true'
         run: |
           chmod +x "$HOME/Qt/$QT_VERSION"/*/bin/* || true
           export PATH="$HOME/Qt/$QT_VERSION/gcc_64/bin:$PATH" ANDROID_SDK_ROOT="$ANDROID_HOME"
