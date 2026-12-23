@@ -1,5 +1,6 @@
 # What an engine does not do yet, though it should. Such a scenario still runs
-# and one of its checks has to fail: once it passes, its line has to go.
+# and one of its checks has to fail: once it passes, its line has to go. A gap that
+# shows only "sometimes", says its reason, may also let it pass.
 #
 # platform | scenario | reason
 macos | test_zoom_stays_after_a_reload | the zoom is a style of the current page and goes with it
@@ -9,7 +10,7 @@ macos | test_page_granted_alone_reads_nothing_beside_it | a grant for one file o
 macos | test_file_does_not_open_by_its_address | loadUrl() shows a local file without a grant
 macos | test_cancelled_download_leaves_no_file | the part that had arrived stays on disk
 macos | test_download_goes_on_after_several_pauses | from the second pause on the system asks for the wrong part, and the finished file has a hole
-macos | test_download_goes_on_right_after_a_pause | half a second after a pause its end stops the transfer that goes on already
+macos | test_download_goes_on_right_after_a_pause | sometimes the end of a pause, half a second after it, stops the transfer that goes on already
 macos | test_view_goes_on_after_its_page_has_crashed | the app does not hear of it
 macos | test_person_answers_a_question_of_the_page[alert-closed] | alert() shows nothing
 macos | test_person_answers_a_question_of_the_page[confirm-true] | confirm() answers false and asks nobody

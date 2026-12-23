@@ -7,7 +7,7 @@ from string import ascii_lowercase
 from typing import Any
 
 import pytest
-from testapp import SITE_FILES, App, wait_until
+from testapp import SITE_FILES, SOON, App, wait_until
 
 # The bytes of /save/large-32.bin.
 LARGE = 32 * 1024 * 1024
@@ -136,7 +136,7 @@ def test_cancelled_download_leaves_no_file(app: App) -> None:
     def left() -> list[str]:
         return [entry.name for entry in os.scandir(folder) if entry.stat().st_mtime >= start]
 
-    wait_until(lambda: not left(), "the file to go", timeout=3)
+    wait_until(lambda: not left(), "the file to go", timeout=SOON)
 
 
 @both_modes
@@ -186,3 +186,4 @@ def test_download_ends_with_its_profile(app: App) -> None:
     start_large(app)
     app.invoke("set_incognito")
     wait_for(app, "Cancelled")
+    wait_until(lambda: app.state()["site"]["transfers"] == 0, "the engine to hang up", timeout=SOON)

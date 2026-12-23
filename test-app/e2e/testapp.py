@@ -28,19 +28,23 @@ class AppError(Exception):
 SITE_FILES = Path(__file__).parent.parent / "web" / "site"
 # The first view on a machine can need 20 s: the engine was never started there.
 TIMEOUT = 60.0
+# For what an engine may not do at all.
+SOON = 10.0
 # All of it has to be on the screen, also on that of a small virtual machine.
 WINDOW = {"width": 900, "height": 640}
 
 
 def wait_until(check: Callable[[], Any], what: str, timeout: float = TIMEOUT) -> Any:
-    """Asks until the answer is true, and gives it back."""
-    deadline = time.monotonic() + timeout
+    """Asks until the answer is true, and gives it back. While the machine stands still, no time is lost."""
+    left = timeout
     while True:
+        start = time.monotonic()
         answer = check()
         if answer:
             return answer
-        assert time.monotonic() < deadline, f"waited {timeout:g} s for {what}, last answer: {answer!r}"
+        assert left > 0, f"waited {timeout:g} s for {what}, last answer: {answer!r}"
         time.sleep(0.05)
+        left -= min(time.monotonic() - start, 1)
 
 
 def free_port() -> int:
@@ -64,12 +68,16 @@ class App:
         port = free_port()
         self._address = f"http://127.0.0.1:{port}"
         settings = {"MWV_AGENT_PORT": str(port), "QT_FORCE_STDERR_LOGGING": "1"}
-        if not in_foreground:
-            # Otherwise Qt brings the app to the front on macOS.
+        startup = None
+        if not in_foreground and sys.platform == "darwin":
+            # Otherwise Qt brings the app to the front.
             settings["QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM"] = "1"
+        elif not in_foreground and sys.platform == "win32":
+            # Shows the window and leaves the keyboard where it is.
+            startup = subprocess.STARTUPINFO(dwFlags=subprocess.STARTF_USESHOWWINDOW, wShowWindow=4)
         with log.open("ab") as output:
             self._process = subprocess.Popen(
-                [program], env=os.environ | settings, stdout=output, stderr=subprocess.STDOUT
+                [program], env=os.environ | settings, stdout=output, stderr=subprocess.STDOUT, startupinfo=startup
             )
         try:
             self.platform: str = wait_until(self._answers, "the test-app to start")["platform"]
@@ -156,8 +164,8 @@ class App:
     def invoke(self, action: str) -> None:
         """Does what a button of the current screen does."""
         answer = self.call("invoke", action=action).get("value")
-        if isinstance(answer, dict):
-            assert answer.get("ok", True), f"{action}: {answer.get('error')}"
+        if isinstance(answer, dict) and not answer.get("ok", True):
+            raise AppError(f"{action}: {answer.get('error')}")
 
     def set(self, **properties: Any) -> None:
         for name, value in properties.items():
@@ -197,7 +205,8 @@ class App:
     def end_renderers(self) -> None:
         """Ends the processes that run the pages of this app, as a crash does."""
         if sys.platform == "darwin":
-            # Children of launchd. The system holds the same program responsible for them as for the app.
+            # Children of launchd. The system holds the same program responsible for them as for the app:
+            # the terminal, if that has started it, and then also for the pages of its other programs.
             owner_of = ctypes.CDLL(None).responsibility_get_pid_responsible_for_pid
             found = subprocess.run(
                 ["pgrep", "-f", "com.apple.WebKit.WebContent"], capture_output=True, text=True, check=False
@@ -221,9 +230,13 @@ class App:
             """
             subprocess.run(["powershell", "-NoProfile", "-Command", script], check=True)
 
+    def run_js(self, script: str) -> Any:
+        """The value of a script in the page, as the app gets it."""
+        return self.call("eval_js", script=script, timeoutMs=int(TIMEOUT * 1000)).get("value")
+
     def js(self, expression: str) -> Any:
         """The value of an expression in the page."""
-        value = self.call("eval_js", script=f"JSON.stringify({expression})")["value"]
+        value = self.run_js(f"JSON.stringify({expression})")
         return None if value is None else json.loads(value)
 
     def click(self, element: str) -> None:

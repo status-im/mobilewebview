@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 from desktop import Desktop
-from testapp import App, is_magenta, wait_until
+from testapp import SOON, App, is_magenta, wait_until
 
 pytestmark = pytest.mark.desktop
 
@@ -89,7 +89,7 @@ def click_for_dialog(app: App, desktop: Desktop, element: str, x: float) -> None
     empty = view | {"x": view["x"] + view["width"] * 0.35, "width": view["width"] * 0.6}
     wait_until(lambda: desktop.is_empty(empty), "the page on the screen")
     desktop.click(app.place_of(element), x)
-    wait_until(lambda: not desktop.is_empty(empty), "a dialog", timeout=10)
+    wait_until(lambda: not desktop.is_empty(empty), "a dialog", timeout=SOON)
     # It shows before it takes keys.
     time.sleep(1)
 
@@ -100,7 +100,7 @@ def test_person_answers_a_question_of_the_page(app: App, desktop: Desktop, quest
     app.go("/form.html")
     click_for_dialog(app, desktop, question, x=0.5)
     desktop.type("\r")
-    wait_until(lambda: app.js(ANSWER) == answer, "the answer in the page", timeout=10)
+    wait_until(lambda: app.js(ANSWER) == answer, "the answer in the page", timeout=SOON)
 
 
 def test_person_chooses_a_file(app: App, desktop: Desktop, tmp_path: Path) -> None:
@@ -110,4 +110,4 @@ def test_person_chooses_a_file(app: App, desktop: Desktop, tmp_path: Path) -> No
     app.go("/form.html")
     click_for_dialog(app, desktop, "file", x=0.1)
     desktop.type(f"{file}\r")
-    wait_until(lambda: app.js(ANSWER) == "chosen.txt", "the name of the file in the page", timeout=10)
+    wait_until(lambda: app.js(ANSWER) == "chosen.txt", "the name of the file in the page", timeout=SOON)

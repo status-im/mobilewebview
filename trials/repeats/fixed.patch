@@ -1,8 +1,8 @@
 diff --git a/mobilewebview/src/windows/mobilewebviewbackend_windows.cpp b/mobilewebview/src/windows/mobilewebviewbackend_windows.cpp
-index c692200..36c86ae 100644
+index c05042e..9767760 100644
 --- a/mobilewebview/src/windows/mobilewebviewbackend_windows.cpp
 +++ b/mobilewebview/src/windows/mobilewebviewbackend_windows.cpp
-@@ -286,6 +286,14 @@ void WindowsWebViewPrivate::connectView()
+@@ -290,6 +290,14 @@ void WindowsWebViewPrivate::connectView()
      });
      on(web, &ICoreWebView2::add_ProcessFailed, m_guard, [this](ICoreWebView2ProcessFailedEventArgs *args) {
          const auto kind = valueOf(args, &ICoreWebView2ProcessFailedEventArgs::get_ProcessFailedKind);
@@ -18,19 +18,60 @@ index c692200..36c86ae 100644
      });
  }
 diff --git a/mobilewebview/src/windows/webview2view.cpp b/mobilewebview/src/windows/webview2view.cpp
-index 0ddf09c..4ce37d3 100644
+index 37199c3..3543b3a 100644
 --- a/mobilewebview/src/windows/webview2view.cpp
 +++ b/mobilewebview/src/windows/webview2view.cpp
-@@ -186,8 +186,11 @@ void closeAfterHolder(const std::shared_ptr<WebView2View> &view)
-     if (!holders.count(profile)) {
-         if (openViews.contains(profile))
-             return; // that one keeps it open
-+        QElapsedTimer asked;
-+        asked.start();
-         createInEnvironment(view->environment.Get(), view->asked,
--                            onEventLoop([profile](HRESULT, const std::shared_ptr<WebView2View> &created) {
-+                            onEventLoop([asked, profile](HRESULT, const std::shared_ptr<WebView2View> &created) {
-+            qWarning("HOLDER READY after %lld ms", asked.elapsed());
-             auto &holders = leftovers().holders;
-             if (!created) {
-                 holders.erase(profile);
+@@ -6,6 +6,7 @@
+ #include <QCoreApplication>
+ #include <QDir>
+ #include <QHash>
++#include <QElapsedTimer>
+ #include <QTimer>
+ 
+ #include <map>
+@@ -160,10 +161,21 @@ std::shared_ptr<Keeper> keeperOf(ICoreWebView2Environment10 *environment, const
+         keeper = std::make_shared<Keeper>();
+         keeper->environment = environment;
+         keepers[profile.name] = keeper;
+-        createInEnvironment(environment, profile, onEventLoop([asked = std::weak_ptr<Keeper>(keeper)](
++        QElapsedTimer since;
++        since.start();
++        createInEnvironment(environment, profile, onEventLoop([since, asked = std::weak_ptr<Keeper>(keeper)](
+                                                                   HRESULT, const std::shared_ptr<WebView2View> &view) {
+             if (const auto keeper = asked.lock())
+                 keeper->view = view;
++            qWarning("KEEPER READY after %lld ms", since.elapsed());
++            if (view && qEnvironmentVariableIsSet("KEEPER_LOW"))
++                view->web->put_MemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW);
++            if (view && qEnvironmentVariableIsSet("KEEPER_SUSPEND")) {
++                view->web->TrySuspend(Callback<ICoreWebView2TrySuspendCompletedHandler>([](HRESULT code, BOOL done) -> HRESULT {
++                    qWarning("KEEPER READY after suspending 0x%08x %d", unsigned(code), int(done));
++                    return S_OK;
++                }).Get());
++            }
+         }));
+     }
+     return keeper;
+@@ -171,6 +183,12 @@ std::shared_ptr<Keeper> keeperOf(ICoreWebView2Environment10 *environment, const
+ 
+ void createOnce(const WebView2Profile &profile, Ready ready)
+ {
++    QElapsedTimer asked;
++    asked.start();
++    ready = [asked, ready, name = profile.name](HRESULT code, std::shared_ptr<WebView2View> view) {
++        qWarning("VIEW READY after %lld ms, profile '%s'", asked.elapsed(), qPrintable(name));
++        ready(code, view);
++    };
+     WebView2Runtime::withEnvironment(
+         [profile, ready = onEventLoop(std::move(ready))](HRESULT code, ICoreWebView2Environment10 *environment) {
+             if (!environment) {
+@@ -197,7 +215,8 @@ WebView2View::~WebView2View()
+     if (!endingFolder.isEmpty()) {
+         // Delete() alone leaves the folder of the last view.
+         WebView2Runtime::removeAfterEngine(endingFolder);
+-        profile->Delete();
++        if (!qEnvironmentVariableIsSet("NO_DELETE"))
++            profile->Delete();
+     }
+     controller->Close();
+     if (keeper && QCoreApplication::instance())

@@ -41,8 +41,14 @@ A partition is a WebView2 profile named by the UUIDv5 of `storageName`, the one
 that Apple platforms use too. An incognito view is an InPrivate view with a random
 profile name of its own, since InPrivate views of one name share their data. The
 engine makes a folder for such a profile all the same. The library removes it when
-the browser process ends, which is shortly after the last view of the program, or
+the browser process ends, which is seconds after the last view of the program, or
 at the next start of the engine.
+
+**A Storage Profile stays open** for ten seconds after its last view. The engine closes
+a profile with its last view and writes the newest cookies to the disk only then: a view
+that opens it again at once would miss them. So an empty view, which comes up before the
+first one of the host and is never shown, keeps the profile open. It costs a process
+more for each Storage Profile in use. An incognito profile has none.
 
 **What a browser does by itself is shut** before the first load: SmartScreen, crash
 reports, autofill, password saving, browser and zoom keys, swipe navigation, the
@@ -77,14 +83,10 @@ WebView2 draws only visible views. A native event filter keeps the Qt window act
 while the page has the keyboard, and gives it back to the page when the user returns
 to the program.
 
-**Closing.** The engine of Runtime 131 can end when a view closes within some 0.3 s of
-its creation, and takes every other view with it; that of Runtime 158 does not. So a
-view that is younger than a second closes a second later. The engine also closes a
-Storage Profile with its last view, and writes the newest cookies to the disk only then:
-a view that opens the profile again at once can miss them. So an empty hidden view keeps
-the profile open for ten seconds more, and the last one closes when that is there, in
-less than a second. A view that waits to close is hidden and silent. An incognito profile
-ends with its view.
+**A view without a page**, because the host closed it or changed its profile before the
+first load, closes a second later. The engine of Runtime 131 can end when such a view
+closes within some 0.3 s of its creation, and takes every other view with it; that of
+Runtime 158 does not.
 
 **Lost processes.** A lost renderer leaves the view: `renderProcessGone(true, false)`
 is emitted, and a reload brings the page back. The end of the browser process takes

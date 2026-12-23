@@ -30,6 +30,7 @@ def test_sound_of_the_clip_is_decoded(app: App) -> None:
 def test_app_knows_when_a_page_sounds(app: App) -> None:
     app.open("media")
     assert not app.view["playingAudio"]
+    before = len(app.events())
     app.invoke("play")
-    wait_until(lambda: app.view["playingAudio"], "the sound")
+    wait_until(lambda: any(event.endswith(" playingAudio = true") for event in app.events(before)), "the sound")
     wait_until(lambda: not app.view["playingAudio"], "the silence after the clip")

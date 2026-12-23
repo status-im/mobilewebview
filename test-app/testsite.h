@@ -40,6 +40,9 @@ public:
     /// Whether large files take their time.
     void setSlow(bool slow) { m_slow = slow; }
 
+    /// How many large files are on their way.
+    int transfers() const { return m_transfers; }
+
 private:
     struct Answer;
 
@@ -49,6 +52,7 @@ private:
 
     QTcpServer *m_server = nullptr;
     QJsonArray m_requests;
+    int m_transfers = 0;
     bool m_slow = true;
     bool m_down = false;
 };

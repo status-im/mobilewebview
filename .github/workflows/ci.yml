@@ -115,6 +115,7 @@ jobs:
 
       - name: Run the scenarios of the test-app
         if: matrix.test-app
+        timeout-minutes: 15
         run: uv run --directory test-app/e2e pytest --desktop --maxfail=10 --app="$PWD/build/${{ matrix.test-app }}" --results="$PWD/e2e-results"
 
       - name: Keep what the failed scenarios left

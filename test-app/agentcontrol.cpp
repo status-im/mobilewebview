@@ -344,6 +344,7 @@ QJsonObject AgentControl::rpcState()
     state.insert(QStringLiteral("site"), QJsonObject{
         {QStringLiteral("url"), m_site.url()},
         {QStringLiteral("otherUrl"), m_site.otherUrl()},
+        {QStringLiteral("transfers"), m_site.transfers()},
     });
     if (const QQuickWindow *window = quickWindow()) {
         QJsonObject place = placeOf(window->contentItem());
@@ -702,7 +703,7 @@ void AgentControl::paintPages(QImage *image) const
         view->requestSnapshot();
         waitUntil(3000, [&]() { return ready || !view; });
         QObject::disconnect(connection);
-        // The library registers the provider when it gives out the first snapshot.
+        // The library registers the provider with its first view.
         auto *snapshots = static_cast<QQuickImageProvider *>(
             qmlEngine(m_root)->imageProvider(QStringLiteral("mobilewebview-snapshot")));
         if (!view || url.isEmpty() || !snapshots)

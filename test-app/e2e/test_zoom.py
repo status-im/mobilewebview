@@ -1,7 +1,7 @@
 """The zoom factor."""
 
 import pytest
-from testapp import TIMEOUT, App, is_magenta, wait_until
+from testapp import SOON, TIMEOUT, App, is_magenta, wait_until
 
 
 def width_of_square(app: App) -> int:
@@ -34,9 +34,9 @@ def test_zoom_scales_the_page(zoomed: App) -> None:
 
 def test_zoom_stays_after_a_reload(zoomed: App) -> None:
     zoomed.load("reload")
-    wait_for_width(zoomed, 150, timeout=5)
+    wait_for_width(zoomed, 150, timeout=SOON)
 
 
 def test_zoom_stays_on_the_next_page(zoomed: App) -> None:
     zoomed.go("/square.html?next")
-    wait_for_width(zoomed, 150, timeout=5)
+    wait_for_width(zoomed, 150, timeout=SOON)

@@ -14,9 +14,9 @@ uv run --directory test-app/e2e pytest --app="$PWD/build/macos/MobileWebViewTest
 
 - `--app=` and `--results=` take absolute paths, and need the `=`.
 - `--desktop` adds the scenarios marked `desktop`. They need the window in front, take pictures of the
-  screen, move the mouse, type and make a sound, so give it only on a machine that nobody uses, such as a
-  CI runner.
-- Without `--desktop` the app stays silent, starts in the background on macOS and leaves your keyboard alone.
+  screen, move the mouse, type, make a sound and end processes, so give it only on a machine that nobody
+  uses, such as a CI runner.
+- Without `--desktop` the app stays silent, starts in the background and leaves your keyboard alone.
 
 One app serves all scenarios, and each opens its screen anew. After a failure the app starts again, and
 `results/<scenario>/` has the state of the app, the signals of its views and a picture of its window.
@@ -31,5 +31,5 @@ The log of the app is `results/app.log`.
 - What an engine cannot do by design is a capability: `@pytest.mark.needs("findSupported")` skips the
   scenario where `MobileWebViewCapabilities` says false.
 - What it should do and does not yet goes to `known_gaps.txt`. The scenario still runs there and one of
-  its checks has to fail; when it passes, the run fails until the line is gone. An app that ends or
-  refuses a call (`AppError`) is never a known gap.
+  its checks has to fail; when it passes, the run fails until the line is gone, unless its reason starts
+  with "sometimes". An app that ends or refuses a call (`AppError`) is never a known gap.

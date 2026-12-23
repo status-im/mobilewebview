@@ -18,5 +18,5 @@ repeat() {
 }
 
 repeat tst_windows_data profileOutlivesItsLastView
-repeat tst_windows_processes "viewsMayCloseAsSoonAsTheyComeUp:after its page"
+repeat tst_windows_processes "viewsMayCloseAsSoonAsTheyComeUp:before its first load"
 repeat tst_windows_processes "viewsMayCloseAsSoonAsTheyComeUp:before its page comes"

@@ -60,7 +60,8 @@ def app(launcher: Launcher, request: pytest.FixtureRequest) -> Iterator[App]:
         if not app.capabilities[marker.args[0]]:
             pytest.skip(f"{app.platform}: {marker.args[0]} is false")
     if reason := known_gaps().get((app.platform, scenario.name)):
-        scenario.add_marker(pytest.mark.xfail(reason=reason, strict=True, raises=AssertionError))
+        always = not reason.startswith("sometimes")
+        scenario.add_marker(pytest.mark.xfail(reason=reason, strict=always, raises=AssertionError))
 
     yield app
 

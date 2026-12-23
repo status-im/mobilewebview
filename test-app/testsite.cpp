@@ -199,6 +199,8 @@ void TestSite::send(QTcpSocket *socket, const Answer &answer, const QString &ran
         return;
     }
 
+    ++m_transfers;
+    connect(socket, &QObject::destroyed, this, [this]() { --m_transfers; });
     auto *step = new QTimer(socket);
     connect(step, &QTimer::timeout, socket, [this, socket, step, body, sent = qsizetype(0)]() mutable {
         // A client that has paused takes nothing.

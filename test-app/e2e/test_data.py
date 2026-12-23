@@ -20,7 +20,10 @@ def test_sites_of_one_profile_share_nothing(app: App) -> None:
     app.open("origin")
     app.invoke("run_test")
     wait_until(lambda: app.screen["verdict"] != "unknown", "the verdict")
-    assert app.screen["verdict"] == "isolated", app.screen
+    panes = app.screen
+    assert panes["verdict"] == "isolated", panes
+    assert json.loads(panes["paneA"])["ls"]
+    assert json.loads(panes["paneB"]) == {"ls": None}
 
 
 @pytest.mark.parametrize(("screen", "field"), [("cookies", "cookie"), ("localstorage", "ls")])

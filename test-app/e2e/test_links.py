@@ -1,5 +1,7 @@
 """What a page opens in a new window."""
 
+import time
+
 import pytest
 from testapp import App, wait_until
 
@@ -16,3 +18,6 @@ def test_new_window_is_left_to_the_app(app: App, element: str, title: str) -> No
 
     app.load("invoke", action="open_last")
     app.expect(title=title)
+    # A window of the engine would ask for it too.
+    time.sleep(1)
+    assert len(app.requests(address)) == 1
