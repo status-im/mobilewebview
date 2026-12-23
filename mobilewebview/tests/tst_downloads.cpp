@@ -12,17 +12,18 @@ using State = MobileWebViewDownload::State;
 
 namespace {
 
-// Gives one file in small steps, whole or from where a range starts, and can
-// break off in the middle.
+// Gives a file in small steps, whole or from where a range starts, and can break
+// off in the middle. Every transfer has bytes of its own, which its ETag names.
 class SlowFile : public QTcpServer
 {
 public:
     enum Break { Never, Once, Always }; // Once: what goes on after a break gets the rest
 
     explicit SlowFile(int size)
+        : size(size)
     {
-        for (int i = 0; i < size; ++i)
-            content.append(char('a' + i % 26));
+        for (int i = 0; i < size + 26; ++i)
+            m_bytes.append(char('a' + i % 26));
         connect(this, &QTcpServer::newConnection, this, &SlowFile::serve);
         if (!listen(QHostAddress::LocalHost))
             qFatal("SlowFile: %s", qPrintable(errorString()));
@@ -36,7 +37,9 @@ public:
             socket->abort();
     }
 
-    QByteArray content;
+    QByteArray content(int transfer = 1) const { return m_bytes.mid(transfer % 26, size); }
+
+    const int size;
     Break breaks = Never;
     int broken = 0;
     int requests = 0;
@@ -59,14 +62,16 @@ private:
     {
         const qsizetype range = request.indexOf("\r\nrange: bytes=");
         const int first = range < 0 ? 0 : request.mid(range + 15).split('-').value(0).toInt();
-        const QByteArray last = QByteArray::number(content.size() - 1);
+        const qsizetype tag = request.indexOf("\r\nif-range: \"");
+        const int transfer = tag >= 0 ? request.mid(tag + 13).split('"').value(0).toInt() : range < 0 ? ++m_whole : m_whole;
+        const QByteArray last = QByteArray::number(size - 1);
         socket->write((range < 0 ? QByteArray("HTTP/1.1 200 OK\r\n")
                                  : "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes " + QByteArray::number(first)
-                                       + '-' + last + '/' + QByteArray::number(content.size()) + "\r\n")
+                                       + '-' + last + '/' + QByteArray::number(size) + "\r\n")
                       + "Connection: close\r\nContent-Type: application/octet-stream\r\n"
-                        "Accept-Ranges: bytes\r\nETag: \"one\"\r\nCache-Control: no-store\r\n"
-                        "Last-Modified: Wed, 21 Oct 2015 07:28:00 GMT\r\nContent-Length: "
-                      + QByteArray::number(content.size() - first) + "\r\n\r\n");
+                        "Accept-Ranges: bytes\r\nCache-Control: no-store\r\n"
+                        "Last-Modified: Wed, 21 Oct 2015 07:28:00 GMT\r\nETag: \"" + QByteArray::number(transfer)
+                      + "\"\r\nContent-Length: " + QByteArray::number(size - first) + "\r\n\r\n");
 
         ++requests;
         ++transfers;
@@ -74,23 +79,26 @@ private:
         auto *step = new QTimer(socket);
         const auto sent = std::make_shared<int>(first);
         const bool willBreak = breaks == Always || (breaks == Once && first == 0);
-        connect(step, &QTimer::timeout, socket, [this, socket, step, sent, willBreak]() {
-            if (willBreak && *sent > content.size() / 2) {
+        connect(step, &QTimer::timeout, socket, [this, socket, step, sent, willBreak, bytes = content(transfer)]() {
+            if (willBreak && *sent > size / 2) {
                 ++broken;
                 step->stop();
                 socket->abort();
                 return;
             }
-            const QByteArray part = content.mid(*sent, 32 * 1024);
+            const QByteArray part = bytes.mid(*sent, 32 * 1024);
             *sent += int(part.size());
             socket->write(part);
-            if (*sent == content.size()) {
+            if (*sent == size) {
                 step->stop();
                 socket->disconnectFromHost();
             }
         });
         step->start(20);
     }
+
+    QByteArray m_bytes;
+    int m_whole = 0; // requests
 };
 
 // A view that shows a page of a site, and the download it asked the host for.
@@ -161,6 +169,7 @@ private slots:
     void refusedDownloadEnds();
     void addressIsSavedOnRequest_data();
     void addressIsSavedOnRequest();
+    void addressIsSavedPastAServiceWorker();
     void errorOfTheServerIsNoFile();
     void pausedDownloadGoesOn_data();
     void pausedDownloadGoesOn();
@@ -169,6 +178,7 @@ private slots:
     void transferThatBreaksOnceEnds_data();
     void transferThatBreaksOnceEnds();
     void transferMayBreakBeforeTheHostAnswers();
+    void brokenTransfersOfOneAddressStayApart_data();
     void brokenTransfersOfOneAddressStayApart();
     void runningDownloadEndsWithTheView();
     void everyDownloadOfAScriptIsAsked();
@@ -270,17 +280,20 @@ void DownloadsTest::refusedDownloadEnds()
 void DownloadsTest::addressIsSavedOnRequest_data()
 {
     QTest::addColumn<bool>("offTheRecord");
-    QTest::newRow("standard") << false;
-    QTest::newRow("private") << true;
+    QTest::addColumn<QByteArray>("headers");
+    QTest::newRow("standard") << false << QByteArray();
+    QTest::newRow("private") << true << QByteArray();
+    QTest::newRow("meant to be shown") << false << QByteArray("content-disposition: inline\r\n");
 }
 
 void DownloadsTest::addressIsSavedOnRequest()
 {
     // With the user's cookies, and saved even though the view could show it.
     QFETCH(bool, offTheRecord);
+    QFETCH(QByteArray, headers);
     Browser browser(offTheRecord);
     browser.site.setPage("/page", "hello", "Set-Cookie: session=1; HttpOnly; Max-Age=3600\r\n");
-    browser.site.setPage("/file", "<p>a page</p>");
+    browser.site.setPage("/file", "<p>a page</p>", headers);
     browser.backend.setHttpUserAgent(QStringLiteral("Host/1.0"));
     QVERIFY(browser.showPage());
 
@@ -296,6 +309,27 @@ void DownloadsTest::addressIsSavedOnRequest()
     QCOMPARE(browser.site.lastHeader("/file", "user-agent"), QByteArray("Host/1.0"));
     QCOMPARE(browser.requests, 1);
     QCOMPARE(browser.backend.url(), browser.site.url("/page"));
+}
+
+void DownloadsTest::addressIsSavedPastAServiceWorker()
+{
+    Browser browser(true);
+    browser.site.setPage("/worker.js", "addEventListener('fetch', e => e.respondWith(fetch(e.request)))",
+                         "Content-Type: text/javascript\r\n");
+    browser.site.setPage("/page", "<script>navigator.serviceWorker.register('/worker.js')"
+                                  ".then(() => navigator.serviceWorker.ready).then(() => document.title = 'ready')</script>");
+    browser.site.setPage("/file", "<p>a page</p>");
+    QVERIFY(browser.showPage());
+    if (runJs(browser.backend, QStringLiteral("String('serviceWorker' in navigator)")) != QLatin1String("true"))
+        QSKIP("This engine has no service workers");
+    QTRY_COMPARE_WITH_TIMEOUT(browser.backend.title(), QStringLiteral("ready"), kTimeoutMs);
+
+    browser.backend.downloadUrl(browser.site.url("/file"));
+    QTRY_VERIFY_WITH_TIMEOUT(browser.download, kTimeoutMs);
+    browser.download->accept(browser.path(QStringLiteral("file")));
+    QTRY_VERIFY_WITH_TIMEOUT(browser.end != State::Requested, kTimeoutMs);
+    QVERIFY2(browser.end == State::Completed, qPrintable(browser.error));
+    QCOMPARE(contentOf(browser.path(QStringLiteral("file"))), QByteArray("<p>a page</p>"));
 }
 
 void DownloadsTest::errorOfTheServerIsNoFile()
@@ -341,7 +375,7 @@ void DownloadsTest::pausedDownloadGoesOn()
     const QString path = browser.path(QStringLiteral("paused.bin"));
     browser.download->accept(path);
     QTRY_VERIFY_WITH_TIMEOUT(browser.download->receivedBytes() > 0, kTimeoutMs);
-    QCOMPARE(browser.download->totalBytes(), qint64(slow.content.size()));
+    QCOMPARE(browser.download->totalBytes(), qint64(slow.size));
 
     browser.download->pause();
     QVERIFY(browser.download->isPaused());
@@ -356,7 +390,7 @@ void DownloadsTest::pausedDownloadGoesOn()
 
     browser.download->resume();
     QTRY_COMPARE_WITH_TIMEOUT(browser.end, State::Completed, 2 * kTimeoutMs);
-    QVERIFY(contentOf(path) == slow.content);
+    QVERIFY(contentOf(path) == slow.content());
     QCOMPARE(browser.requests, 1);
 }
 
@@ -406,7 +440,7 @@ void DownloadsTest::transferThatBreaksOnceEnds()
 #endif
     QCOMPARE(browser.end, slow.requests > 1 ? State::Completed : State::Interrupted);
     if (browser.end == State::Completed)
-        QVERIFY(contentOf(path) == slow.content);
+        QVERIFY(contentOf(path) == slow.content());
     QTest::qWait(500);
     QCOMPARE(browser.requests, 1);
 }
@@ -428,12 +462,20 @@ void DownloadsTest::transferMayBreakBeforeTheHostAnswers()
     QTRY_VERIFY_WITH_TIMEOUT(browser.end != State::Requested, kTimeoutMs);
     QCOMPARE(browser.end, slow.requests > 1 ? State::Completed : State::Interrupted);
     if (browser.end == State::Completed)
-        QVERIFY(contentOf(path) == slow.content);
+        QVERIFY(contentOf(path) == slow.content());
     QCOMPARE(browser.requests, 1);
+}
+
+void DownloadsTest::brokenTransfersOfOneAddressStayApart_data()
+{
+    QTest::addColumn<int>("apart");
+    QTest::newRow("at once") << 0;
+    QTest::newRow("one goes on already") << 250;
 }
 
 void DownloadsTest::brokenTransfersOfOneAddressStayApart()
 {
+    QFETCH(int, apart);
     Browser browser;
     SlowFile slow(1024 * 1024);
     slow.breaks = SlowFile::Once;
@@ -443,6 +485,7 @@ void DownloadsTest::brokenTransfersOfOneAddressStayApart()
         browser.startDownload(slow.url(), true);
         QTRY_COMPARE_WITH_TIMEOUT(browser.requests, i + 1, kTimeoutMs);
         browser.download->accept(paths.at(i));
+        QTest::qWait(apart);
     }
 
     QTRY_COMPARE_WITH_TIMEOUT(browser.ends.size(), 2, kTimeoutMs);
@@ -450,8 +493,8 @@ void DownloadsTest::brokenTransfersOfOneAddressStayApart()
     const State end = slow.requests > 2 ? State::Completed : State::Interrupted;
     QCOMPARE(browser.ends, QList<State>({end, end}));
     if (end == State::Completed) {
-        for (const QString &path : paths)
-            QVERIFY(contentOf(path) == slow.content);
+        QVERIFY(contentOf(paths.at(0)) == slow.content(1));
+        QVERIFY(contentOf(paths.at(1)) == slow.content(2));
     }
     QCOMPARE(browser.requests, 2);
 }

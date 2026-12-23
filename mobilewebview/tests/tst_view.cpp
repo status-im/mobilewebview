@@ -29,6 +29,7 @@ private slots:
     void htmlTakesThePlaceOfThePageAtItsAddress_data();
     void htmlTakesThePlaceOfThePageAtItsAddress();
     void addressOfHtmlStillLeadsToTheServer();
+    void htmlComesBeforeAServiceWorker();
     void reloadShowsTheHtmlAgain_data();
     void reloadShowsTheHtmlAgain();
     void errorPageOfTheServerIsShown();
@@ -326,6 +327,26 @@ void ViewTest::addressOfHtmlStillLeadsToTheServer()
     QCOMPARE(shownText(backend), QStringLiteral("from the server"));
     QVERIFY(load(backend, [&]() { backend.reload(); }));
     QCOMPARE(shownText(backend), QStringLiteral("from the server"));
+}
+
+void ViewTest::htmlComesBeforeAServiceWorker()
+{
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    backend.setOffTheRecord(true);
+    attachToWindow(backend, window);
+    PageServer server;
+    server.setPage("/worker.js", "addEventListener('fetch', e => e.respondWith(new Response('from the worker')))",
+                   "Content-Type: text/javascript\r\n");
+    server.setPage("/page", "<script>navigator.serviceWorker.register('/worker.js')"
+                            ".then(() => navigator.serviceWorker.ready).then(() => document.title = 'ready')</script>");
+    QVERIFY(loadUrl(backend, server.url("/page")));
+    if (runJs(backend, QStringLiteral("String('serviceWorker' in navigator)")) != QLatin1String("true"))
+        QSKIP("This engine has no service workers");
+    QTRY_COMPARE_WITH_TIMEOUT(backend.title(), QStringLiteral("ready"), kTimeoutMs);
+
+    QVERIFY(loadHtml(backend, QStringLiteral("from the host"), server.url("/page")));
+    QCOMPARE(shownText(backend), QStringLiteral("from the host"));
 }
 
 void ViewTest::reloadShowsTheHtmlAgain_data()

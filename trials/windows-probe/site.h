@@ -153,6 +153,8 @@ private:
             return slow(socket, text, true);
         if (path == "/breaks-first.bin")
             return slow(socket, text, count(path) == 1);
+        if (path == "/twin.bin") // each transfer has its own tag and breaks once
+            return slow(socket, text, !text.toLower().contains("range: bytes="), tagOf(text));
         if (path == "/breaks-once.bin") {
             if (count(path) > 1)
                 return socket->abort();
@@ -161,14 +163,21 @@ private:
         send(socket, "404 Not Found", {}, {});
     }
 
+    QByteArray tagOf(const QByteArray &text)
+    {
+        const qsizetype asked = text.toLower().indexOf("if-range: ");
+        return asked < 0 ? "\"" + QByteArray::number(++tags) + "\"" : text.mid(asked + 10).split('\r').value(0);
+    }
+    int tags = 0;
+
     // 64 KB every 40 ms, any range. Breaks off in the second half.
-    void slow(QTcpSocket *socket, const QByteArray &text, bool breaks = false)
+    void slow(QTcpSocket *socket, const QByteArray &text, bool breaks = false, const QByteArray &tag = "\"one\"")
     {
         qint64 first = 0;
         const qsizetype range = text.toLower().indexOf("range: bytes=");
         if (range >= 0)
             first = text.mid(range + 13).split('-').value(0).toLongLong();
-        const QByteArray common = "Content-Type: application/octet-stream\r\nAccept-Ranges: bytes\r\nETag: \"one\"\r\nCache-Control: no-store\r\n"
+        const QByteArray common = "Content-Type: application/octet-stream\r\nAccept-Ranges: bytes\r\nETag: " + tag + "\r\nCache-Control: no-store\r\n"
                                   "Content-Disposition: attachment; filename=slow.bin\r\nConnection: close\r\nContent-Length: "
             + QByteArray::number(slowSize - first) + "\r\n";
         if (range >= 0)

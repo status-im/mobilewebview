@@ -32,6 +32,8 @@ private slots:
     void navigationWithoutAPageKeepsTheLastOne();
     void pageGoesOnLoadingAfterADownload();
     void stepWithinALoadingPageLetsItLoad();
+    void stepsOfTheOldPageDoNotEndALoad_data();
+    void stepsOfTheOldPageDoNotEndALoad();
     void addressOnShowIsLoadedAgain_data();
     void addressOnShowIsLoadedAgain();
     void urlFollowsTheNavigationsOfThePage();
@@ -175,6 +177,37 @@ void NavigationTest::stepWithinALoadingPageLetsItLoad()
     QTRY_VERIFY_WITH_TIMEOUT(backend.loaded() && !backend.loading(), kTimeoutMs);
     QCOMPARE(backend.url(), server.url("/#part"));
     QCOMPARE(server.requestCount("/"), 1);
+}
+
+void NavigationTest::stepsOfTheOldPageDoNotEndALoad_data()
+{
+    QTest::addColumn<QByteArray>("next");
+    QTest::newRow("page") << QByteArray("/next");
+    QTest::newRow("part of a page") << QByteArray("/next#part");
+}
+
+void NavigationTest::stepsOfTheOldPageDoNotEndALoad()
+{
+    QFETCH(QByteArray, next);
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    attachToWindow(backend, window);
+    PageServer server;
+    server.setPage("/", "<script>let n = 0; setInterval(() => history.replaceState(null, '', '/?' + ++n), 5)</script>");
+    server.hold("/next");
+    QVERIFY(loadUrl(backend, server.url("/")));
+
+    backend.loadUrl(server.url(next));
+    QTRY_COMPARE_WITH_TIMEOUT(server.requestCount("/next"), 1, kTimeoutMs);
+    QTRY_VERIFY(backend.loading());
+    for (int i = 0; i < 30; ++i) {
+        QTest::qWait(10);
+        QVERIFY(backend.loading());
+        QCOMPARE(backend.url(), server.url(next));
+    }
+    server.setPage("/next", "next");
+    QTRY_VERIFY_WITH_TIMEOUT(backend.loaded() && !backend.loading(), kTimeoutMs);
+    QCOMPARE(backend.url(), server.url(next));
 }
 
 void NavigationTest::addressOnShowIsLoadedAgain_data()

@@ -5,6 +5,8 @@
 #include <QCoreApplication>
 #include <QProcess>
 #include <QRegularExpression>
+#include <QScopeGuard>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 
 using namespace EngineTesting;
@@ -19,6 +21,8 @@ private slots:
     void lostEngineIsReported();
     void lostEngineEndsTheDownloads();
     void lostEngineClearsNothing();
+    void nothingBreaksWhileTheEngineEnds();
+    void lostPrivateViewTakesOnlyItsFolder();
 };
 
 namespace {
@@ -38,8 +42,9 @@ bool endProcesses(const QString &which)
 class Shown
 {
 public:
-    Shown()
+    explicit Shown(bool offTheRecord = false)
     {
+        backend.setOffTheRecord(offTheRecord);
         attachToWindow(backend, window);
         server.setPage("/", "<title>First</title>");
         ready = loadUrl(backend, server.url("/"));
@@ -144,6 +149,73 @@ void WindowsProcessesTest::lostEngineClearsNothing()
     QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("nothing to clear without a view")));
     view.backend.deleteAllCookies();
     QTRY_COMPARE_WITH_TIMEOUT(completed.size(), 1, kTimeoutMs);
+}
+
+void WindowsProcessesTest::nothingBreaksWhileTheEngineEnds()
+{
+    Shown one;
+    Shown two;
+    QVERIFY(one.ready && two.ready);
+    // The first one to hear of the end uses the other one, which is about to.
+    const auto useAll = [](MobileWebViewBackend &backend) {
+        backend.findText(QStringLiteral("text"));
+        backend.stopFind();
+        backend.clearSiteData();
+        backend.clearProfileData();
+        backend.runJavaScript(QStringLiteral("1"));
+        backend.postMessageToJavaScript(QStringLiteral("{}"));
+        backend.requestSnapshot();
+        backend.setZoomFactor(backend.zoomFactor() + 1);
+        backend.setHttpUserAgent(QStringLiteral("Host/1.0"));
+        backend.setUserScripts({});
+        backend.setVisible(false);
+        backend.setVisible(true);
+        backend.setWidth(backend.width() + 1);
+        backend.goBack();
+        backend.goForward();
+        backend.goBackOrForward(-1);
+        backend.clearHistory();
+        backend.reload();
+        backend.stop();
+        backend.loadHtml(QStringLiteral("text"), QUrl(QStringLiteral("http://127.0.0.1/")));
+        backend.downloadUrl(QUrl(QStringLiteral("http://127.0.0.1/file")));
+    };
+    connect(&one.backend, &MobileWebViewBackend::renderProcessGone, &one.backend, [&]() { useAll(two.backend); });
+    connect(&two.backend, &MobileWebViewBackend::renderProcessGone, &two.backend, [&]() { useAll(one.backend); });
+
+    QVERIFY(endProcesses(QStringLiteral("$engine")));
+    QTRY_VERIFY_WITH_TIMEOUT(one.gone.size() == 1 && two.gone.size() == 1, kTimeoutMs);
+    QTest::qWait(500);
+    for (Shown *view : {&one, &two}) {
+        view->backend.loadUrl(view->server.url("/"));
+        QTRY_VERIFY_WITH_TIMEOUT(view->backend.loaded() && !view->backend.loading(), kTimeoutMs);
+        QCOMPARE(runJs(view->backend, QStringLiteral("document.title")), QStringLiteral("First"));
+    }
+}
+
+void WindowsProcessesTest::lostPrivateViewTakesOnlyItsFolder()
+{
+    QTemporaryDir here;
+    QFile kept(here.filePath(QStringLiteral("kept")));
+    QVERIFY(kept.open(QIODevice::WriteOnly));
+    kept.close();
+    const auto back = qScopeGuard([before = QDir::currentPath()]() { QDir::setCurrent(before); });
+    QVERIFY(QDir::setCurrent(here.path()));
+    {
+        Shown view(true);
+        QVERIFY(view.ready);
+        QVERIFY(endProcesses(QStringLiteral("$engine")));
+        QTRY_COMPARE_WITH_TIMEOUT(view.gone.size(), 1, kTimeoutMs);
+        QVERIFY(load(view.backend, [&]() { view.backend.reload(); }));
+    }
+
+    // The folders go once the engine has ended.
+    const QDir engine(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)
+                      + QStringLiteral("/WebView2/EBWebView"));
+    const auto left = [&engine]() { return engine.entryList({QStringLiteral("WV2Profile_otr-*")}, QDir::Dirs); };
+    QTRY_VERIFY_WITH_TIMEOUT(!engine.exists(QStringLiteral("lockfile")), kTimeoutMs);
+    QTRY_COMPARE(left(), QStringList());
+    QVERIFY(kept.exists());
 }
 
 QTEST_MAIN(WindowsProcessesTest)

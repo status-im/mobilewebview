@@ -17,6 +17,7 @@ private slots:
     void whatACrashLeftGoes();
     void privateViewLeavesNothing();
     void engineStartsAgainAfterTheLastView();
+    void clearSiteDataTakesTheCookiesOfTheDomain_data();
     void clearSiteDataTakesTheCookiesOfTheDomain();
 };
 
@@ -114,15 +115,23 @@ void WindowsDataTest::engineStartsAgainAfterTheLastView()
     QVERIFY(loadUrl(backend, server.url("/")));
 }
 
+void WindowsDataTest::clearSiteDataTakesTheCookiesOfTheDomain_data()
+{
+    QTest::addColumn<QByteArray>("domain");
+    QTest::newRow("plain") << QByteArray("site.localhost");
+    QTest::newRow("in another script") << QByteArray("xn--bcher-kva.localhost");
+}
+
 void WindowsDataTest::clearSiteDataTakesTheCookiesOfTheDomain()
 {
+    QFETCH(QByteArray, domain);
     QQuickWindow window;
     MobileWebViewBackend backend;
     backend.setOffTheRecord(true);
     attachToWindow(backend, window);
     PageServer server;
-    const QString host = QStringLiteral("www.site.localhost");
-    server.setPage("/login", "page", "Set-Cookie: shared=1; Domain=site.localhost; Max-Age=3600\r\n");
+    const QString host = QStringLiteral("www.") + QString::fromLatin1(domain);
+    server.setPage("/login", "page", "Set-Cookie: shared=1; Domain=" + domain + "; Max-Age=3600\r\n");
     server.setPage("/", "page");
     QVERIFY(loadUrl(backend, server.url("/login", host)));
     QVERIFY(loadUrl(backend, server.url("/", host)));

@@ -19,6 +19,8 @@ private slots:
     void clickInTheSceneTakesTheKeyboard();
     void hiddenPageGivesTheKeyboardAway();
     void closedViewGivesTheKeyboardAway();
+    void otherViewsLeaveTheKeyboardWithThePage();
+    void pageShutMeanwhileGetsNoKeyboardBack();
 };
 
 namespace {
@@ -144,6 +146,50 @@ void WindowsWindowTest::closedViewGivesTheKeyboardAway()
     view.backend.setOffTheRecord(true); // makes a new view
     QTRY_COMPARE(GetFocus(), view.host);
     QVERIFY(view.window.isActive());
+}
+
+void WindowsWindowTest::otherViewsLeaveTheKeyboardWithThePage()
+{
+    Shown view;
+    QVERIFY(view.ready);
+    QVERIFY(view.giveKeyboardToPage());
+    {
+        // Another tab comes up, is hidden and closed.
+        MobileWebViewBackend other;
+        attachToWindow(other, view.window);
+        QVERIFY(loadUrl(other, view.server.url("/")));
+        QTest::qWait(200);
+        QVERIFY(view.pageHasKeyboard());
+
+        other.setInteractionEnabled(false);
+        other.setVisible(false);
+        QSignalSpy pictured(&other, &MobileWebViewBackend::snapshotReady);
+        other.requestSnapshot();
+        QTRY_COMPARE_WITH_TIMEOUT(pictured.size(), 1, kTimeoutMs);
+        QTest::qWait(200);
+        QVERIFY(view.pageHasKeyboard());
+    }
+    QTest::qWait(200);
+    QVERIFY(view.pageHasKeyboard());
+}
+
+void WindowsWindowTest::pageShutMeanwhileGetsNoKeyboardBack()
+{
+    Shown view;
+    QVERIFY(view.ready);
+    QVERIFY(view.giveKeyboardToPage());
+
+    const HWND other = CreateWindowExW(0, L"STATIC", L"other", WS_POPUP | WS_VISIBLE, 0, 0, 50, 50,
+                                       nullptr, nullptr, nullptr, nullptr);
+    SetActiveWindow(other);
+    QTRY_COMPARE(view.pageIsFocused(), QStringLiteral("false"));
+    view.backend.setInteractionEnabled(false);
+
+    SetActiveWindow(view.host);
+    QTRY_VERIFY(view.window.isActive());
+    QTest::qWait(300);
+    QCOMPARE(GetFocus(), view.host);
+    DestroyWindow(other);
 }
 
 int main(int argc, char *argv[])

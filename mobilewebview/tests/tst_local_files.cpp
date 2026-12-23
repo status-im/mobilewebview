@@ -113,6 +113,14 @@ void LocalFilesTest::plainUrlOpensNoFile()
     QSignalSpy loadingSpy(&backend, &MobileWebViewBackend::loadingChanged);
     QVERIFY(!loadUrl(backend, page));
     QCOMPARE(loadingSpy.count(), 2);
+
+    // A page on show stays there.
+    PageServer server;
+    server.setPage("/", "page");
+    QVERIFY(loadUrl(backend, server.url("/")));
+    QVERIFY(loadUrl(backend, page));
+    QCOMPARE(backend.url(), server.url("/"));
+    QCOMPARE(runJs(backend, QStringLiteral("document.body.innerText")), QStringLiteral("page"));
 }
 
 void LocalFilesTest::fileNameMayHoldAnything()

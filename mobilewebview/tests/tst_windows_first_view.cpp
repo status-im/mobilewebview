@@ -5,6 +5,10 @@
 
 #include "enginetest.h"
 
+#include "MobileWebView/mobilewebviewdownload.h"
+
+#include <QTemporaryDir>
+
 using namespace EngineTesting;
 
 /// While a view comes up, which takes seconds for the first one. The tests go in
@@ -17,6 +21,7 @@ private slots:
     void userAgentIsKnownWithoutAWindow();
     void loadIsToldAtOnce();
     void viewThatComesTooLateGoes();
+    void downloadCanceledMeanwhileIsNotMade();
 };
 
 namespace {
@@ -70,6 +75,34 @@ void WindowsFirstViewTest::viewThatComesTooLateGoes()
         QVERIFY(loadUrl(backend, server.url("/")));
     }
     QVERIFY(waitForNoViews());
+}
+
+void WindowsFirstViewTest::downloadCanceledMeanwhileIsNotMade()
+{
+    PageServer server;
+    server.setPage("/first", "first");
+    server.setPage("/second", "second");
+    QTemporaryDir dir;
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    QList<QPointer<MobileWebViewDownload>> downloads;
+    MobileWebViewDownload::State end = MobileWebViewDownload::State::Requested;
+    connect(&backend, &MobileWebViewBackend::downloadRequested, &backend, [&](MobileWebViewDownload *download) {
+        downloads.append(download);
+        connect(download, &MobileWebViewDownload::finished, &backend, [&end, download]() { end = download->state(); });
+    });
+    attachToWindow(backend, window);
+
+    backend.downloadUrl(server.url("/first"));
+    backend.downloadUrl(server.url("/second"));
+    QTRY_COMPARE(downloads.size(), 2);
+    downloads.at(0)->accept(dir.filePath(QStringLiteral("first")));
+    downloads.at(0)->cancel();
+    downloads.at(1)->accept(dir.filePath(QStringLiteral("second")));
+    QTRY_COMPARE_WITH_TIMEOUT(end, MobileWebViewDownload::State::Completed, kTimeoutMs);
+    QTest::qWait(500);
+    QCOMPARE(server.requestCount("/first"), 0);
+    QVERIFY(!QFile::exists(dir.filePath(QStringLiteral("first"))));
 }
 
 QTEST_MAIN(WindowsFirstViewTest)

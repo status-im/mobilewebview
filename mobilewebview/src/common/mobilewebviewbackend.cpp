@@ -517,6 +517,12 @@ void MobileWebViewBackendPrivate::ensureBridgeInstalled()
     }
 }
 
+void MobileWebViewBackendPrivate::setupNativeView()
+{
+    setupNativeViewImpl();
+    m_viewAwaitsWindow = !m_nativeViewSetup;
+}
+
 void MobileWebViewBackendPrivate::recreateNativeViewForStore()
 {
     const QUrl urlToReload = m_url;
@@ -538,7 +544,7 @@ void MobileWebViewBackendPrivate::recreateNativeViewForStore()
     m_viewStoreOffTheRecord = m_offTheRecord;
     m_viewStoreName = m_storageName;
 
-    setupNativeViewImpl();
+    setupNativeView();
     setHttpUserAgentImpl(m_httpUserAgent);
     ensureBridgeInstalled();
 
@@ -1056,7 +1062,7 @@ void MobileWebViewBackend::setOffTheRecord(bool offTheRecord)
     d->m_offTheRecord = offTheRecord;
     emit offTheRecordChanged();
 
-    if (d->m_nativeViewSetup) {
+    if (d->m_nativeViewSetup || d->m_viewAwaitsWindow) {
         d->recreateNativeViewForStore();
     }
 }
@@ -1077,7 +1083,7 @@ void MobileWebViewBackend::setStorageName(const QString &storageName)
     d->m_storageName = storageName;
     emit storageNameChanged();
 
-    if (d->m_nativeViewSetup && !d->m_offTheRecord) {
+    if ((d->m_nativeViewSetup || d->m_viewAwaitsWindow) && !d->m_offTheRecord) {
         d->recreateNativeViewForStore();
     }
 }
@@ -1604,7 +1610,7 @@ void MobileWebViewBackend::itemChange(ItemChange change, const ItemChangeData &v
                 });
 
             QMetaObject::invokeMethod(this, [this, d]() {
-                d->setupNativeViewImpl();
+                d->setupNativeView();
                 d->setHttpUserAgentImpl(d->m_httpUserAgent);
                 // Trigger geometry sync now that m_nativeViewSetup is true.
                 polish();

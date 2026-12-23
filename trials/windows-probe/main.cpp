@@ -1036,6 +1036,92 @@ void broken(const QString &folder)
     held(QStringLiteral("held 4 s, breaks and is gone"), QStringLiteral("/breaks-once.bin"), 4000);
 }
 
+// Two transfers of one address, each broken once: what tells which one goes on?
+void twins(const QString &folder)
+{
+    auto helper = createView(QStringLiteral("helper"), QStringLiteral("probe"), false, parking);
+    if (!helper)
+        return;
+    helper->loud = false;
+    ComPtr<ICoreWebView2_4> helper4;
+    helper->web.As(&helper4);
+    const auto all = std::make_shared<std::vector<ComPtr<ICoreWebView2DownloadOperation>>>();
+    const auto tell = [all] {
+        QStringList texts;
+        for (size_t i = 0; i < all->size(); ++i) {
+            COREWEBVIEW2_DOWNLOAD_STATE state = {};
+            COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON reason = {};
+            INT64 received = 0;
+            all->at(i)->get_State(&state);
+            all->at(i)->get_InterruptReason(&reason);
+            all->at(i)->get_BytesReceived(&received);
+            texts << QStringLiteral("%1: state %2 reason %3 at %4").arg(i).arg(int(state)).arg(int(reason)).arg(received);
+        }
+        return texts.join(QStringLiteral(" | "));
+    };
+    const auto round = std::make_shared<int>(0);
+    EventRegistrationToken token = {};
+    helper4->add_DownloadStarting(Callback<ICoreWebView2DownloadStartingEventHandler>([=](ICoreWebView2 *, ICoreWebView2DownloadStartingEventArgs *args) -> HRESULT {
+        args->put_Handled(TRUE);
+        ComPtr<ICoreWebView2DownloadOperation> operation;
+        args->get_DownloadOperation(&operation);
+        const int index = int(all->size());
+        const int now = *round;
+        all->push_back(operation);
+        args->put_ResultFilePath(wide(QDir::toNativeSeparators(folder + QStringLiteral("/twins/%1-%2.bin").arg(now).arg(index))));
+        say(QStringLiteral("%1 starts; ").arg(index) + tell());
+        EventRegistrationToken changes = {};
+        operation->add_StateChanged(Callback<ICoreWebView2StateChangedEventHandler>([=](ICoreWebView2DownloadOperation *, IUnknown *) -> HRESULT {
+            if (now == *round)
+                say(QStringLiteral("%1 changes; ").arg(index) + tell());
+            return S_OK;
+        }).Get(), &changes);
+        COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON reason = {};
+        operation->get_InterruptReason(&reason);
+        if (!reason)
+            return S_OK;
+        ComPtr<ICoreWebView2Deferral> deferral;
+        args->GetDeferral(&deferral);
+        for (int ms : {0, 20, 50, 100, 200}) {
+            QTimer::singleShot(ms, qApp, [=] {
+                if (now == *round)
+                    say(QStringLiteral("%1 after %2 ms; ").arg(index).arg(ms) + tell());
+                if (ms == 200)
+                    deferral->Complete();
+            });
+        }
+        return S_OK;
+    }).Get(), &token);
+
+    for (int apart : {0, 60, 200, 500, 0, 60, 200, 500, 0, 60, 200, 500}) {
+        ++*round;
+        scene(qPrintable(QStringLiteral("twins, round %1, %2 ms apart").arg(*round).arg(apart)));
+        all->clear();
+        site->requests.clear();
+        helper->web->Navigate(wide(site->url(QStringLiteral("/twin.bin"))));
+        waitFor([&] { return all->size() == 1; }, 5000);
+        settle(apart);
+        helper->web->Navigate(wide(site->url(QStringLiteral("/twin.bin"))));
+        qsizetype told = 0;
+        for (int i = 0; i < 100; ++i) {
+            settle(50);
+            for (; told < site->requests.size(); ++told) {
+                const QByteArray text = site->requests.at(told).text;
+                const auto header = [&text](const char *name) {
+                    const qsizetype at = text.toLower().indexOf("\n" + QByteArray(name) + ": ") + 1;
+                    return at == 0 ? QStringLiteral("no ") + QLatin1String(name) : QString::fromUtf8(text.mid(at, 60).split('\r').value(0));
+                };
+                say(QStringLiteral("request %1: %2, %3").arg(told + 1).arg(header("range"), header("if-range")));
+            }
+        }
+        say(QStringLiteral("in the end; ") + tell());
+        say(listing(folder + QStringLiteral("/twins")));
+    }
+    ++*round;
+    helper->receivers.clear();
+    helper->controller->Close();
+}
+
 void profilesAndClearing(View &v, const QString &data)
 {
     scene("private views");
@@ -1583,6 +1669,7 @@ int main(int argc, char **argv)
     part("files", [&] { htmlAndFiles(*v); });
     part("downloads", [&] { downloads(*v, files.path()); });
     part("broken", [&] { broken(files.path()); });
+    part("twins", [&] { twins(files.path()); });
     part("profiles", [&] { profilesAndClearing(*v, data.path()); });
     part("snapshots", [&] { snapshotsAndWindows(*v); });
     part("agent", [&] { userAgent(*v); });
