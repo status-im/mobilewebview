@@ -305,6 +305,26 @@ if(APPLE)
     endif()
 endif()
 
+if(MSVC)
+    # What only the engine of Windows has.
+    foreach(windows_test IN ITEMS
+        tst_windows_window
+        tst_windows_data
+        tst_windows_first_view
+        tst_windows_processes
+        tst_windows_no_runtime
+    )
+        add_executable(${windows_test} ${windows_test}.cpp)
+        target_link_libraries(${windows_test} PRIVATE mobilewebview_enginetest)
+        add_test(NAME ${windows_test} COMMAND ${windows_test})
+        set_tests_properties(${windows_test} PROPERTIES
+            SKIP_REGULAR_EXPRESSION "No web engine on this system"
+        )
+    endforeach()
+    target_link_libraries(tst_windows_window PRIVATE user32)
+    target_link_libraries(tst_windows_no_runtime PRIVATE advapi32)
+endif()
+
 add_executable(tst_focus_policy
     tst_focus_policy.cpp
     ../src/common/focus_policy.cpp
