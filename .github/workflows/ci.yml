@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - ab/issue-38-trials
+    paths-ignore: ['trials/**', '.github/workflows/probe.yml', '.github/workflows/trials.yml']
 
 permissions:
   contents: read

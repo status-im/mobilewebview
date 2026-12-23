@@ -3,7 +3,7 @@ name: Trials for issue 38
 on:
   push:
     branches: [ab/issue-38-trials]
-    paths: [trials/**]
+    paths: ['trials/**', '!trials/windows-probe/**', '!trials/readgrant-fuzz/**']
 
 permissions:
   contents: read
