@@ -18,6 +18,4 @@ if ! adb logcat -d -s LIVE:I | grep -q "DONE, failed"; then
   adb logcat -d -v time | grep -vE "chatty|ConnectivityService" | tail -150
   exit 1
 fi
-echo "== what the library said"
-adb logcat -d -v raw | grep "origin off the list" | grep callsAt | sed -E 's/.*callsAtDocumentStart\(([^)]*)\).*(127.0.0.1:[0-9]+).*(direct|bridged) ([0-9]+) run ([0-9]+).*/\1: taken for \2, sent by \4, \3, run \5/' | sort | uniq -c | sort -k2 | head -40
 adb logcat -d -s LIVE:I | grep -q "DONE, failed: 0"

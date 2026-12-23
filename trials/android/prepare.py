@@ -67,7 +67,3 @@ manifest = app / 'android/AndroidManifest.xml'
 manifest.write_text(swap(manifest.read_text(),
                          ('<application\n', '<application\n        android:usesCleartextTraffic="true"\n'),
                          ('org.mobilewebview.testapp.TestAppActivity', 'org.qtproject.qt.android.bindings.QtActivity')))
-
-# Say which message was ignored, not only from where.
-common = pathlib.Path(sys.argv[1]) / 'mobilewebview/src/common/mobilewebviewbackend.cpp'
-common.write_text(swap(common.read_text(), ('an origin off the list:" << origin;', 'an origin off the list:" << origin << message;')))

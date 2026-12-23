@@ -17,12 +17,20 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [30, 35, 36]
-    name: android ${{ matrix.api }}
+        api: [35, 36]
+        code: [before, after]
+    name: android ${{ matrix.api }} (${{ matrix.code }})
+    env:
+      ROOT: ${{ matrix.code == 'before' && 'before' || '.' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        if: matrix.code == 'before'
+        with:
+          ref: f9c6b692c3b1e65e503703389f39af5d88dfabc5
+          path: before
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -36,10 +44,10 @@ jobs:
           chmod +x "$RUNNER_TEMP"/qt/6.11.0/android_x86_64/bin/* || true
       - name: Build the app
         run: |
-          python3 trials/android/prepare.py "."
+          python3 trials/android/prepare.py "$ROOT"
           export QTDIR="$RUNNER_TEMP/qt/6.11.0/android_x86_64" QT_HOST_PATH="$RUNNER_TEMP/qt/6.11.0/gcc_64"
           export PATH="$QT_HOST_PATH/bin:$PATH"
-          make -C "." build TARGET_OS=android-emulator
+          make -C "$ROOT" build TARGET_OS=android-emulator
       - name: Let the emulator use KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -52,4 +60,4 @@ jobs:
           target: google_apis
           arch: x86_64
           disable-animations: true
-          script: trials/android/run.sh "."
+          script: trials/android/run.sh "$ROOT"
