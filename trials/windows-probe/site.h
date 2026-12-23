@@ -155,6 +155,12 @@ private:
             return slow(socket, text, count(path) == 1);
         if (path == "/twin.bin") // each transfer has its own tag and breaks once
             return slow(socket, text, !text.toLower().contains("range: bytes="), tagOf(text));
+        if (path == "/goes-on-late.bin") { // the first one breaks, and what goes on with it gets its answer late
+            if (!text.toLower().contains("range: bytes="))
+                return slow(socket, text, count(path) == 1);
+            QTimer::singleShot(1500, socket, [this, socket, text] { slow(socket, text); });
+            return;
+        }
         if (path == "/breaks-once.bin") {
             if (count(path) > 1)
                 return socket->abort();
@@ -169,6 +175,11 @@ private:
         return asked < 0 ? "\"" + QByteArray::number(++tags) + "\"" : text.mid(asked + 10).split('\r').value(0);
     }
     int tags = 0;
+
+public:
+    int broken = 0;
+
+private:
 
     // 64 KB every 40 ms, any range. Breaks off in the second half.
     void slow(QTcpSocket *socket, const QByteArray &text, bool breaks = false, const QByteArray &tag = "\"one\"")
@@ -187,8 +198,9 @@ private:
             socket->write("HTTP/1.1 200 OK\r\n" + common + "\r\n");
         auto *timer = new QTimer(socket);
         const auto left = std::make_shared<qint64>(slowSize - first);
-        connect(timer, &QTimer::timeout, socket, [socket, timer, left, breaks] {
+        connect(timer, &QTimer::timeout, socket, [this, socket, timer, left, breaks] {
             if (breaks && *left < slowSize / 2) {
+                ++broken;
                 timer->stop();
                 socket->abort();
                 return;
