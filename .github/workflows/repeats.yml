@@ -21,28 +21,36 @@ env:
   AQT_SOURCE: git+https://github.com/miurahr/aqtinstall@4c759852b1108cc801d8e24979136b895b5155d4
 
 jobs:
-  broken:
+  flakes:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {os: windows-latest, arch: win64_msvc2022_64, app: bin/Release/MobileWebViewTest.exe}
-          - {os: macos-latest, arch: clang_64, app: MobileWebViewTest.app/Contents/MacOS/MobileWebViewTest, options: -G Ninja -DCMAKE_OSX_DEPLOYMENT_TARGET=14.4}
+          - {os: windows-latest, what: cookies, part: 1}
+          - {os: windows-latest, what: cookies, part: 2}
+          - {os: windows-2022, what: cookies, part: 1}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    timeout-minutes: 60
+    env:
+      NO_DELETE: 1
     steps:
       - uses: actions/checkout@v4
       - uses: jurplel/install-qt-action@v4
         with:
           version: ${{ env.QT_VERSION }}
           aqtsource: ${{ env.AQT_SOURCE }}
-          arch: ${{ matrix.arch }}
+          arch: win64_msvc2022_64
           modules: qthttpserver qtwebchannel qtwebsockets
           cache: true
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: git apply --ignore-whitespace trials/repeats/fixed.patch
       - run: |
-          git apply --ignore-whitespace trials/repeats/broken.patch
-          cmake -S test-app -B build ${{ matrix.options }} -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+          cmake -S test-app -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
           cmake --build build --config Release --parallel
-      - name: The checks have to fail
-        run: uv run --directory test-app/e2e pytest --desktop -k "ends_with_its_profile or page_ends or cancelled_download" --app="$PWD/build/${{ matrix.app }}" --results="$PWD/results" || true
+      - name: Repeat
+        run: uv run --directory test-app/e2e python "$PWD/trials/repeats/flakes.py" ${{ matrix.what }} "$PWD/build/bin/Release/MobileWebViewTest.exe" "$PWD/results" 25
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: flakes-${{ matrix.os }}-${{ matrix.what }}-${{ matrix.part }}
+          path: results
