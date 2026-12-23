@@ -4,8 +4,7 @@
 # view's URL and then fails the navigation.
 #
 # grant | file URL | read-access URL
-# {dir} is a fresh directory holding a/ and a link to it, link -> a, as it stands
-# in a URL: from its first slash.
+# {dir} is a fresh directory holding a/ and a symlink link -> a.
 yes | file://{dir}/a/report.pdf |
 yes | file://{dir}/a/report.pdf | file://{dir}/a
 yes | file://{dir}/a/report.pdf | file://{dir}/a/report.pdf
@@ -17,10 +16,6 @@ no  | file://{dir}/a/report.pdf | file://{dir}/a/report.pdf/x
 no  | file://{dir}/a/../b/x.pdf | file://{dir}/a
 no  | file://{dir}/ab/x.pdf     | file://{dir}/a
 no  | file://{dir}/a/report.pdf | https://example.com/
-no  | file://{dir}/a%00b.html   |
-yes | file://localhost{dir}/a/report.pdf |
-no  | file://server{dir}/a/report.pdf |
-no  | file://{dir}/a/report.pdf | file://{dir}/%00
 yes | content://com.example.provider/1 |
 yes | content://com.example.provider/1 | content://com.example.provider/1
 no  | content://com.example.provider/1 | content://com.example.provider/2

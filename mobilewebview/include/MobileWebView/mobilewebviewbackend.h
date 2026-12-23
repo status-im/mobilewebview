@@ -8,14 +8,14 @@
 #include <QWebChannel>
 
 #include "MobileWebView/mobilewebviewdownload.h"
-#include "MobileWebView/mobilewebviewglobal.h"
+
+#if defined(Q_OS_ANDROID) || defined(Q_OS_MACOS) || defined(Q_OS_IOS)
 
 class MobileWebViewBackendPrivate;
 
-// Unified native WebView integration. Where MobileWebViewCapabilities::isAvailable()
-// says no, the class exists but loads nothing.
+// Unified native WebView integration for mobile platforms (Android, macOS, iOS)
 // Uses pimpl pattern to hide platform-specific implementation details
-class MOBILEWEBVIEW_EXPORT MobileWebViewBackend : public QQuickItem
+class MobileWebViewBackend : public QQuickItem
 {
     Q_OBJECT
     QML_ELEMENT
@@ -164,11 +164,11 @@ public slots:
 
     /// Load a local file (e.g. a finished download) as the top-level document.
     ///
-    /// \a fileUrl must be a local file URL (file://, with no ".." in its path),
-    /// or on Android a content:// URI (what "Open with" hands over, read in
-    /// place); anything else is a no-op with a warning. This is the only way to
-    /// local content: iOS/macOS WKWebView silently ignores file:// URLs passed
-    /// to -loadRequest:, and on Android a view reaches no file:// or content://
+    /// \a fileUrl must be a local file URL (file://), or on Android a
+    /// content:// URI (what "Open with" hands over, read in place); anything
+    /// else is a no-op with a warning. This is the only way to local content:
+    /// iOS/macOS WKWebView silently ignores file:// URLs passed to
+    /// -loadRequest:, and on Android a view reaches no file:// or content://
     /// URL except through the Read Grant this call gives it.
     ///
     /// \a readAccessUrl is the Read Grant: the file itself (only that file is
@@ -286,8 +286,10 @@ signals:
     void clearProfileDataCompleted();
 
     /// A message from JavaScript: {"invokeKey": <the key of the bridge>, "data": <text>}.
-    /// Check the key: on Android any frame can send a message, but only a page that has
-    /// the bridge knows the key.
+    /// It comes from a page, never from a frame inside it, and only a page that has the bridge
+    /// knows the key. Without a list of origins it is always the page that url names. An Android
+    /// WebView before version 83 cannot tell the frames from the page: there \a isMainFrame is
+    /// false, and only the key shows the page.
     void webMessageReceived(const QString &message, const QString &origin, bool isMainFrame);
     void newWindowRequested(const QUrl &url, bool userInitiated);
 
@@ -322,3 +324,5 @@ private:
     Q_DECLARE_PRIVATE(MobileWebViewBackend)
     QScopedPointer<MobileWebViewBackendPrivate> d_ptr;
 };
+
+#endif // Q_OS_ANDROID || Q_OS_MACOS || Q_OS_IOS

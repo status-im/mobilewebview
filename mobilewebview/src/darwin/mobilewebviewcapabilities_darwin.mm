@@ -2,12 +2,6 @@
 
 #if defined(Q_OS_MACOS) || defined(Q_OS_IOS)
 
-bool MobileWebViewCapabilities::isAvailable()
-{
-    // WebKit is part of the system.
-    return true;
-}
-
 bool MobileWebViewCapabilities::isFindSupported()
 {
     // WKWebView's find interaction is iOS-only; the macOS build drives find

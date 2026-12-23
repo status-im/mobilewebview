@@ -7,7 +7,6 @@ Cross-platform native WebView component for Qt/QML applications with WebChannel 
 - **Android** - Uses native Android WebView via JNI
 - **iOS** - Uses WKWebView
 - **macOS** - Uses WKWebView
-- **Windows, Linux** - Builds without an engine yet; `MobileWebViewCapabilities.available` is false
 
 ## Features
 
@@ -21,8 +20,6 @@ Cross-platform native WebView component for Qt/QML applications with WebChannel 
   statics — `isFindSupported()`, `hasNativeFindPanel()`, `isClearSiteDataSupported()` and
   `isInPageMediaPlaybackSupported()`, each mirrored as a property on both the singleton and
   `MobileWebViewBackend`
-- `MobileWebViewCapabilities.available`: whether this machine has an engine at all. Without one a view stays
-  blank and the host should browse with something else
 - Renderer loss survives the app (Android): a dead renderer drops only its WebView, and
   `renderProcessGone(crashed, willRevive)` tells the host. The view comes back with its history when shown
   or reloaded; a load into a dead view starts it fresh, without the old history. A system kill under a shown
@@ -78,8 +75,10 @@ another origin is neither heard nor sent to, wherever the view goes.
   the subdomains, `"*"` for every page.
 - A page of your own needs an origin as well: load it with `loadHtml()` and a base URL. A page opened with
   `loadFileUrl()` has no origin and is never heard.
-- The key is a secret between the app and the bridge: on Android it tells the page from the frames inside
-  it. Pass a new random one every run, for example `QUuid::createUuid()` from C++.
+- The frames inside a page have no bridge. A user script reaches them with `runOnSubFrames`:
+  `userScripts: [{ path: "qrc:/script.js", runOnSubFrames: true }]`.
+- The key is a secret between the app and the bridge, and a message without it is not from the bridge. Pass
+  a new random one every run, for example `QUuid::createUuid()` from C++.
 
 ## Building
 
@@ -104,12 +103,12 @@ For Android, you need to include the Java sources in your project. The path is e
 
 ```
 MobileWebView/
-├── include/MobileWebView/         # Public API
+├── include/MobileWebView/
+│   └── mobilewebviewbackend.h    # Public API
 ├── src/
 │   ├── common/                    # Platform-independent code
 │   ├── darwin/                    # iOS/macOS implementation (WKWebView)
 │   ├── android/                   # Android implementation (JNI)
-│   ├── unavailable/               # Stands in where there is no engine
 │   └── js/                        # JavaScript bridge scripts
 └── android/                       # Android Java sources
 ```

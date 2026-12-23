@@ -3,7 +3,7 @@
 #include <QObject>
 #include <QtQml/qqmlregistration.h>
 
-#include "MobileWebView/mobilewebviewglobal.h"
+#if defined(Q_OS_ANDROID) || defined(Q_OS_MACOS) || defined(Q_OS_IOS)
 
 /// Process-wide capability answers for this Backend.
 ///
@@ -16,12 +16,11 @@
 /// The instance properties on MobileWebViewBackend keep working and stay the
 /// convenient form inside a view; they delegate here rather than repeat a
 /// version check, so there is exactly one answer per capability.
-class MOBILEWEBVIEW_EXPORT MobileWebViewCapabilities : public QObject
+class MobileWebViewCapabilities : public QObject
 {
     Q_OBJECT
     QML_ELEMENT
     QML_SINGLETON
-    Q_PROPERTY(bool available READ available CONSTANT)
     Q_PROPERTY(bool findSupported READ findSupported CONSTANT)
     Q_PROPERTY(bool hasNativeFindPanel READ hasNativeFindPanel CONSTANT)
     Q_PROPERTY(bool clearSiteDataSupported READ clearSiteDataSupported CONSTANT)
@@ -33,11 +32,6 @@ class MOBILEWEBVIEW_EXPORT MobileWebViewCapabilities : public QObject
 
 public:
     explicit MobileWebViewCapabilities(QObject *parent = nullptr);
-
-    /// Is there an engine on this machine that can show a page? Answering "no"
-    /// means a MobileWebViewBackend stays blank and every other answer here is
-    /// "no" too, so the host should browse with something else.
-    static bool isAvailable();
 
     /// Can the engine search the loaded page for text (findText/stopFind)?
     static bool isFindSupported();
@@ -68,7 +62,6 @@ public:
     /// Can terminateRenderer() end a renderer process?
     static bool isTerminateRendererSupported();
 
-    bool available() const { return isAvailable(); }
     bool findSupported() const { return isFindSupported(); }
     bool playingAudioSupported() const { return isPlayingAudioSupported(); }
     bool stateRestoreSupported() const { return isStateRestoreSupported(); }
@@ -77,3 +70,5 @@ public:
     bool inPageMediaPlaybackSupported() const { return isInPageMediaPlaybackSupported(); }
     bool pdfViewerSupported() const { return isPdfViewerSupported(); }
 };
+
+#endif // Q_OS_ANDROID || Q_OS_MACOS || Q_OS_IOS

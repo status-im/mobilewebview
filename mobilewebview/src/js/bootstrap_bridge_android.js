@@ -1,14 +1,19 @@
 // Android bridge bootstrap (runs in page world)
-// Uses NativeBridge.postMessage() JavascriptInterface instead of webkit.messageHandlers
+// Uses NativeBridge.postMessage() instead of webkit.messageHandlers
 (function(invokeKey, origins) {
   'use strict';
 
+  // The bridge belongs to the page, not to the frames inside it.
+  if (window !== window.top) {
+    return;
+  }
+
   var TAG = '[QtBridge/android]';
 
-  // The origins the host listed, null without a list. A page or a frame off the
-  // list gets no bridge and no key. A page outside the web goes by its scheme, as
-  // in locationOrigin() of origin_utils.h. Operators only: a page that ran first
-  // may have replaced any function.
+  // The origins the host listed, null without a list. A page off the list gets no
+  // bridge and no key. A page outside the web goes by its scheme, as in
+  // locationOrigin() of origin_utils.h. Operators only: a page that ran first may
+  // have replaced any function.
   var web = location.protocol === 'https:' || location.protocol === 'http:';
   if (origins && !isListed(web ? location.origin : location.protocol + '//')) {
     return;
@@ -75,7 +80,7 @@
     }
   });
 
-  // document.documentElement may be null during very early injection (onPageStarted)
+  // document.documentElement may be null when the script runs after onPageStarted
   (function poll(n) {
     var el = document.documentElement || document.querySelector('html');
     if (el) el.dataset.sqBridgeReady = '1';

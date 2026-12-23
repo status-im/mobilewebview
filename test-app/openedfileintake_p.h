@@ -6,8 +6,7 @@
 
 #include <functional>
 
-/// Platform halves of OpenedFileIntake: Apple (Foundation/UIKit), Android (JNI),
-/// Windows and Linux (Qt only).
+/// Platform halves of OpenedFileIntake: Apple (Foundation/UIKit) and Android (JNI).
 namespace OpenedFilePlatform {
 QVariantMap describe(const QString &url);
 QVariantMap read(const QString &url);

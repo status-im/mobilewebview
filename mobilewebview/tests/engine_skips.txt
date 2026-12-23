@@ -1,7 +1,0 @@
-# What the engine of a platform cannot do. The engine tests skip these lines and
-# nothing else, so a line here is a known gap against macOS or a known bug.
-#
-# platform | test | reason
-macos | NavigationTest::urlFollowsPushState | url changes only when a load ends, so history.pushState() goes unnoticed
-macos | NavigationTest::clearHistoryLeavesOnlyTheCurrentPage | clearHistory() loads about:blank and the page again, which adds two entries instead
-macos | NavigationTest::zoomFactorStaysForTheNextPage | the zoom is a style of the current page and goes with it

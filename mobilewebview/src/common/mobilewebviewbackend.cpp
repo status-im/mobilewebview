@@ -10,7 +10,6 @@
 #include "freezecontroller.h"
 #include "inlinedownloadcodec.h"
 #include "inlinedownloadmessage.h"
-#include "readgrant.h"
 
 #include <QUuid>
 #include <utility>
@@ -36,6 +35,34 @@ bool isContentUri(const QUrl &url)
 {
     return url.scheme().compare(QLatin1String("content"), Qt::CaseInsensitive) == 0
         && !url.host().isEmpty();
+}
+
+// The path with symlinks resolved as far as it exists (/var and /private/var
+// are one directory on Darwin); the part that does not exist yet is only cleaned.
+QString resolvedPath(const QString &path)
+{
+    QString existing = QDir::cleanPath(path);
+    QString rest;
+    while (!QFileInfo::exists(existing)) {
+        const qsizetype slash = existing.lastIndexOf(QLatin1Char('/'));
+        if (slash <= 0) {
+            return QDir::cleanPath(path);
+        }
+        rest.prepend(existing.mid(slash));
+        existing.truncate(slash);
+    }
+    const QString canonical = QFileInfo(existing).canonicalFilePath();
+    return canonical.isEmpty() ? QDir::cleanPath(path) : canonical + rest;
+}
+
+// Whether a file Read Grant (the file itself, or a directory holding it)
+// covers the file.
+bool fileGrantCovers(const QUrl &grantUrl, const QUrl &fileUrl)
+{
+    const QString root = resolvedPath(grantUrl.toLocalFile());
+    const QString file = resolvedPath(fileUrl.toLocalFile());
+    return file == root
+        || file.startsWith(root.endsWith(QLatin1Char('/')) ? root : root + QLatin1Char('/'));
 }
 
 // Delay before hiding native WebView after overlay is ready (freeze) and before removing overlay (unfreeze).
@@ -343,11 +370,10 @@ void MobileWebViewBackendPrivate::setFavicon(const QString &favicon)
 void MobileWebViewBackendPrivate::updateUrlState(const QUrl &url)
 {
     m_pageUrl = url;
+    allowOnlyOriginOf(url);
     if (m_url == url) {
         return;
     }
-    const QString prevOrigin = extractOrigin(m_url);
-    const QString newOrigin = extractOrigin(url);
     m_url = url;
     // Keep the file-load replay pointing at whatever the view actually shows:
     // a navigation to another local file stays a file load (the granted
@@ -363,10 +389,6 @@ void MobileWebViewBackendPrivate::updateUrlState(const QUrl &url)
         }
     }
     emit q_ptr->urlChanged();
-
-    if (!newOrigin.isEmpty() && newOrigin != prevOrigin) {
-        appendAllowedOrigin(newOrigin);
-    }
 }
 
 bool MobileWebViewBackendPrivate::isLocalPreviewUrl(const QUrl &url) const
@@ -418,27 +440,13 @@ void MobileWebViewBackendPrivate::setHostOrigins(const QStringList &origins)
     }
 }
 
-void MobileWebViewBackendPrivate::allowOpenedOrigin(const QUrl &url)
+void MobileWebViewBackendPrivate::allowOnlyOriginOf(const QUrl &url)
 {
-    const QString origin = extractOrigin(url);
-    if (!m_hostListsOrigins && !origin.isEmpty()) {
-        updateAllowedOrigins({origin});
-    }
-}
-
-void MobileWebViewBackendPrivate::appendAllowedOrigin(const QString &origin)
-{
-    if (m_hostListsOrigins || origin.isEmpty() || m_allowedOrigins.contains(origin)) {
+    if (m_hostListsOrigins || url.isEmpty()) {
         return;
     }
-
-    m_allowedOrigins.append(origin);
-
-    if (m_transport) {
-        m_transport->setAllowedOrigins(m_allowedOrigins);
-    }
-
-    updateAllowedOriginsImpl(m_allowedOrigins);
+    const QString origin = extractOrigin(url);
+    updateAllowedOrigins({origin.isEmpty() ? locationOrigin(url) : origin});
 }
 
 void MobileWebViewBackendPrivate::notifySnapshotReady(quint64 requestId, const QImage &image)
@@ -488,16 +496,8 @@ void MobileWebViewBackendPrivate::setupTransport()
     if (m_channel && !m_transport) {
         m_transport = new WebChannelTransport(q_ptr);
         
-        QString origin = extractOrigin(m_url);
-        if (m_hostListsOrigins) {
-            m_transport->setAllowedOrigins(m_allowedOrigins);
-        } else if (!origin.isEmpty()) {
-            m_transport->setAllowedOrigins({origin});
-        } else {
-            // If no valid URL yet, allow everything temporarily (will be updated on navigation)
-            m_transport->setAllowedOrigins({QStringLiteral("*")});
-        }
-        
+        m_transport->setAllowedOrigins(m_hostListsOrigins ? m_allowedOrigins : openedOrigins());
+
         // Set invokeKey if bridge is already installed
         if (m_bridgeInstalled && !m_invokeKey.isEmpty()) {
             m_transport->setInvokeKey(m_invokeKey);
@@ -530,18 +530,10 @@ void MobileWebViewBackendPrivate::ensureBridgeInstalled()
     }
 
     m_invokeKey = QUuid::createUuid().toString(QUuid::WithoutBraces);
-    
-    QString origin = extractOrigin(m_url);
-    QStringList allowedOrigins;
-    if (!origin.isEmpty()) {
-        allowedOrigins = {origin};
-    } else {
-        allowedOrigins = {QStringLiteral("*")};
-    }
 
     m_bridgeInstalled = installBridgeImpl(
-        m_webChannelNamespace, 
-        allowedOrigins, 
+        m_webChannelNamespace,
+        openedOrigins(),
         m_invokeKey,
         QString()
     );
@@ -553,6 +545,11 @@ void MobileWebViewBackendPrivate::ensureBridgeInstalled()
     } else {
         qWarning() << "MobileWebViewBackend: Failed to install message bridge";
     }
+}
+
+QStringList MobileWebViewBackendPrivate::openedOrigins() const
+{
+    return m_allowedOrigins.isEmpty() ? QStringList{QStringLiteral("*")} : m_allowedOrigins;
 }
 
 bool MobileWebViewBackendPrivate::installHostBridge()
@@ -579,6 +576,12 @@ bool MobileWebViewBackendPrivate::keepsPagesOut() const
     return m_hostListsOrigins && !m_allowedOrigins.contains(QLatin1String("*"));
 }
 
+bool MobileWebViewBackendPrivate::mayUseBridge(const QString &origin) const
+{
+    const bool anyPage = m_hostListsOrigins ? !keepsPagesOut() : m_allowedOrigins.isEmpty();
+    return anyPage || isOriginAllowed(origin, m_allowedOrigins);
+}
+
 void MobileWebViewBackendPrivate::onPageMessage(const QString &message, const QString &origin,
                                                 bool isMainFrame)
 {
@@ -586,7 +589,7 @@ void MobileWebViewBackendPrivate::onPageMessage(const QString &message, const QS
         return;
     }
     m_pageUrl = QUrl(origin);
-    if (keepsPagesOut() && !isOriginAllowed(origin, m_allowedOrigins)) {
+    if (!mayUseBridge(origin)) {
         qWarning() << "MobileWebViewBackend: ignoring a message from an origin off the list:" << origin;
         return;
     }
@@ -763,7 +766,7 @@ MobileWebViewBackend::MobileWebViewBackend(QQuickItem *parent)
     : QQuickItem(parent)
     , d_ptr(createPlatformBackend(this))
 {
-#if !defined(Q_OS_ANDROID)
+#if defined(Q_OS_IOS) || defined(Q_OS_MACOS)
     static std::once_flag resourcesInitOnce;
     std::call_once(resourcesInitOnce, []() {
         Q_INIT_RESOURCE(customwebview);
@@ -855,7 +858,7 @@ void MobileWebViewBackend::setUrl(const QUrl &url)
         d->m_hasLastFileUrl = false;
         emit urlChanged();
 
-        d->allowOpenedOrigin(url);
+        d->allowOnlyOriginOf(url);
         d->ensureBridgeInstalled();
         d->loadUrlImpl(url);
     }
@@ -1319,7 +1322,7 @@ void MobileWebViewBackend::loadUrl(const QUrl &url)
 {
     Q_D(MobileWebViewBackend);
 
-    d->allowOpenedOrigin(url);
+    d->allowOnlyOriginOf(url);
 
     d->m_hasLastHtml = false;
     d->m_hasLastFileUrl = false;
@@ -1336,12 +1339,8 @@ void MobileWebViewBackend::loadUrl(const QUrl &url)
 
 void MobileWebViewBackend::loadFileUrl(const QUrl &fileUrl, const QUrl &readAccessUrl)
 {
-    // A broken URL has no text, and no text means the file's own directory.
-    if (!readAccessUrl.isEmpty() && !readAccessUrl.isValid()) {
-        qWarning() << "MobileWebViewBackend::loadFileUrl: broken read-access URL:" << readAccessUrl;
-        return;
-    }
-    loadFileUrl(fileUrl.toString(QUrl::FullyEncoded), readAccessUrl.toString(QUrl::FullyEncoded));
+    loadFileUrl(fileUrl.toString(QUrl::FullyEncoded),
+                readAccessUrl.isEmpty() ? QString() : readAccessUrl.toString(QUrl::FullyEncoded));
 }
 
 void MobileWebViewBackend::loadFileUrl(const QString &fileUrlText, const QString &readAccessText)
@@ -1349,31 +1348,33 @@ void MobileWebViewBackend::loadFileUrl(const QString &fileUrlText, const QString
     Q_D(MobileWebViewBackend);
 
     const QUrl fileUrl(fileUrlText);
+    const QUrl readAccessUrl(readAccessText);
     if (!fileUrl.isValid() || !d->isLocalPreviewUrl(fileUrl)) {
         qWarning() << "MobileWebViewBackend::loadFileUrl: not a local file URL:" << fileUrl;
         return;
     }
-
-    // A content:// URI goes to the platform as it was named. A file URL goes as
-    // QUrl writes it, so the check and every engine read the same.
-    const bool contentUri = !fileUrl.isLocalFile();
-    const auto handedOver = [contentUri](const QString &url) {
-        return contentUri ? url : QUrl(url).toString(QUrl::FullyEncoded);
-    };
-    const QString url = handedOver(fileUrlText);
-    // Empty read access = the file's own directory: the narrowest grant that
-    // still lets the page (and its sibling resources) load.
-    const QString ownAccess = contentUri ? url : ReadGrant::directoryOf(url);
-    const QString readAccess = readAccessText.isEmpty() ? ownAccess : handedOver(readAccessText);
     // A content:// grant is the URI itself; a file grant is the file or a
     // directory holding it. A grant that misses the file changes nothing.
-    if (contentUri ? readAccess != url : !ReadGrant::covers(readAccess, url)) {
-        qWarning() << "MobileWebViewBackend::loadFileUrl: the read access does not cover"
-                      " the file:" << url << readAccess;
+    const bool contentUri = !fileUrl.isLocalFile();
+    const bool readAccessOk = readAccessText.isEmpty()
+        || (contentUri ? readAccessText == fileUrlText
+                       : readAccessUrl.isLocalFile() && fileGrantCovers(readAccessUrl, fileUrl));
+    if (!readAccessOk) {
+        qWarning() << "MobileWebViewBackend::loadFileUrl: the read-access URL does not cover"
+                      " the file:" << readAccessUrl;
         return;
     }
 
-    d->allowOpenedOrigin(fileUrl);
+    // Empty read access = the file's own directory: the narrowest grant that
+    // still lets the page (and its sibling resources) load.
+    QString readAccessDirUrl = readAccessText;
+    if (contentUri)
+        readAccessDirUrl = fileUrlText;
+    else if (readAccessText.isEmpty())
+        readAccessDirUrl = QUrl::fromLocalFile(QFileInfo(fileUrl.toLocalFile()).absolutePath())
+                               .toString(QUrl::FullyEncoded);
+
+    d->allowOnlyOriginOf(fileUrl);
 
     // Record the file load so a store recreate or native-view rebuild replays it
     // through the file path; a plain loadUrlImpl() replay would blank the tab on
@@ -1381,21 +1382,21 @@ void MobileWebViewBackend::loadFileUrl(const QString &fileUrlText, const QString
     d->m_hasLastHtml = false;
     d->m_hasLastFileUrl = true;
     d->m_pendingRestoreState.clear();
-    d->m_lastFileUrl = url;
-    d->m_lastFileReadAccessUrl = readAccess;
+    d->m_lastFileUrl = fileUrlText;
+    d->m_lastFileReadAccessUrl = readAccessDirUrl;
     if (d->m_url != fileUrl) {
         d->m_url = fileUrl;
         emit urlChanged();
     }
     d->ensureBridgeInstalled();
-    d->loadFileUrlImpl(url, readAccess);
+    d->loadFileUrlImpl(fileUrlText, readAccessDirUrl);
 }
 
 void MobileWebViewBackend::loadHtml(const QString &html, const QUrl &baseUrl)
 {
     Q_D(MobileWebViewBackend);
 
-    d->allowOpenedOrigin(baseUrl.isValid() ? baseUrl : d->m_url);
+    d->allowOnlyOriginOf(baseUrl.isValid() ? baseUrl : d->m_url);
 
     d->m_hasLastHtml = true;
     d->m_pendingRestoreState.clear();

@@ -2,8 +2,7 @@
 
 [![CMake Tests](https://github.com/status-im/mobilewebview/actions/workflows/ci.yml/badge.svg)](https://github.com/status-im/mobilewebview/actions/workflows/ci.yml)
 
-Cross-platform native WebView for Qt applications — Android, iOS, macOS. The library also builds on
-Windows and Linux, where it has no engine yet: `MobileWebViewCapabilities.available` is false there.
+Cross-platform native WebView for Qt applications — Android, iOS, macOS.
 
 The repository contains:
 
@@ -74,7 +73,6 @@ See [BUILD.md](BUILD.md) for details on building `MobileWebView` as a static or 
 | iOS | 17 | Persistent storage uses per-account `WKWebsiteDataStore` identifiers |
 | macOS | 14 | Same storage model as iOS |
 | Android | WebView 113+ | Requires `androidx.webkit` MULTI_PROFILE for per-account isolation and incognito profiles |
-| Windows, Linux | — | Builds, but shows no pages yet |
 
 ## Storage profiles (standard / incognito)
 

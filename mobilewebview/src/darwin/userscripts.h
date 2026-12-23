@@ -7,9 +7,17 @@
 #include <QObject>
 #include <memory>
 
-#include "../common/userscript_utils.h"
-
 class MobileWebViewBackend;
+
+// UserScriptInfo - Information about a user script to inject
+struct UserScriptInfo {
+    QString path;
+    bool runOnSubFrames;
+    
+    UserScriptInfo() : runOnSubFrames(false) {}
+    UserScriptInfo(const QString &p, bool subframes = false) 
+        : path(p), runOnSubFrames(subframes) {}
+};
 
 // QtBridgeHandler - Objective-C handler for receiving messages from JavaScript via webkit.messageHandlers.qtbridge.postMessage()
 @interface QtBridgeHandler : NSObject <WKScriptMessageHandler>

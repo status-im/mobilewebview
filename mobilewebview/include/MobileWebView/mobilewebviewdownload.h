@@ -6,11 +6,14 @@
 
 #include <functional>
 
-#include "MobileWebView/mobilewebviewglobal.h"
+// MOBILEWEBVIEW_FORCE_DOWNLOAD_TYPES lets platform-independent unit tests
+// (tst_downloadregistry) compile these types on hosts without a mobile backend.
+#if defined(Q_OS_ANDROID) || defined(Q_OS_MACOS) || defined(Q_OS_IOS) \
+    || defined(MOBILEWEBVIEW_FORCE_DOWNLOAD_TYPES)
 
 /// One Download for its full lifecycle: Requested → InProgress → terminal state.
 /// Created only by MobileWebViewBackend; surfaced via downloadRequested().
-class MOBILEWEBVIEW_EXPORT MobileWebViewDownload : public QObject
+class MobileWebViewDownload : public QObject
 {
     Q_OBJECT
     QML_ELEMENT
@@ -116,3 +119,5 @@ private:
     bool m_inline = false;
     TransferHooks m_hooks;
 };
+
+#endif // Q_OS_ANDROID || Q_OS_MACOS || Q_OS_IOS

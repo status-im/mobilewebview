@@ -5,5 +5,6 @@ import android.webkit.WebView;
 interface BridgeInjectorHost {
     WebView webView();
     BridgeState snapshot();
-    String currentOrigin();
+    /** Whether a page is heard, under its own origin, even before onPageStarted() names it. */
+    boolean hearsPagesFromTheStart();
 }

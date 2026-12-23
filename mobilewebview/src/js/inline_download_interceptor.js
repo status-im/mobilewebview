@@ -218,6 +218,9 @@
   // Prefer document (page / inject) over module so a page UMD `module` shim cannot
   // skip attach. Node unit loads have no document → CommonJS export.
   if (typeof document !== 'undefined') {
+    if (window !== window.top) {
+      return; // the page's downloads only
+    }
     // Substituted at injection from InlineDownloadCodec::kMaxDecodedBytes.
     createInlineDownloadInterceptor({
       maxDecodedBytes: %MAX_INLINE_BYTES%,

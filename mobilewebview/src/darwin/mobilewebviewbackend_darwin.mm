@@ -3,13 +3,13 @@
 #include "../common/mobilewebviewbackend_p.h"
 #include "../common/origin_utils.h"
 #include "../common/storage_profile_utils.h"
-#include "../common/userscript_utils.h"
 #include "origin_utils.h"
 #include "navigationdelegate.h"
 #include "downloaddelegate.h"
 #include "dataclearops.h"
 #include "snapshotcapture.h"
 #include "userscripts.h"
+#include "script_utils.h"
 #include "dispatch_utils.h"
 
 #import <WebKit/WebKit.h>
