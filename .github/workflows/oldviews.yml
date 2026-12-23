@@ -1,0 +1,62 @@
+name: Bridge trials, old WebViews
+
+on:
+  push:
+    branches:
+      - ab/bridge-origin-trials
+    paths:
+      - ".github/workflows/oldviews.yml"
+      - "trials/oldviews/**"
+
+permissions:
+  contents: read
+
+jobs:
+  oldviews:
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [29, 30]
+        machine: [1, 2, 3]
+    name: android ${{ matrix.api }}, machine ${{ matrix.machine }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: f9c6b692c3b1e65e503703389f39af5d88dfabc5
+          path: before
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Install Qt
+        run: |
+          python3 -m venv "$RUNNER_TEMP/aqt"
+          "$RUNNER_TEMP/aqt/bin/pip" install -q aqtinstall
+          "$RUNNER_TEMP/aqt/bin/aqt" install-qt linux android 6.11.0 android_x86_64 -m qtwebchannel -O "$RUNNER_TEMP/qt" --autodesktop
+          ls "$RUNNER_TEMP/qt/6.11.0"
+          chmod +x "$RUNNER_TEMP"/qt/6.11.0/android_x86_64/bin/* || true
+          echo "QTDIR=$RUNNER_TEMP/qt/6.11.0/android_x86_64" >> "$GITHUB_ENV"
+          echo "QT_HOST_PATH=$RUNNER_TEMP/qt/6.11.0/gcc_64" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/qt/6.11.0/gcc_64/bin" >> "$GITHUB_PATH"
+      - name: Build both apps
+        run: |
+          for root in . before; do
+            python3 trials/oldviews/prepare.py "$root" ${{ matrix.api }}
+            make -C "$root" build TARGET_OS=android-emulator
+          done
+      - name: Let the emulator use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run it
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: trials/oldviews/run.sh
