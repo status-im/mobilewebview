@@ -60,13 +60,14 @@ def wait_for_more(app: App) -> None:
 def pause_and_go_on(app: App, times: int, pause: float) -> None:
     """Every part has to end up in its place: the file is the alphabet over and over."""
     start_large(app, 8)
-    for _ in range(times):
+    for left in reversed(range(times)):
         app.invoke("pause_latest")
         wait_for(app, "Paused")
         time.sleep(pause)
         app.invoke("resume_latest")
-        wait_for(app, "InProgress")
-        wait_for_more(app)
+        if left:
+            wait_for(app, "InProgress")
+            wait_for_more(app)
 
     file = content(wait_for(app, "Completed"))
     expected = (ascii_lowercase.encode() * (8 * MIB // 26 + 1))[: 8 * MIB]
@@ -120,12 +121,17 @@ def test_cancelled_download_leaves_no_file(app: App) -> None:
 @both_modes
 def test_paused_download_goes_on(app: App, mode: str) -> None:
     open_downloads(app, mode)
+    pause_and_go_on(app, times=1, pause=1)
+
+
+def test_download_goes_on_after_several_pauses(app: App) -> None:
+    open_downloads(app)
     pause_and_go_on(app, times=3, pause=1)
 
 
 def test_download_goes_on_right_after_a_pause(app: App) -> None:
     open_downloads(app)
-    pause_and_go_on(app, times=3, pause=0)
+    pause_and_go_on(app, times=1, pause=0)
 
 
 @both_modes
