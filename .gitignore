@@ -1,6 +1,8 @@
 **/build*/
 *diagram.md
 test-app/mcp/.venv/
+test-app/e2e/.venv/
+test-app/e2e/results/
 **/__pycache__/
 *.pyc
 **/node_modules/

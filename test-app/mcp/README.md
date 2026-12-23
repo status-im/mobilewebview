@@ -35,8 +35,8 @@ Use an absolute `--directory` if the host does not start with the repo as cwd.
 ## Manual smoke
 
 ```bash
-# terminal 1
-./run_macos.sh
+# terminal 1, in the root of the repository
+make run TARGET_OS=macos
 
 # terminal 2
 curl -s http://127.0.0.1:17321/health
