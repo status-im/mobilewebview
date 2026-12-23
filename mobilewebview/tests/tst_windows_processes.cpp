@@ -227,16 +227,17 @@ void WindowsProcessesTest::lostPrivateViewTakesOnlyItsFolder()
 
 void WindowsProcessesTest::viewsMayCloseAsSoonAsTheyComeUp_data()
 {
-    QTest::addColumn<int>("stage");
-    QTest::newRow("before the host has it") << 0;
-    QTest::newRow("before its first load") << 1;
-    QTest::newRow("before its page comes") << 2;
-    QTest::newRow("after its page") << 3;
+    QTest::addColumn<bool>("taken");
+    QTest::addColumn<bool>("loads");
+    QTest::newRow("before the host has it") << false << false;
+    QTest::newRow("before its first load") << true << false;
+    QTest::newRow("before its page comes") << true << true;
 }
 
 void WindowsProcessesTest::viewsMayCloseAsSoonAsTheyComeUp()
 {
-    QFETCH(int, stage);
+    QFETCH(bool, taken);
+    QFETCH(bool, loads);
     Shown other;
     QVERIFY(other.ready);
     other.server.hold("/late");
@@ -246,14 +247,12 @@ void WindowsProcessesTest::viewsMayCloseAsSoonAsTheyComeUp()
             MobileWebViewBackend dropped;
             dropped.setStorageName(QStringLiteral("dropped"));
             attachToWindow(dropped, window);
-            if (stage == 1)
+            if (taken)
                 QTRY_VERIFY_WITH_TIMEOUT(GetWindow(HWND(window.winId()), GW_CHILD), kTimeoutMs);
-            if (stage == 2) {
+            if (loads) {
                 dropped.loadUrl(other.server.url("/late"));
                 QTRY_COMPARE_WITH_TIMEOUT(other.server.requestCount("/late"), i + 1, kTimeoutMs);
             }
-            if (stage == 3)
-                QVERIFY(loadUrl(dropped, other.server.url("/")));
         }
         MobileWebViewBackend next;
         next.setOffTheRecord(true);

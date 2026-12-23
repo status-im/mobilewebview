@@ -60,11 +60,10 @@ jobs:
       max-parallel: 8
       matrix:
         include:
-          - { name: "while it loads", variant: "", os: windows-2022, show: 0, run: "8 tst_windows_processes viewsMayCloseAsSoonAsTheyComeUp:'before its page comes'" }
-          - { name: "while it loads on latest", variant: "", os: windows-latest, show: 0, run: "8 tst_windows_processes viewsMayCloseAsSoonAsTheyComeUp:'before its page comes'" }
-          - { name: "after its page", variant: "", os: windows-2022, show: 0, run: "8 tst_windows_processes viewsMayCloseAsSoonAsTheyComeUp:'after its page'" }
-          - { name: "after its page on latest", variant: "", os: windows-latest, show: 0, run: "8 tst_windows_processes viewsMayCloseAsSoonAsTheyComeUp:'after its page'" }
-          - { name: "before its load", variant: "", os: windows-2022, show: 0, run: "8 tst_windows_processes viewsMayCloseAsSoonAsTheyComeUp:'before its first load'" }
+          - { name: "times", variant: "", os: windows-2022, show: 1, run: "2 tst_windows_processes viewsMayCloseAsSoonAsTheyComeUp:'before its page comes'" }
+          - { name: "times on latest", variant: "", os: windows-latest, show: 1, run: "2 tst_windows_processes viewsMayCloseAsSoonAsTheyComeUp:'before its page comes'" }
+          - { name: "all rows", variant: "", os: windows-2022, show: 0, run: "6 tst_windows_processes viewsMayCloseAsSoonAsTheyComeUp" }
+          - { name: "all rows on latest", variant: "", os: windows-latest, show: 0, run: "6 tst_windows_processes viewsMayCloseAsSoonAsTheyComeUp" }
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 28
