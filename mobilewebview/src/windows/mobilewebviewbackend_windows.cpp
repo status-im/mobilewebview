@@ -235,8 +235,6 @@ void WindowsWebViewPrivate::destroyNativeView()
     m_guard.end();
     if (m_page && m_host)
         m_host->takeKeyboard();
-    if (m_page)
-        m_page->view->controller->put_IsVisible(FALSE);
     m_page.reset();
     m_viewExists = false;
     m_waiting.clear();

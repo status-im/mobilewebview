@@ -23,6 +23,7 @@ private slots:
     void lostEngineClearsNothing();
     void nothingBreaksWhileTheEngineEnds();
     void lostPrivateViewTakesOnlyItsFolder();
+    void viewsMayCloseAsSoonAsTheyComeUp();
 };
 
 namespace {
@@ -216,6 +217,26 @@ void WindowsProcessesTest::lostPrivateViewTakesOnlyItsFolder()
     QTRY_VERIFY_WITH_TIMEOUT(!engine.exists(QStringLiteral("lockfile")), kTimeoutMs);
     QTRY_COMPARE(left(), QStringList());
     QVERIFY(kept.exists());
+}
+
+void WindowsProcessesTest::viewsMayCloseAsSoonAsTheyComeUp()
+{
+    Shown other;
+    QVERIFY(other.ready);
+    QQuickWindow window;
+    for (int i = 0; i < 20; ++i) {
+        {
+            MobileWebViewBackend dropped;
+            dropped.setStorageName(QStringLiteral("dropped %1").arg(i));
+            attachToWindow(dropped, window);
+        }
+        MobileWebViewBackend next;
+        next.setOffTheRecord(true);
+        attachToWindow(next, window);
+        QVERIFY2(loadUrl(next, other.server.url("/")), qPrintable(QStringLiteral("round %1").arg(i)));
+    }
+    QTest::qWait(3000);
+    QCOMPARE(other.gone.size(), 0);
 }
 
 QTEST_MAIN(WindowsProcessesTest)

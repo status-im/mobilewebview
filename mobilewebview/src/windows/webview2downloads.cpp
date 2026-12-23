@@ -35,6 +35,8 @@ struct WebView2Downloads::Transfer
     ComPtr<ICoreWebView2DownloadOperation> operation;
     int continued = 0; // times it broke off and went on
     bool paused = false;
+    qint64 received = 0; // at the last look
+    int stood = 0; // looks without a new byte since it broke off
 
     // Loads an address that the host named.
     std::shared_ptr<WebView2View> helper;
@@ -43,6 +45,11 @@ struct WebView2Downloads::Transfer
 };
 
 namespace {
+
+constexpr int kLookMs = 10000;
+// Looks until a transfer is given up that waits to go on, or that went on and stands.
+constexpr int kLooksUntilNext = 3;
+constexpr int kLooksWithoutBytes = 12;
 
 // WebView2 goes on with a transfer that broke off by itself: as a new download,
 // which starts with the reason of the break and has to be told the path again.
@@ -98,6 +105,7 @@ WebView2Downloads::WebView2Downloads(MobileWebViewBackendPrivate *backend, ICore
             == COREWEBVIEW2_PERMISSION_KIND_MULTIPLE_AUTOMATIC_DOWNLOADS)
             args->put_State(COREWEBVIEW2_PERMISSION_STATE_ALLOW);
     });
+    QObject::connect(&m_look, &QTimer::timeout, &m_look, [this]() { endForgotten(); });
 }
 
 void WebView2Downloads::offer(const std::shared_ptr<Transfer> &transfer)
@@ -275,7 +283,10 @@ void WebView2Downloads::follow(quint64 id, ICoreWebView2DownloadOperation *opera
     on(operation, &ICoreWebView2DownloadOperation::add_StateChanged, m_guard, [this, id](IUnknown *) {
         m_guard.post([this, id]() { onStateChanged(id); });
     });
-    m_guard.post([this, id]() { onStateChanged(id); }); // it may have ended meanwhile
+    if (qEnvironmentVariable("MWV_VARIANT") != QLatin1String("deaf"))
+        m_guard.post([this, id]() { onStateChanged(id); }); // it may have ended meanwhile
+    if (!m_look.isActive())
+        m_look.start(kLookMs);
 }
 
 void WebView2Downloads::reportProgress(quint64 id)
@@ -314,11 +325,33 @@ void WebView2Downloads::onStateChanged(quint64 id)
     }
 }
 
+// When two transfers go on at the same moment, or one does and a new one starts,
+// WebView2 can forget one of them: it stays broken, and no event tells.
+void WebView2Downloads::endForgotten()
+{
+    for (auto it = m_transfers.cbegin(); it != m_transfers.cend(); ++it) {
+        Transfer &transfer = *it.value();
+        ICoreWebView2DownloadOperation *operation = transfer.operation.Get();
+        const qint64 received = valueOf(operation, &ICoreWebView2DownloadOperation::get_BytesReceived);
+        const bool stands = isBroken(operation) && !transfer.paused && !transfer.deferral && received == transfer.received;
+        transfer.received = received;
+        transfer.stood = stands ? transfer.stood + 1 : 0;
+        trace(QStringLiteral("dl: look at %1, state %2 reason %3 at %4, stood %5, paused %6").arg(it.key())
+                  .arg(int(valueOf(operation, &ICoreWebView2DownloadOperation::get_State)))
+                  .arg(int(valueOf(operation, &ICoreWebView2DownloadOperation::get_InterruptReason)))
+                  .arg(received).arg(transfer.stood).arg(transfer.paused));
+        if (transfer.stood == (transfer.continued ? kLooksWithoutBytes : kLooksUntilNext))
+            m_guard.post([this, id = it.key()]() { finish(id, QStringLiteral("The transfer broke off and did not go on")); });
+    }
+}
+
 std::shared_ptr<WebView2Downloads::Transfer> WebView2Downloads::take(quint64 id)
 {
     const auto transfer = m_transfers.take(id);
-    if (m_transfers.isEmpty())
+    if (m_transfers.isEmpty()) {
         m_replaced.clear();
+        m_look.stop();
+    }
     return transfer;
 }
 
@@ -363,4 +396,12 @@ void WebView2Downloads::resume(quint64 id)
     transfer->paused = false;
     if (transfer->operation)
         transfer->operation->Resume();
+    for (int after : {0, 100, 300}) {
+        QTimer::singleShot(after, &m_look, [transfer, after] {
+            trace(QStringLiteral("dl: %1 ms after resume: state %2 reason %3 at %4").arg(after)
+                      .arg(int(valueOf(transfer->operation.Get(), &ICoreWebView2DownloadOperation::get_State)))
+                      .arg(int(valueOf(transfer->operation.Get(), &ICoreWebView2DownloadOperation::get_InterruptReason)))
+                      .arg(valueOf(transfer->operation.Get(), &ICoreWebView2DownloadOperation::get_BytesReceived)));
+        });
+    }
 }

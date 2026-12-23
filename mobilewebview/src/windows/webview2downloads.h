@@ -5,6 +5,7 @@
 
 #include <QHash>
 #include <QJsonObject>
+#include <QTimer>
 #include <QUrl>
 
 #include <optional>
@@ -44,12 +45,14 @@ private:
     void follow(quint64 id, ICoreWebView2DownloadOperation *operation);
     void reportProgress(quint64 id);
     void onStateChanged(quint64 id);
+    void endForgotten();
     void finish(quint64 id, const QString &error);
     std::shared_ptr<Transfer> take(quint64 id);
 
     MobileWebViewBackendPrivate *m_backend;
     ViewGuard m_guard;
     QHash<quint64, std::shared_ptr<Transfer>> m_transfers;
+    QTimer m_look; // runs while there are any
     // Broken ones. Without them WebView2 is silent about those that go on.
     std::vector<Microsoft::WRL::ComPtr<ICoreWebView2DownloadOperation>> m_replaced;
 };

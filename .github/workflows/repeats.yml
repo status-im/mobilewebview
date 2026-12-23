@@ -45,7 +45,7 @@ jobs:
           cmake -S test-app -B build -DMOBILEWEBVIEW_STATIC_LIB=ON -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
           cmake --build build --config Release --parallel
           mkdir bin
-          for test in tst_storage_profiles tst_downloads tst_bridge tst_windows_window tst_windows_data; do
+          for test in tst_storage_profiles tst_downloads tst_windows_data tst_windows_processes; do
             cp "$(find build -name $test.exe | head -1)" bin/
           done
       - uses: actions/upload-artifact@v4
@@ -60,14 +60,20 @@ jobs:
       max-parallel: 8
       matrix:
         include:
-          - { name: hold 30, variant: "hold30", os: windows-2022, run: "35 tst_storage_profiles" }
-          - { name: hold 100, variant: "hold100", os: windows-2022, run: "35 tst_storage_profiles" }
-          - { name: hold 300, variant: "hold300", os: windows-2022, run: "35 tst_storage_profiles" }
-          - { name: hold 1000, variant: "hold1000", os: windows-2022, run: "35 tst_storage_profiles" }
-          - { name: no hold on latest 1, variant: "none", os: windows-latest, run: "35 tst_storage_profiles" }
-          - { name: no hold on latest 2, variant: "none", os: windows-latest, run: "35 tst_storage_profiles" }
-          - { name: downloads, variant: "hold1000", os: windows-2022, run: "40 tst_downloads brokenTransfersOfOneAddressStayApart transferThatBreaksOnceEnds transferMayBreakBeforeTheHostAnswers" }
-          - { name: downloads on latest, variant: "hold1000", os: windows-latest, run: "40 tst_downloads brokenTransfersOfOneAddressStayApart transferThatBreaksOnceEnds transferMayBreakBeforeTheHostAnswers" }
+          - { name: cookies, variant: "", os: windows-2022, show: 1, run: "1 tst_windows_data clearSiteDataTakesTheCookiesOfTheDomain" }
+          - { name: cookies any site, variant: "anysite", os: windows-2022, show: 1, run: "1 tst_windows_data clearSiteDataTakesTheCookiesOfTheDomain" }
+          - { name: cookies unicode, variant: "unicode", os: windows-2022, show: 1, run: "1 tst_windows_data clearSiteDataTakesTheCookiesOfTheDomain" }
+          - { name: pause, variant: "", os: windows-2022, show: 1, run: "1 tst_downloads pausedDownloadGoesOn" }
+          - { name: pause on latest, variant: "", os: windows-latest, show: 1, run: "1 tst_downloads pausedDownloadGoesOn" }
+          - { name: store 1, variant: "", os: windows-2022, show: 0, run: "35 tst_storage_profiles" }
+          - { name: store 2, variant: "", os: windows-2022, show: 0, run: "35 tst_storage_profiles" }
+          - { name: views close at once, variant: "now", os: windows-2022, show: 0, run: "10 tst_windows_processes viewsMayCloseAsSoonAsTheyComeUp" }
+          - { name: views close later, variant: "", os: windows-2022, show: 0, run: "20 tst_windows_processes viewsMayCloseAsSoonAsTheyComeUp" }
+          - { name: downloads, variant: "", os: windows-2022, show: 0, run: "40 tst_downloads brokenTransfersOfOneAddressStayApart transferThatBreaksOnceEnds transferMayBreakBeforeTheHostAnswers" }
+          - { name: downloads on latest, variant: "", os: windows-latest, show: 0, run: "40 tst_downloads brokenTransfersOfOneAddressStayApart transferThatBreaksOnceEnds transferMayBreakBeforeTheHostAnswers" }
+          - { name: mixed, variant: "", os: windows-2022, show: 0, run: "4 tst_downloads everyNewDownloadEnds" }
+          - { name: mixed on latest, variant: "", os: windows-latest, show: 0, run: "4 tst_downloads everyNewDownloadEnds" }
+          - { name: mixed and deaf, variant: "deaf", os: windows-2022, show: 0, run: "3 tst_downloads everyNewDownloadEnds" }
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 28
@@ -88,4 +94,5 @@ jobs:
         timeout-minutes: 24
         env:
           MWV_VARIANT: ${{ matrix.variant }}
+          SHOW: ${{ matrix.show }}
         run: bash trials/repeats/run.sh ${{ matrix.run }}

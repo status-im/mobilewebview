@@ -100,7 +100,12 @@ void WebView2Content::watchSite(const QString &site)
 {
     constexpr auto documents = COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT;
     constexpr auto pages = COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_DOCUMENT;
-    const QString filter = site + QStringLiteral("/*");
+    const QString variant = qEnvironmentVariable("MWV_VARIANT");
+    const QUrl siteUrl(site);
+    const QString filter = variant == QLatin1String("anysite") ? QStringLiteral("http://*")
+        : variant == QLatin1String("unicode") ? siteUrl.scheme() + QStringLiteral("://") + QUrl::fromAce(siteUrl.host(QUrl::FullyEncoded).toLatin1(), QUrl::IgnoreIDNWhitelist) + QStringLiteral("/*")
+        : site + QStringLiteral("/*");
+    trace(QStringLiteral("content: filter %1").arg(filter));
     if (filter == m_htmlFilter)
         return;
     if (!m_htmlFilter.isEmpty())
@@ -136,6 +141,7 @@ void WebView2Content::answer(ICoreWebView2WebResourceRequestedEventArgs *args)
     args->get_Request(&request);
     const QString address = textOf(request.Get(), &ICoreWebView2WebResourceRequest::get_Uri);
     ComPtr<ICoreWebView2WebResourceResponse> response;
+    trace(QStringLiteral("content: asked for %1, html next %2, same %3").arg(address).arg(m_htmlIsNext).arg(isHtmlAddress(address)));
 
     if (isFileAddress(address)) {
         if (ReadGrant::covers(m_readGrant, address))

@@ -7,6 +7,7 @@
 #include <QDir>
 #include <QTimer>
 
+#include <deque>
 #include <vector>
 
 using Microsoft::WRL::Callback;
@@ -15,6 +16,8 @@ using Microsoft::WRL::ComPtr;
 namespace {
 
 using Ready = std::function<void(HRESULT, std::shared_ptr<WebView2View>)>;
+
+constexpr int kUnusedViewLifeMs = 1000;
 
 QString defaultUserAgent;
 
@@ -59,17 +62,29 @@ HRESULT fill(WebView2View &view, ICoreWebView2Controller *controller)
     return code;
 }
 
-// Answers from the event loop: a host may not run in a callback of WebView2,
-// and a view that nobody wants any more may not close in one.
+// A view that closes right after it came up can end the engine, and every other
+// view with it: seen on Runtime 131.
+void closeLater(const std::shared_ptr<WebView2View> &view)
+{
+    static std::deque<std::shared_ptr<WebView2View>> views;
+    static const bool closedAtExit = [] {
+        qAddPostRoutine([] { views.clear(); });
+        return true;
+    }();
+    Q_UNUSED(closedAtExit)
+    views.push_back(view);
+    QTimer::singleShot(kUnusedViewLifeMs, QCoreApplication::instance(), [] { views.pop_front(); });
+}
+
+// Answers from the event loop: a host may not run in a callback of WebView2.
 Ready onEventLoop(Ready ready)
 {
     return [ready = std::move(ready)](HRESULT code, const std::shared_ptr<WebView2View> &view) {
         if (QObject *loop = QCoreApplication::instance()) {
-            const QString variant = qEnvironmentVariable("MWV_VARIANT", QStringLiteral("hold1000"));
-            if (view && variant.startsWith(QLatin1String("hold")))
-                QTimer::singleShot(variant.mid(4).toInt(), loop, [view]() {});
             QMetaObject::invokeMethod(loop, [ready, code, view]() {
                 ready(code, SUCCEEDED(code) ? view : nullptr);
+                if (view.use_count() == 1 && qEnvironmentVariable("MWV_VARIANT") != QLatin1String("now"))
+                    closeLater(view); // nobody took it
             }, Qt::QueuedConnection);
         }
     };
