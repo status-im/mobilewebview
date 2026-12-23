@@ -5,6 +5,7 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QStandardPaths>
+#include <QUuid>
 
 #include <vector>
 
@@ -16,6 +17,7 @@ namespace {
 
 // The oldest one that the engine tests run on.
 constexpr auto kOldestVersion = L"131.0.2903.0";
+const QString kPrivatePrefix = QStringLiteral("otr-");
 
 using Ready = std::function<void(HRESULT, ICoreWebView2Environment10 *)>;
 
@@ -38,10 +40,21 @@ void giveEnvironment(HRESULT code)
         ready(code, shared().environment.Get());
 }
 
+void removeLeftPrivateProfiles()
+{
+    QDir folder(WebView2Runtime::dataFolder() + QStringLiteral("/EBWebView"));
+    if (folder.exists(QStringLiteral("lockfile")))
+        return; // another process of the program uses it
+    const QStringList left = folder.entryList({QStringLiteral("WV2Profile_") + kPrivatePrefix + QLatin1Char('*')}, QDir::Dirs);
+    for (const QString &name : left)
+        QDir(folder.filePath(name)).removeRecursively();
+}
+
 void createEnvironment()
 {
     // Qt does this for its windows platform, but not for the offscreen one.
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    removeLeftPrivateProfiles();
 
     // Crash reports stay on this machine.
     const auto options = Make<CoreWebView2EnvironmentOptions>();
@@ -87,6 +100,11 @@ QString dataFolder()
 {
     return QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)
         + QStringLiteral("/WebView2");
+}
+
+QString newPrivateProfile()
+{
+    return kPrivatePrefix + QUuid::createUuid().toString(QUuid::WithoutBraces);
 }
 
 void withEnvironment(std::function<void(HRESULT, ICoreWebView2Environment10 *)> ready)

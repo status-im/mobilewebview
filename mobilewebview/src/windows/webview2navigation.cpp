@@ -212,6 +212,8 @@ void WebView2Navigation::goBackOrForward(int offset)
 
 void WebView2Navigation::reload(bool pastCache)
 {
+    if (m_address.isEmpty())
+        return; // nothing was loaded yet
     if (pastCache && !m_rendererGone)
         m_devTools->call("Page.reload", {{QStringLiteral("ignoreCache"), true}});
     else

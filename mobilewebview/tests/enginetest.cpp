@@ -71,9 +71,10 @@ PageServer::PageServer(QObject *parent)
         qFatal("PageServer: %s", qPrintable(errorString()));
 }
 
-void PageServer::setPage(const QByteArray &path, const QByteArray &body, const QByteArray &headers)
+void PageServer::setPage(const QByteArray &path, const QByteArray &body, const QByteArray &headers,
+                         const QByteArray &status)
 {
-    m_responses.insert(path, "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: "
+    m_responses.insert(path, "HTTP/1.1 " + status + "\r\nConnection: close\r\nContent-Length: "
                            + QByteArray::number(body.size()) + "\r\n"
                            + (headers.toLower().contains("content-type:")
                                   ? QByteArray()

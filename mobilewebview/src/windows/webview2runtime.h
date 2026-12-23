@@ -16,6 +16,10 @@ QString version();
 /// Holds the profiles of the views. WEBVIEW2_USER_DATA_FOLDER replaces it.
 QString dataFolder();
 
+/// A name for the profile of one private view. What a crash leaves of it on the
+/// disk goes with the next start of the engine.
+QString newPrivateProfile();
+
 /// Gives the environment, now or when it is created, or null and the reason.
 void withEnvironment(std::function<void(HRESULT, ICoreWebView2Environment10 *)> ready);
 

@@ -875,6 +875,82 @@ void downloads(View &v, const QString &folder)
     web4->remove_DownloadStarting(token);
 }
 
+// A transfer that the server breaks off: what is told, and when.
+void broken(const QString &folder)
+{
+    const auto watchOne = [&folder](const QString &label, const QString &path, bool asked) {
+        scene(qPrintable(label));
+        auto helper = createView(QStringLiteral("helper"), QStringLiteral("probe"), false, parking);
+        if (!helper)
+            return;
+        helper->loud = false;
+        ComPtr<ICoreWebView2_4> helper4;
+        helper->web.As(&helper4);
+        const auto operation = std::make_shared<ComPtr<ICoreWebView2DownloadOperation>>();
+        const auto tell = [](ICoreWebView2DownloadOperation *one) {
+            COREWEBVIEW2_DOWNLOAD_STATE state = {};
+            COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON reason = {};
+            INT64 received = 0;
+            BOOL can = FALSE;
+            one->get_State(&state);
+            one->get_InterruptReason(&reason);
+            one->get_BytesReceived(&received);
+            one->get_CanResume(&can);
+            return QStringLiteral("state %1 reason %2 received %3 can resume %4").arg(int(state)).arg(int(reason)).arg(received).arg(can);
+        };
+        EventRegistrationToken token = {};
+        helper4->add_DownloadStarting(Callback<ICoreWebView2DownloadStartingEventHandler>([operation, tell, folder, label](ICoreWebView2 *, ICoreWebView2DownloadStartingEventArgs *args) -> HRESULT {
+            args->put_Handled(TRUE);
+            args->put_ResultFilePath(wide(QDir::toNativeSeparators(folder + QStringLiteral("/broken/") + label + QStringLiteral(".bin"))));
+            args->get_DownloadOperation(operation->GetAddressOf());
+            say(QStringLiteral("starts: ") + tell(operation->Get()));
+            EventRegistrationToken changes = {};
+            (*operation)->add_StateChanged(Callback<ICoreWebView2StateChangedEventHandler>([tell](ICoreWebView2DownloadOperation *sender, IUnknown *) -> HRESULT {
+                say(QStringLiteral("now ") + tell(sender));
+                return S_OK;
+            }).Get(), &changes);
+            return S_OK;
+        }).Get(), &token);
+        if (asked) {
+            View *raw = helper.get();
+            listen(*helper, L"Fetch.requestPaused", [raw](const QJsonObject &event) {
+                const int status = event.value(QStringLiteral("responseStatusCode")).toInt();
+                say(QStringLiteral("paused, status %1 error '%2'").arg(status).arg(event.value(QStringLiteral("responseErrorReason")).toString()));
+                QJsonObject params{{QStringLiteral("requestId"), event.value(QStringLiteral("requestId"))}};
+                if (status) {
+                    QJsonArray headers = event.value(QStringLiteral("responseHeaders")).toArray();
+                    headers.append(QJsonObject{{QStringLiteral("name"), QStringLiteral("Content-Disposition")}, {QStringLiteral("value"), QStringLiteral("attachment")}});
+                    params.insert(QStringLiteral("responseHeaders"), headers);
+                    params.insert(QStringLiteral("responseCode"), status);
+                }
+                raw->web->CallDevToolsProtocolMethod(L"Fetch.continueResponse", wide(compact(params)), Callback<ICoreWebView2CallDevToolsProtocolMethodCompletedHandler>(
+                    [](HRESULT code, LPCWSTR json) -> HRESULT { say(QStringLiteral("continueResponse %1 %2").arg(hex(code), QString::fromWCharArray(json))); return S_OK; }).Get());
+            });
+            const QJsonObject pattern{{QStringLiteral("requestStage"), QStringLiteral("Response")}};
+            cdp(*helper, L"Fetch.enable", {{QStringLiteral("patterns"), QJsonArray{pattern}}});
+        }
+        site->requests.clear();
+        helper->web->Navigate(wide(site->url(path)));
+        qsizetype told = 0;
+        for (int i = 0; i < 40; ++i) {
+            settle(500);
+            for (; told < site->requests.size(); ++told) {
+                const QByteArray text = site->requests.at(told).text.toLower();
+                const qsizetype range = text.indexOf("range: ");
+                say(QStringLiteral("request %1 %2").arg(told + 1).arg(range < 0 ? QStringLiteral("whole") : QString::fromUtf8(text.mid(range, 40).split('\r').value(0))));
+            }
+        }
+        if (*operation)
+            say(QStringLiteral("in the end: ") + tell(operation->Get()));
+        helper->receivers.clear();
+        helper->controller->Close();
+    };
+    watchOne(QStringLiteral("link, breaks always"), QStringLiteral("/breaks.bin"), false);
+    watchOne(QStringLiteral("link, breaks and is gone"), QStringLiteral("/breaks-once.bin"), false);
+    watchOne(QStringLiteral("asked, breaks always"), QStringLiteral("/breaks.bin"), true);
+    watchOne(QStringLiteral("asked, breaks and is gone"), QStringLiteral("/breaks-once.bin"), true);
+}
+
 void profilesAndClearing(View &v, const QString &data)
 {
     scene("private views");
@@ -1421,6 +1497,7 @@ int main(int argc, char **argv)
     part("bridge", [&] { bridgeWithoutRuntime(*v); });
     part("files", [&] { htmlAndFiles(*v); });
     part("downloads", [&] { downloads(*v, files.path()); });
+    part("broken", [&] { broken(files.path()); });
     part("profiles", [&] { profilesAndClearing(*v, data.path()); });
     part("snapshots", [&] { snapshotsAndWindows(*v); });
     part("agent", [&] { userAgent(*v); });

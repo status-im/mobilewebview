@@ -267,8 +267,9 @@ signals:
     /// load, loadHtml, loadFileUrl, reload or show/hide change; navigations
     /// inside the page do not count, since a revived page's own loads would
     /// then rearm the revive and reload in a loop under memory pressure.
-    /// Android only: never emitted on iOS/macOS, where the darwin backend does
-    /// not handle a WebContent process termination yet.
+    /// On Windows the view stays, \a crashed is always true and \a willRevive
+    /// false. Never emitted on iOS/macOS, where the darwin backend does not
+    /// handle a WebContent process termination yet.
     void renderProcessGone(bool crashed, bool willRevive);
 
     void clearHttpCacheCompleted();

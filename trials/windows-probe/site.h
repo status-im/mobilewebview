@@ -149,11 +149,18 @@ private:
             return send(socket, "200 OK", fresh, page("inner"));
         if (path == "/slow.bin")
             return slow(socket, text);
+        if (path == "/breaks.bin")
+            return slow(socket, text, true);
+        if (path == "/breaks-once.bin") {
+            if (count(path) > 1)
+                return socket->abort();
+            return slow(socket, text, true);
+        }
         send(socket, "404 Not Found", {}, {});
     }
 
-    // 64 KB every 40 ms, any range.
-    void slow(QTcpSocket *socket, const QByteArray &text)
+    // 64 KB every 40 ms, any range. Breaks off in the second half.
+    void slow(QTcpSocket *socket, const QByteArray &text, bool breaks = false)
     {
         qint64 first = 0;
         const qsizetype range = text.toLower().indexOf("range: bytes=");
@@ -169,7 +176,12 @@ private:
             socket->write("HTTP/1.1 200 OK\r\n" + common + "\r\n");
         auto *timer = new QTimer(socket);
         const auto left = std::make_shared<qint64>(slowSize - first);
-        connect(timer, &QTimer::timeout, socket, [socket, timer, left] {
+        connect(timer, &QTimer::timeout, socket, [socket, timer, left, breaks] {
+            if (breaks && *left < slowSize / 2) {
+                timer->stop();
+                socket->abort();
+                return;
+            }
             const qint64 size = qMin<qint64>(*left, 64 * 1024);
             socket->write(QByteArray(int(size), 'x'));
             *left -= size;

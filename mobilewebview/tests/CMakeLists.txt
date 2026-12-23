@@ -263,6 +263,8 @@ foreach(engine_test IN ITEMS
     tst_world_isolation
     tst_bridge
     tst_downloads
+    tst_local_files
+    tst_view
 )
     add_executable(${engine_test} ${engine_test}.cpp)
     target_link_libraries(${engine_test} PRIVATE mobilewebview_enginetest)
@@ -301,6 +303,23 @@ if(APPLE)
     if(NOT IOS)
         target_link_libraries(tst_native_geometry PRIVATE "-framework AppKit")
     endif()
+endif()
+
+if(MSVC)
+    # What only the engine of Windows has.
+    foreach(windows_test IN ITEMS
+        tst_windows_window
+        tst_windows_data
+        tst_windows_no_runtime
+    )
+        add_executable(${windows_test} ${windows_test}.cpp)
+        target_link_libraries(${windows_test} PRIVATE mobilewebview_enginetest)
+        add_test(NAME ${windows_test} COMMAND ${windows_test})
+        set_tests_properties(${windows_test} PROPERTIES
+            SKIP_REGULAR_EXPRESSION "No web engine on this system"
+        )
+    endforeach()
+    target_link_libraries(tst_windows_window PRIVATE user32)
 endif()
 
 add_executable(tst_focus_policy

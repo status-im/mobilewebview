@@ -31,13 +31,16 @@ QVariant numberOf(const QString &name)
     return name; // a BigInt
 }
 
-// A result as the other engines give it: objects as JSON text.
+// A result as the other engines give it: every number as a double, objects as
+// JSON text.
 QVariant valueOfResult(const QJsonObject &result)
 {
     const QString number = result.value(QLatin1String("unserializableValue")).toString();
     if (!number.isEmpty())
         return numberOf(number);
     const QJsonValue value = result.value(QLatin1String("value"));
+    if (value.isDouble())
+        return value.toDouble();
     if (value.isObject())
         return QString::fromUtf8(QJsonDocument(value.toObject()).toJson(QJsonDocument::Compact));
     if (value.isArray())
@@ -53,6 +56,8 @@ QString errorOf(HRESULT code, const QJsonObject &reply)
         const QString text = exception.value(QLatin1String("description")).toString();
         return text.isEmpty() ? exception.value(QLatin1String("value")).toVariant().toString() : text;
     }
+    if (reply.value(QLatin1String("result")).toObject().value(QLatin1String("type")) == QLatin1String("function"))
+        return QStringLiteral("The script gives a function, which cannot leave the page");
     if (SUCCEEDED(code))
         return {};
     const QString message = reply.value(QLatin1String("message")).toString();
@@ -184,7 +189,8 @@ void WebView2Bridge::evaluateInFrame(const QString &script, bool again, Result r
         m_devTools->call("Runtime.evaluate",
                          {{QStringLiteral("expression"), script},
                           {QStringLiteral("contextId"), context},
-                          {QStringLiteral("returnByValue"), true}},
+                          {QStringLiteral("returnByValue"), true},
+                          {QStringLiteral("userGesture"), true}},
                          [this, guard, script, again, result](HRESULT code, const QJsonObject &reply) {
             // The page went on to the next one in between: nothing has run yet.
             const bool pageLeft = reply.value(QLatin1String("message")).toString().startsWith(QLatin1String("Cannot find context"));

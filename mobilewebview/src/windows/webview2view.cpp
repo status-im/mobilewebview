@@ -79,7 +79,8 @@ void createInEnvironment(ICoreWebView2Environment10 *environment, const WebView2
             ready(FAILED(code) ? code : E_FAIL, nullptr);
             return;
         }
-        controller->put_IsVisible(FALSE);
+        view->controller->put_IsVisible(FALSE);
+        view->controller->put_ShouldDetectMonitorScaleChanges(FALSE); // the backend sets the scale
         shutDefaults(view->settings.Get());
         if (defaultUserAgent.isEmpty())
             defaultUserAgent = textOf(view->settings.Get(), &ICoreWebView2Settings2::get_UserAgent);

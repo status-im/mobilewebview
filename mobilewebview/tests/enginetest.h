@@ -37,7 +37,7 @@ public:
     explicit PageServer(QObject *parent = nullptr);
 
     void setPage(const QByteArray &path, const QByteArray &body,
-                 const QByteArray &headers = QByteArray());
+                 const QByteArray &headers = QByteArray(), const QByteArray &status = "200 OK");
     QUrl url(const QByteArray &path, const QString &host = QStringLiteral("127.0.0.1")) const;
 
     int requestCount(const QByteArray &path) const { return m_requests.value(path).size(); }

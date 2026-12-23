@@ -54,6 +54,7 @@ struct Page
     WebView2Navigation navigation;
     WebView2Downloads downloads;
     std::unique_ptr<WebView2Find> find;
+    int snapshots = 0; // being taken
 };
 
 QImage imageFrom(IStream *stream)
@@ -155,7 +156,6 @@ private:
     HWND m_parent = nullptr;
     QRect m_bounds;
     UINT m_dpi = 0;
-    bool m_shown = false;
 };
 
 } // namespace
@@ -190,7 +190,7 @@ bool WindowsWebViewPrivate::initNativeView()
     m_profile = {};
     if (m_offTheRecord) {
         // Views with one name would share their data.
-        m_profile.name = QStringLiteral("otr-") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+        m_profile.name = WebView2Runtime::newPrivateProfile();
         m_profile.offTheRecord = true;
         m_profile.endsWithView = true;
     } else if (!m_storageName.isEmpty()) {
@@ -216,7 +216,6 @@ void WindowsWebViewPrivate::destroyNativeView()
     m_load = nullptr;
     m_parent = nullptr;
     m_bounds = {};
-    m_shown = false;
 }
 
 void WindowsWebViewPrivate::onViewCreated(HRESULT code, const std::shared_ptr<WebView2View> &view)
@@ -330,18 +329,8 @@ void WindowsWebViewPrivate::detachNativeViewFromSceneImpl()
     place();
 }
 
-// Moves the view into the window of the item, or out of sight without one.
 void WindowsWebViewPrivate::place()
 {
-    if (!m_page)
-        return;
-    const HWND host = m_host ? m_host->handle() : nullptr;
-    const HWND parent = host ? host : parkingWindow();
-    if (parent != m_parent) {
-        m_page->view->controller->put_ParentWindow(parent);
-        m_parent = parent;
-        m_bounds = {};
-    }
     updateNativeVisibility(q_ptr->isVisible());
 }
 
@@ -366,16 +355,29 @@ void WindowsWebViewPrivate::updateNativeGeometry(const QRectF &rect)
     m_page->view->controller->put_Bounds({topLeft.x(), topLeft.y(), end.x(), end.y()});
 }
 
+// Puts the view into the window of the item, or out of sight without one.
 void WindowsWebViewPrivate::updateNativeVisibility(bool visible)
 {
     if (!m_page)
         return;
-    m_shown = m_host && m_host->isShown() && shouldShowNativeWebView(visible);
-    if (m_shown)
-        updateNativeGeometry(QRectF(0, 0, q_ptr->width(), q_ptr->height()));
-    else if (m_host)
+    const HWND host = m_host ? m_host->handle() : nullptr;
+    const bool shown = host && m_host->isShown() && shouldShowNativeWebView(visible);
+    // WebView2 draws only a visible view, so a hidden one is visible out of
+    // sight while its picture is taken.
+    const bool drawnApart = !shown && m_page->snapshots > 0;
+    const HWND parent = host && !drawnApart ? host : parkingWindow();
+    ICoreWebView2Controller3 *controller = m_page->view->controller.Get();
+
+    if (!shown && m_host)
         m_host->takeKeyboard();
-    m_page->view->controller->put_IsVisible(m_shown);
+    if (parent != m_parent) {
+        controller->put_IsVisible(FALSE);
+        controller->put_ParentWindow(parent);
+        m_parent = parent;
+        m_bounds = {};
+    }
+    updateNativeGeometry(QRectF(0, 0, q_ptr->width(), q_ptr->height()));
+    controller->put_IsVisible(shown || drawnApart);
 }
 
 void WindowsWebViewPrivate::updateInteractionEnabled(bool enabled)
@@ -449,7 +451,11 @@ void WindowsWebViewPrivate::reloadAndBypassCacheImpl()
 
 void WindowsWebViewPrivate::stopImpl()
 {
-    m_load = nullptr;
+    if (std::exchange(m_load, nullptr)) {
+        setLoading(false);
+        setLoaded(false);
+        setLoadProgress(0);
+    }
     if (m_page)
         m_page->view->web->Stop();
 }
@@ -624,12 +630,23 @@ void WindowsWebViewPrivate::resumeDownloadImpl(quint64 id)
 
 void WindowsWebViewPrivate::captureSnapshotImpl(quint64 requestId)
 {
-    const auto answer = std::make_shared<Answer<QImage>>([this, q = q_ptr, requestId](HRESULT, const QImage &image) {
+    const auto ready = [this, q = q_ptr, requestId](const QImage &image) {
         QMetaObject::invokeMethod(q, [this, requestId, image]() { notifySnapshotReady(requestId, image); }, Qt::QueuedConnection);
-    });
-    // WebView2 never answers for a hidden view.
-    if (!m_page || !m_shown)
+    };
+    if (!m_page) {
+        ready({});
         return;
+    }
+
+    ++m_page->snapshots;
+    place();
+    const auto answer = std::make_shared<Answer<QImage>>([this, guard = m_guard, ready](HRESULT, const QImage &image) {
+        guard.post([this]() {
+            --m_page->snapshots;
+            place();
+        });
+        ready(image);
+    });
     ComPtr<IStream> stream;
     stream.Attach(SHCreateMemStream(nullptr, 0));
     m_page->view->web->CapturePreview(

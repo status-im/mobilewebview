@@ -45,7 +45,7 @@ static bool tryParseEnvelope(const QList<QVariant> &args, ReceivedPayload &parse
     return true;
 }
 
-static bool waitForKind(QSignalSpy &spy, const QString &kind, ReceivedPayload &parsed, int timeoutMs = 10000)
+static bool waitForKind(QSignalSpy &spy, const QString &kind, ReceivedPayload &parsed, int timeoutMs = kTimeoutMs)
 {
     const auto parseAvailable = [&]() -> bool {
         while (!spy.isEmpty()) {
@@ -135,7 +135,7 @@ void MobileWebViewE2ETest::bridgeRoundtripSmoke()
     QCOMPARE(ackPayload.echo, sentFromNative);
 
     backend.runJavaScript(QStringLiteral("1 + 1"));
-    QVERIFY(jsResultSpy.wait(5000));
+    QVERIFY(jsResultSpy.wait(kTimeoutMs));
     const QList<QVariant> jsResultArgs = jsResultSpy.takeFirst();
     QCOMPARE(jsResultArgs.size(), 2);
     QCOMPARE(jsResultArgs[0].toDouble(), 2.0);
@@ -148,7 +148,7 @@ void MobileWebViewE2ETest::defaultHttpUserAgentIsTheEngineDefault()
     backend.setHttpUserAgent(QStringLiteral("StatusMobile/1.0"));
     if (backend.defaultHttpUserAgent().isEmpty()) {
         QSignalSpy spy(&backend, &MobileWebViewBackend::defaultHttpUserAgentChanged);
-        QVERIFY(spy.wait(10000));
+        QVERIFY(spy.wait(kTimeoutMs));
     }
 
     // The engine's own string, untouched by the override set above.

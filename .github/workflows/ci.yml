@@ -105,3 +105,13 @@ jobs:
           QT_QPA_PLATFORM: ${{ matrix.qpa }}
           MOBILEWEBVIEW_ENGINE_REQUIRED: ${{ matrix.has-engine }}
         run: ctest --test-dir build/mobilewebview -C Release --output-on-failure --no-tests=error --timeout 300
+
+      - name: Times of the download tests
+        if: always() && matrix.os == 'windows-latest'
+        env:
+          MOBILEWEBVIEW_ENGINE_REQUIRED: 1
+          QT_FORCE_STDERR_LOGGING: 1
+        run: |
+          exe=$(find build -name tst_downloads.exe | head -1)
+          dll=$(find build -name MobileWebView.dll | head -1)
+          PATH="$PWD/$(dirname "$dll"):$PATH" "$exe" -o -,junitxml | grep -E "testcase |failure|message" || true

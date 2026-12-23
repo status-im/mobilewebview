@@ -137,6 +137,7 @@ private slots:
     void pausedDownloadGoesOn();
     void brokenTransferIsInterrupted();
     void runningDownloadEndsWithTheView();
+    void everyDownloadOfAScriptIsAsked();
 };
 
 void DownloadsTest::attachmentIsSavedWhereTheHostSays()
@@ -296,6 +297,18 @@ void DownloadsTest::runningDownloadEndsWithTheView()
     }
     QCOMPARE(end, State::Cancelled);
     QTRY_COMPARE(slow.transfers, 0);
+}
+
+void DownloadsTest::everyDownloadOfAScriptIsAsked()
+{
+    Browser browser;
+    for (const char *path : {"/one", "/two", "/three"})
+        browser.site.setPage(path, "content", "Content-Disposition: attachment\r\n");
+    browser.site.setPage("/page",
+        "<script>['/one', '/two', '/three'].forEach((path, i) => setTimeout(() => { location.href = path }, i * 500))</script>");
+
+    QVERIFY(browser.showPage());
+    QTRY_COMPARE_WITH_TIMEOUT(browser.requests, 3, kTimeoutMs);
 }
 
 QTEST_MAIN(DownloadsTest)

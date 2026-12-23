@@ -101,6 +101,9 @@ HostWindow::~HostWindow()
 
 void HostWindow::setHandle(HWND handle)
 {
+    // The offscreen platform of Qt has only numbers for windows.
+    if (!IsWindow(handle))
+        handle = nullptr;
     if (m_handle == handle)
         return;
     if (m_handle)
