@@ -45,7 +45,7 @@ jobs:
           cmake -S test-app -B build -DMOBILEWEBVIEW_STATIC_LIB=ON -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
           cmake --build build --config Release --parallel
           mkdir bin
-          for test in tst_view tst_navigation tst_downloads tst_storage_profiles tst_windows_data tst_windows_processes; do
+          for test in tst_view tst_navigation tst_downloads tst_storage_profiles tst_bridge tst_windows_data tst_windows_processes tst_windows_window; do
             cp "$(find build -name $test.exe | head -1)" bin/
           done
       - uses: actions/upload-artifact@v4
@@ -60,14 +60,22 @@ jobs:
       max-parallel: 8
       matrix:
         include:
-          - { name: "html wins", variant: "", os: windows-2022, show: 0, run: "15 tst_view htmlWinsOverTheLoadBefore" }
-          - { name: "html wins on latest", variant: "", os: windows-latest, show: 0, run: "15 tst_view htmlWinsOverTheLoadBefore" }
-          - { name: "again while it loads", variant: "", os: windows-2022, show: 0, run: "15 tst_navigation addressMayBeLoadedAgainWhileItLoads" }
-          - { name: "again while it loads on latest", variant: "", os: windows-latest, show: 0, run: "15 tst_navigation addressMayBeLoadedAgainWhileItLoads" }
-          - { name: "navigation", variant: "", os: windows-2022, show: 0, run: "6 tst_navigation" }
-          - { name: "navigation on latest", variant: "", os: windows-latest, show: 0, run: "6 tst_navigation" }
-          - { name: "view", variant: "", os: windows-2022, show: 0, run: "6 tst_view" }
-          - { name: "view on latest", variant: "", os: windows-latest, show: 0, run: "6 tst_view" }
+          - { name: "store", variant: "", os: windows-2022, show: 0, run: "14 tst_storage_profiles" }
+          - { name: "downloads", variant: "", os: windows-2022, show: 0, run: "8 tst_downloads" }
+          - { name: "processes", variant: "", os: windows-2022, show: 0, run: "6 tst_windows_processes" }
+          - { name: "data", variant: "", os: windows-2022, show: 0, run: "10 tst_windows_data" }
+          - { name: "navigation", variant: "", os: windows-2022, show: 0, run: "8 tst_navigation" }
+          - { name: "view", variant: "", os: windows-2022, show: 0, run: "8 tst_view" }
+          - { name: "window", variant: "", os: windows-2022, show: 0, run: "12 tst_windows_window" }
+          - { name: "bridge", variant: "", os: windows-2022, show: 0, run: "12 tst_bridge" }
+          - { name: "store on latest", variant: "", os: windows-latest, show: 0, run: "14 tst_storage_profiles" }
+          - { name: "downloads on latest", variant: "", os: windows-latest, show: 0, run: "8 tst_downloads" }
+          - { name: "processes on latest", variant: "", os: windows-latest, show: 0, run: "6 tst_windows_processes" }
+          - { name: "data on latest", variant: "", os: windows-latest, show: 0, run: "10 tst_windows_data" }
+          - { name: "navigation on latest", variant: "", os: windows-latest, show: 0, run: "8 tst_navigation" }
+          - { name: "view on latest", variant: "", os: windows-latest, show: 0, run: "8 tst_view" }
+          - { name: "window on latest", variant: "", os: windows-latest, show: 0, run: "12 tst_windows_window" }
+          - { name: "bridge on latest", variant: "", os: windows-latest, show: 0, run: "12 tst_bridge" }
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 28

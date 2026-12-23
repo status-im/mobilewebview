@@ -100,7 +100,6 @@ void WebView2Navigation::onStarting(ICoreWebView2NavigationStartingEventArgs *ar
         return;
     }
 
-    trace(QStringLiteral("nav: starting %1 %2").arg(navigation).arg(address));
     m_navigation = navigation;
     m_address = address;
     report({[this]() { m_backend->setLoading(true); },
@@ -139,7 +138,6 @@ void WebView2Navigation::onContentLoading(ICoreWebView2ContentLoadingEventArgs *
     m_document = valueOf(args, &ICoreWebView2ContentLoadingEventArgs::get_NavigationId);
     m_documentLoads = true;
     m_documentLoaded = false;
-    trace(QStringLiteral("nav: content %1, error page %2").arg(m_document).arg(valueOf(args, &ICoreWebView2ContentLoadingEventArgs::get_IsErrorPage)));
     readAddress();
     m_bridge->connectDocument();
     if (m_document != m_navigation)
@@ -152,9 +150,6 @@ void WebView2Navigation::onContentLoading(ICoreWebView2ContentLoadingEventArgs *
 void WebView2Navigation::onCompleted(ICoreWebView2NavigationCompletedEventArgs *args)
 {
     const UINT64 navigation = valueOf(args, &ICoreWebView2NavigationCompletedEventArgs::get_NavigationId);
-    trace(QStringLiteral("nav: completed %1, success %2, error %3, document %4, expected %5").arg(navigation)
-              .arg(valueOf(args, &ICoreWebView2NavigationCompletedEventArgs::get_IsSuccess))
-              .arg(int(valueOf(args, &ICoreWebView2NavigationCompletedEventArgs::get_WebErrorStatus))).arg(m_document).arg(m_navigation));
     if (navigation == m_document) {
         ComPtr<ICoreWebView2NavigationCompletedEventArgs2> more;
         args->QueryInterface(IID_PPV_ARGS(&more));

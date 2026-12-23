@@ -6,19 +6,9 @@
 #include <QObject>
 #include <QString>
 
-#include <cstdio>
 #include <functional>
 #include <memory>
 #include <utility>
-
-inline void trace(const QString &text)
-{
-    static const bool on = qEnvironmentVariableIsSet("MWV_TRACE");
-    if (on) {
-        fprintf(stderr, "TRACE %llu %s\n", GetTickCount64() % 1000000, qPrintable(text));
-        fflush(stderr);
-    }
-}
 
 /// The text in the form that Windows calls take. Lives as long as the string.
 inline LPCWSTR wide(const QString &text)

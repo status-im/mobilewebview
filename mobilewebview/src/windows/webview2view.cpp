@@ -69,7 +69,7 @@ Ready onEventLoop(Ready ready)
         if (QObject *loop = QCoreApplication::instance()) {
             QMetaObject::invokeMethod(loop, [ready, code, view]() {
                 ready(code, SUCCEEDED(code) ? view : nullptr);
-                if (view.use_count() == 1 && view->controller && qEnvironmentVariable("MWV_VARIANT") != QLatin1String("now"))
+                if (view.use_count() == 1 && view->controller)
                     closeLater(view); // nobody took it
             }, Qt::QueuedConnection);
         }
@@ -78,7 +78,6 @@ Ready onEventLoop(Ready ready)
 
 void createInEnvironment(ICoreWebView2Environment10 *environment, const WebView2Profile &profile, Ready ready)
 {
-    trace(QStringLiteral("view: create '%1' in env %2").arg(profile.name).arg(quintptr(environment), 0, 16));
     ComPtr<ICoreWebView2ControllerOptions> options;
     HRESULT code = environment->CreateCoreWebView2ControllerOptions(&options);
     if (SUCCEEDED(code) && !profile.name.isEmpty())
@@ -88,15 +87,12 @@ void createInEnvironment(ICoreWebView2Environment10 *environment, const WebView2
 
     const auto created = [environment = ComPtr<ICoreWebView2Environment10>(environment), profile,
                           ready](HRESULT code, ICoreWebView2Controller *controller) {
-        trace(QStringLiteral("view: created '%1' %2 %3").arg(profile.name, errorText(code)).arg(quintptr(controller), 0, 16));
         const auto view = std::make_shared<WebView2View>();
         view->environment = environment;
         if (controller)
             code = fill(*view, controller);
         else if (SUCCEEDED(code))
             code = E_FAIL;
-        trace(QStringLiteral("view: filled '%1' %2, engine %3").arg(profile.name, errorText(code))
-                  .arg(valueOf(view->web.Get(), &ICoreWebView2::get_BrowserProcessId)));
         if (SUCCEEDED(code)) {
             // An engine that has ended does not tell it any more.
             if (profile.endsWithView)
@@ -147,8 +143,6 @@ WebView2View::~WebView2View()
 {
     if (!controller)
         return;
-    trace(QStringLiteral("view: close %1, engine %2").arg(quintptr(static_cast<ICoreWebView2Controller *>(controller.Get())), 0, 16)
-              .arg(valueOf(web.Get(), &ICoreWebView2::get_BrowserProcessId)));
     if (!endingFolder.isEmpty()) {
         // Delete() alone leaves the folder of the last view.
         WebView2Runtime::removeAfterEngine(endingFolder);
