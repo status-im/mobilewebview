@@ -1,5 +1,7 @@
 package org.mobilewebview;
 
+import java.util.Arrays;
+
 public final class MediaPlaybackTrackerTest {
     public static void main(String[] args) {
         firstPlayingDocumentTurnsPlaybackOn();
@@ -8,6 +10,7 @@ public final class MediaPlaybackTrackerTest {
         aStrayStopChangesNothing();
         navigationResetsPlayback();
         documentIdsAreCapped();
+        onlyReportsAreForwarded();
         System.out.println("MediaPlaybackTrackerTest passed");
     }
 
@@ -57,6 +60,20 @@ public final class MediaPlaybackTrackerTest {
 
         TestAssert.assertEquals(MediaPlaybackTracker.MAX_DOCUMENTS, tracker.playingCount());
         TestAssert.assertTrue(tracker.isPlaying());
+    }
+
+    private static void onlyReportsAreForwarded() {
+        FakeNativeBridgeHost host = new FakeNativeBridgeHost();
+
+        TestAssert.assertTrue(MediaPlaybackTracker.forwardReport("mwvMedia:1:a", host));
+        TestAssert.assertTrue(MediaPlaybackTracker.forwardReport("mwvMedia:0:a", host));
+        TestAssert.assertTrue(MediaPlaybackTracker.forwardReport("mwvMedia:1:", host));
+        for (String message : new String[] {"", "mwvMedia", "mwvMedia:2:a", "{\"invokeKey\":\"key\"}"}) {
+            TestAssert.assertFalse(message, MediaPlaybackTracker.forwardReport(message, host));
+        }
+
+        // A report without a document would never be taken back.
+        TestAssert.assertEquals(Arrays.asList("a true", "a false"), host.mediaReports);
     }
 
     private static void navigationResetsPlayback() {

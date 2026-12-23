@@ -286,8 +286,10 @@ signals:
     void clearProfileDataCompleted();
 
     /// A message from JavaScript: {"invokeKey": <the key of the bridge>, "data": <text>}.
-    /// Check the key: only a page that has the bridge knows it. On Android any frame can
-    /// send a message, it comes with the origin of the page, and isMainFrame is always false.
+    /// It comes from a page, never from a frame inside it, and only a page that has the bridge
+    /// knows the key. Without a list of origins it is always the page that url names. An Android
+    /// WebView before version 83 cannot tell the frames from the page: there \a isMainFrame is
+    /// false, and only the key shows the page.
     void webMessageReceived(const QString &message, const QString &origin, bool isMainFrame);
     void newWindowRequested(const QUrl &url, bool userInitiated);
 

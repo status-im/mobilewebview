@@ -22,6 +22,8 @@ SOURCES=(
   "$JVM_SHADOW/android/webkit/WebStorage.java"
   "$JVM_SHADOW/androidx/webkit/WebViewFeature.java"
   "$JVM_SHADOW/androidx/webkit/WebViewCompat.java"
+  "$JVM_SHADOW/androidx/webkit/WebMessageCompat.java"
+  "$JVM_SHADOW/androidx/webkit/JavaScriptReplyProxy.java"
   "$JVM_SHADOW/androidx/webkit/WebStorageCompat.java"
   "$JVM_SHADOW/androidx/webkit/Profile.java"
   "$JVM_SHADOW/androidx/webkit/ProfileStore.java"
@@ -42,6 +44,8 @@ SOURCES=(
   "$ANDROID_SRC/WebViewUrlPolicy.java"
   "$ANDROID_SRC/BridgeInjectorHost.java"
   "$ANDROID_SRC/BridgeState.java"
+  "$ANDROID_SRC/UserScript.java"
+  "$ANDROID_SRC/MainFrameOnly.java"
   "$ANDROID_SRC/ScriptInjectionPhase.java"
   "$ANDROID_SRC/BridgeScriptInjector.java"
   "$ANDROID_SRC/RangeFetchPolicy.java"
@@ -62,6 +66,7 @@ SOURCES=(
   "$ANDROID_SRC/SelfFetchDownloads.java"
   "$ANDROID_SRC/NativeBridgeHost.java"
   "$ANDROID_SRC/MobileWebViewNativeBridge.java"
+  "$ANDROID_SRC/PageMessageListener.java"
   "$ANDROID_SRC/MediaPlaybackTracker.java"
   "$ANDROID_SRC/RendererRecovery.java"
   "$ANDROID_TEST/OriginUtilsTest.java"
@@ -69,7 +74,9 @@ SOURCES=(
   "$ANDROID_TEST/MobileWebViewPendingActionsTest.java"
   "$ANDROID_TEST/WebViewUrlPolicyTest.java"
   "$ANDROID_TEST/TestAssert.java"
+  "$ANDROID_TEST/FakePages.java"
   "$ANDROID_TEST/FakeBridgeInjectorHost.java"
+  "$ANDROID_TEST/FakeNativeBridgeHost.java"
   "$ANDROID_TEST/BridgeScriptInjectorTest.java"
   "$ANDROID_TEST/WebViewProfileManagerTest.java"
   "$ANDROID_TEST/DataClearManagerTest.java"
@@ -88,6 +95,7 @@ SOURCES=(
   "$ANDROID_TEST/DownloadMediaStoreTest.java"
   "$ANDROID_TEST/SelfFetchDownloadsTest.java"
   "$ANDROID_TEST/MobileWebViewNativeBridgeTest.java"
+  "$ANDROID_TEST/PageMessageListenerTest.java"
   "$ANDROID_TEST/MediaPlaybackTrackerTest.java"
   "$ANDROID_TEST/RendererRecoveryTest.java"
 )
@@ -118,6 +126,7 @@ TESTS=(
   org.mobilewebview.DownloadMediaStoreTest
   org.mobilewebview.SelfFetchDownloadsTest
   org.mobilewebview.MobileWebViewNativeBridgeTest
+  org.mobilewebview.PageMessageListenerTest
   org.mobilewebview.MediaPlaybackTrackerTest
   org.mobilewebview.RendererRecoveryTest
 )

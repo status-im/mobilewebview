@@ -7,7 +7,7 @@
 // document) and any element play() is called on (inside shadow roots, or out
 // of any document). Not seen: Web Audio API output, media that autoplays
 // inside a shadow root without play(), and frames the injection does not
-// reach (the onPageStarted fallback only covers the main frame).
+// reach (a WebView without document-start scripts runs it in the page only).
 //
 // Wrapped in an IIFE so factory symbols do not leak onto window. Node tests
 // load it via CommonJS (no document).
@@ -95,9 +95,9 @@
       window: window,
       report: function(playing) {
         var bridge = window.NativeBridge;
-        if (bridge && typeof bridge.mediaPlaybackChanged === 'function') {
+        if (bridge && typeof bridge.postMessage === 'function') {
           try {
-            bridge.mediaPlaybackChanged(documentId, playing);
+            bridge.postMessage('mwvMedia:' + (playing ? 1 : 0) + ':' + documentId);
           } catch (e) {}
         }
       }

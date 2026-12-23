@@ -1,365 +1,183 @@
 package org.mobilewebview;
 
-import android.webkit.WebView;
+import androidx.webkit.WebViewFeature;
 
-import java.lang.reflect.Field;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
 public final class BridgeScriptInjectorTest {
-    public static void main(String[] args) throws Exception {
-        injectOnceNoneIsNoOp();
-        injectOnceSkipsWhenBridgeNotInstalled();
-        injectOnceOnPageStartedEvaluatesScripts();
-        secondInjectSkippedUnlessForceReinject();
-        sameUrlReloadForcesReinject();
-        markForceReinjectClearsGuard();
-        configureInjectionModeNullWebViewSafe();
-        configureInjectionModeBridgeNotInstalled();
-        onPageCommitVisibleFallbackInjects();
-        documentStartPresentCheckSkipsWhenScriptsPresent();
-        clearDocumentStartScriptsRemovesHandlers();
-        onPageStartedSkipsWhenDocumentStartCoversOrigin();
-        onPageCommitVisibleInjectsWhenScriptsNotPresent();
-        onPageCommitVisibleForceReinjectWithDocumentStart();
-        injectSkipsEmptyBootstrapScripts();
-        onPageCommitVisibleNullWebViewSafe();
-        resetForNavigationFalseDoesNotForceClearState();
-        injectFiltersNullAndEmptyUserScripts();
-        documentStartRegistrationIncludesMarker();
-        injectNullWebViewDoesNotFlipInjectedFlag();
+    // "names" takes the names that stop a script for the page alone, marked "!", in the frames.
+    private static final String STARTED_WITH_THE_PAGE = "page bridge download media names everywhere pageOnly! loaded";
+    private static final String RUN_LATER = "page bridge download media everywhere pageOnly loaded";
+    private static final String NOTHING = "";
+
+    public static void main(String[] args) {
+        scriptsStartWithEveryPage();
+        scriptsWaitForThePageWhereTheyCannotStartWithIt();
+        scriptsWaitForThePageWhenTheWebViewRefusesOne();
+        aPageThatBeganWithoutTheScriptsGetsThemOnce();
+        anAnswerAboutAPageLeftBehindRunsNothing();
+        newScriptsReplaceTheOldOnes();
+        emptyScriptsAreLeftOut();
+        nothingRunsWithoutABridge();
+        aMissingWebViewIsSafe();
         System.out.println("BridgeScriptInjectorTest passed");
     }
 
-    private static void injectOnceNoneIsNoOp() {
-        FakeBridgeInjectorHost host = hostWithWebView();
-        BridgeScriptInjector injector = new BridgeScriptInjector(host);
-
-        injector.injectOnce(ScriptInjectionPhase.NONE);
-
-        TestAssert.assertEquals(0, host.webView.evaluatedScripts().size());
-    }
-
-    private static void injectOnceSkipsWhenBridgeNotInstalled() {
-        FakeBridgeInjectorHost host = hostWithWebView();
-        host.state = new BridgeState(false, Collections.emptyList(), "", "", "", "", Collections.emptyList());
-        BridgeScriptInjector injector = new BridgeScriptInjector(host);
-
-        injector.injectOnce(ScriptInjectionPhase.ON_PAGE_STARTED);
-
-        TestAssert.assertEquals(0, host.webView.evaluatedScripts().size());
-    }
-
-    private static void injectOnceOnPageStartedEvaluatesScripts() {
-        FakeBridgeInjectorHost host = hostWithWebView();
-        BridgeScriptInjector injector = new BridgeScriptInjector(host);
-
-        injector.injectOnce(ScriptInjectionPhase.ON_PAGE_STARTED);
-
-        List<String> scripts = host.webView.evaluatedScripts();
-        TestAssert.assertTrue(scripts.size() >= 4);
-        TestAssert.assertContains(scripts.get(0), "bootstrapPage");
-        TestAssert.assertContains(scripts.get(1), "bootstrapBridge");
-        TestAssert.assertContains(scripts.get(2), "inlineDownload");
-        TestAssert.assertContains(scripts.get(scripts.size() - 1), "__SQ_USER_SCRIPTS_LOADED__");
-    }
-
-    private static void secondInjectSkippedUnlessForceReinject() {
-        FakeBridgeInjectorHost host = hostWithWebView();
-        BridgeScriptInjector injector = new BridgeScriptInjector(host);
-
-        injector.injectOnce(ScriptInjectionPhase.ON_PAGE_STARTED);
-        int afterFirst = host.webView.evaluatedScripts().size();
-
-        injector.injectOnce(ScriptInjectionPhase.ON_PAGE_STARTED);
-        TestAssert.assertEquals(afterFirst, host.webView.evaluatedScripts().size());
-    }
-
-    private static void sameUrlReloadForcesReinject() {
-        FakeBridgeInjectorHost host = hostWithWebView();
-        BridgeScriptInjector injector = new BridgeScriptInjector(host);
-
-        injector.injectOnce(ScriptInjectionPhase.ON_PAGE_STARTED);
-        host.webView.clearEvaluatedScripts();
-
-        injector.resetForNavigation(true);
-        injector.injectOnce(ScriptInjectionPhase.ON_PAGE_STARTED);
-
-        TestAssert.assertTrue(host.webView.evaluatedScripts().size() > 0);
-        String clearScript = host.webView.evaluatedScripts().get(0);
-        TestAssert.assertContains(clearScript, "delete window.__SQ_USER_SCRIPTS_LOADED__");
-        assertClearScriptDoesNotReferenceEmbedderGlobals(clearScript);
-    }
-
-    private static void markForceReinjectClearsGuard() {
-        FakeBridgeInjectorHost host = hostWithWebView();
-        BridgeScriptInjector injector = new BridgeScriptInjector(host);
-
-        injector.injectOnce(ScriptInjectionPhase.ON_PAGE_STARTED);
-        host.webView.clearEvaluatedScripts();
-        injector.markForceReinject();
-        injector.injectOnce(ScriptInjectionPhase.ON_PAGE_STARTED);
-
-        List<String> scripts = host.webView.evaluatedScripts();
-        TestAssert.assertTrue(scripts.size() > 0);
-        assertClearScriptDoesNotReferenceEmbedderGlobals(scripts.get(0));
-    }
-
-    private static void configureInjectionModeNullWebViewSafe() {
+    private static void scriptsStartWithEveryPage() {
         FakeBridgeInjectorHost host = new FakeBridgeInjectorHost();
-        host.webView = null;
-        BridgeScriptInjector injector = new BridgeScriptInjector(host);
-        injector.configureInjectionMode();
-    }
-
-    private static void configureInjectionModeBridgeNotInstalled() {
-        FakeBridgeInjectorHost host = hostWithWebView();
-        host.state = new BridgeState(false, Collections.emptyList(), "", "", "", "", Collections.emptyList());
-        BridgeScriptInjector injector = new BridgeScriptInjector(host);
-        injector.configureInjectionMode();
-        TestAssert.assertEquals(0, host.webView.evaluatedScripts().size());
-    }
-
-    private static void onPageCommitVisibleFallbackInjects() {
-        FakeBridgeInjectorHost host = hostWithWebView();
         BridgeScriptInjector injector = new BridgeScriptInjector(host);
         injector.configureInjectionMode();
 
-        host.webView.clearEvaluatedScripts();
-        injector.injectOnce(ScriptInjectionPhase.ON_PAGE_COMMIT_VISIBLE);
-
-        TestAssert.assertTrue(host.webView.evaluatedScripts().size() > 0);
-    }
-
-    private static void documentStartPresentCheckSkipsWhenScriptsPresent() throws Exception {
-        FakeBridgeInjectorHost host = hostWithWebView();
-        BridgeScriptInjector injector = new BridgeScriptInjector(host);
-        setUseDocumentStartInjection(injector, true);
-
-        host.webView.setScriptResponse("__SQ_USER_SCRIPTS_LOADED__", "true");
-        host.webView.clearEvaluatedScripts();
-
-        injector.injectOnce(ScriptInjectionPhase.ON_PAGE_COMMIT_VISIBLE);
-
-        TestAssert.assertEquals(1, host.webView.evaluatedScripts().size());
-        TestAssert.assertContains(host.webView.evaluatedScripts().get(0), "__SQ_USER_SCRIPTS_LOADED__");
-    }
-
-    private static void onPageStartedSkipsWhenDocumentStartCoversOrigin() throws Exception {
-        FakeBridgeInjectorHost host = hostWithWebView();
-        host.currentOrigin = "https://app.example";
-        BridgeScriptInjector injector = new BridgeScriptInjector(host);
-        setUseDocumentStartInjection(injector, true);
-
-        injector.injectOnce(ScriptInjectionPhase.ON_PAGE_STARTED);
-
-        TestAssert.assertEquals(0, host.webView.evaluatedScripts().size());
-    }
-
-    private static void onPageCommitVisibleInjectsWhenScriptsNotPresent() throws Exception {
-        FakeBridgeInjectorHost host = hostWithWebView();
-        BridgeScriptInjector injector = new BridgeScriptInjector(host);
-        setUseDocumentStartInjection(injector, true);
-
-        host.webView.clearEvaluatedScripts();
-        injector.injectOnce(ScriptInjectionPhase.ON_PAGE_COMMIT_VISIBLE);
-
-        List<String> scripts = host.webView.evaluatedScripts();
-        TestAssert.assertTrue(scripts.size() >= 4);
-        TestAssert.assertContains(scripts.get(0), "__SQ_USER_SCRIPTS_LOADED__");
-        TestAssert.assertContains(scripts.get(scripts.size() - 1), "__SQ_USER_SCRIPTS_LOADED__=true");
-        boolean hasBootstrapPage = false;
-        for (String script : scripts) {
-            if (script.contains("bootstrapPage")) {
-                hasBootstrapPage = true;
-                break;
-            }
-        }
-        TestAssert.assertTrue(hasBootstrapPage);
-    }
-
-    private static void onPageCommitVisibleForceReinjectWithDocumentStart() throws Exception {
-        FakeBridgeInjectorHost host = hostWithWebView();
-        BridgeScriptInjector injector = new BridgeScriptInjector(host);
-        setUseDocumentStartInjection(injector, true);
-
-        injector.injectOnce(ScriptInjectionPhase.ON_PAGE_STARTED);
-        host.webView.setScriptResponse("__SQ_USER_SCRIPTS_LOADED__", "true");
-        host.webView.clearEvaluatedScripts();
-        injector.markForceReinject();
-
-        injector.injectOnce(ScriptInjectionPhase.ON_PAGE_COMMIT_VISIBLE);
-
-        List<String> scripts = host.webView.evaluatedScripts();
-        TestAssert.assertTrue(scripts.size() > 0);
-        String clearScript = scripts.get(0);
-        TestAssert.assertContains(clearScript, "delete window.__SQ_USER_SCRIPTS_LOADED__");
-        assertClearScriptDoesNotReferenceEmbedderGlobals(clearScript);
-    }
-
-    private static void injectSkipsEmptyBootstrapScripts() {
-        FakeBridgeInjectorHost host = hostWithWebView();
-        host.state = new BridgeState(
-            true,
-            Collections.singletonList("window.userOnly=true;"),
-            null,
-            "",
-            "",
-            "",
-            Arrays.asList("https://app.example", "https://other.example"));
-        BridgeScriptInjector injector = new BridgeScriptInjector(host);
-
-        injector.injectOnce(ScriptInjectionPhase.ON_PAGE_STARTED);
-
-        List<String> scripts = host.webView.evaluatedScripts();
-        TestAssert.assertEquals(2, scripts.size());
-        TestAssert.assertContains(scripts.get(0), "window.userOnly=true;");
-        TestAssert.assertContains(scripts.get(1), "__SQ_USER_SCRIPTS_LOADED__");
-        for (String script : scripts) {
-            TestAssert.assertFalse(script.contains("bootstrapPage"));
-            TestAssert.assertFalse(script.contains("bootstrapBridge"));
-            TestAssert.assertFalse(script.contains("inlineDownload"));
-            TestAssert.assertFalse(script.contains("mediaPlayback"));
+        // The first page, a link, a reload: all the same to the injector.
+        for (int page = 0; page < 3; ++page) {
+            host.pages.open();
+            TestAssert.assertEquals(STARTED_WITH_THE_PAGE, ran(host));
+            begins(injector);
+            becomesVisible(injector, host);
+            TestAssert.assertEquals(STARTED_WITH_THE_PAGE, ran(host));
         }
     }
 
-    private static void onPageCommitVisibleNullWebViewSafe() {
+    private static void scriptsWaitForThePageWhereTheyCannotStartWithIt() {
+        WebViewFeature.setDocumentStartScriptSupported(false);
+        scriptsRunOnceThePageHasBegun(new FakeBridgeInjectorHost());
+        WebViewFeature.setDocumentStartScriptSupported(true);
+
+        FakeBridgeInjectorHost deafToEarlyPages = new FakeBridgeInjectorHost();
+        deafToEarlyPages.hearsPagesFromTheStart = false;
+        scriptsRunOnceThePageHasBegun(deafToEarlyPages);
+    }
+
+    private static void scriptsWaitForThePageWhenTheWebViewRefusesOne() {
         FakeBridgeInjectorHost host = new FakeBridgeInjectorHost();
-        host.webView = null;
-        BridgeScriptInjector injector = new BridgeScriptInjector(host);
-
-        injector.injectOnce(ScriptInjectionPhase.ON_PAGE_COMMIT_VISIBLE);
+        host.pages.refusesDocumentStartScripts = true;
+        scriptsRunOnceThePageHasBegun(host);
     }
 
-    private static void resetForNavigationFalseDoesNotForceClearState() {
-        FakeBridgeInjectorHost host = hostWithWebView();
+    private static void scriptsRunOnceThePageHasBegun(FakeBridgeInjectorHost host) {
         BridgeScriptInjector injector = new BridgeScriptInjector(host);
-
-        injector.injectOnce(ScriptInjectionPhase.ON_PAGE_STARTED);
-        host.webView.clearEvaluatedScripts();
-        injector.resetForNavigation(false);
-        injector.injectOnce(ScriptInjectionPhase.ON_PAGE_STARTED);
-
-        List<String> scripts = host.webView.evaluatedScripts();
-        TestAssert.assertTrue(scripts.size() > 0);
-        TestAssert.assertFalse(scripts.get(0).contains("delete window.__SQ_USER_SCRIPTS_LOADED__"));
-        TestAssert.assertContains(scripts.get(0), "bootstrapPage");
-    }
-
-    private static void injectFiltersNullAndEmptyUserScripts() {
-        FakeBridgeInjectorHost host = hostWithWebView();
-        host.state = new BridgeState(
-            true,
-            Arrays.asList("window.valid1=true;", null, "", "window.valid2=true;"),
-            "window.bootstrapPage=true;",
-            "window.bootstrapBridge=true;",
-            "window.inlineDownload=true;",
-            "window.mediaPlayback=true;",
-            Arrays.asList("https://app.example"));
-        BridgeScriptInjector injector = new BridgeScriptInjector(host);
-
-        injector.injectOnce(ScriptInjectionPhase.ON_PAGE_STARTED);
-
-        List<String> scripts = host.webView.evaluatedScripts();
-        int userScriptEvals = 0;
-        for (String script : scripts) {
-            if (script.contains("valid1")) {
-                userScriptEvals++;
-            }
-            if (script.contains("valid2")) {
-                userScriptEvals++;
-            }
-        }
-        TestAssert.assertEquals(2, userScriptEvals);
-        // page + bridge + inline download + media playback + 2 user scripts + load marker
-        TestAssert.assertEquals(7, scripts.size());
-    }
-
-    private static void documentStartRegistrationIncludesMarker() throws Exception {
-        FakeBridgeInjectorHost host = hostWithWebView();
-        BridgeScriptInjector injector = new BridgeScriptInjector(host);
-
         injector.configureInjectionMode();
 
-        List<String> scripts = host.webView.documentStartScripts();
-        boolean hasMarker = false;
-        for (String script : scripts) {
-            if (script.contains("__SQ_USER_SCRIPTS_LOADED__")) {
-                hasMarker = true;
-                break;
-            }
+        for (int page = 0; page < 3; ++page) {
+            host.pages.open();
+            TestAssert.assertEquals(NOTHING, ran(host));
+            begins(injector);
+            TestAssert.assertEquals(RUN_LATER, ran(host));
+            becomesVisible(injector, host);
+            TestAssert.assertEquals(RUN_LATER, ran(host));
         }
-        TestAssert.assertTrue(hasMarker);
-        TestAssert.assertTrue(scripts.contains("window.mediaPlayback=true;"));
-
-        Field handlersField = BridgeScriptInjector.class.getDeclaredField("mDocumentStartScriptHandlers");
-        handlersField.setAccessible(true);
-        @SuppressWarnings("unchecked")
-        List<Object> handlers = (List<Object>) handlersField.get(injector);
-        // page + bridge + inline download + media playback + user script + load marker
-        TestAssert.assertEquals(6, handlers.size());
     }
 
-    private static void injectNullWebViewDoesNotFlipInjectedFlag() throws Exception {
+    private static void aPageThatBeganWithoutTheScriptsGetsThemOnce() {
         FakeBridgeInjectorHost host = new FakeBridgeInjectorHost();
-        host.webView = null;
         BridgeScriptInjector injector = new BridgeScriptInjector(host);
+        host.pages.open();
+        injector.configureInjectionMode();
 
-        Field injectedField =
-            BridgeScriptInjector.class.getDeclaredField("mBridgeInjectedForCurrentNavigation");
-        injectedField.setAccessible(true);
-        TestAssert.assertFalse(injectedField.getBoolean(injector));
-
-        injector.injectOnce(ScriptInjectionPhase.ON_PAGE_STARTED);
-        TestAssert.assertFalse(injectedField.getBoolean(injector));
-
-        host.webView = new WebView(new android.content.Context());
-        injector.injectOnce(ScriptInjectionPhase.ON_PAGE_STARTED);
-        TestAssert.assertTrue(injectedField.getBoolean(injector));
-        TestAssert.assertTrue(host.webView.evaluatedScripts().size() > 0);
+        begins(injector);
+        becomesVisible(injector, host);
+        TestAssert.assertEquals(RUN_LATER, ran(host));
+        becomesVisible(injector, host);
+        TestAssert.assertEquals(RUN_LATER, ran(host));
     }
 
-    private static void clearDocumentStartScriptsRemovesHandlers() throws Exception {
-        FakeBridgeInjectorHost host = hostWithWebView();
+    private static void anAnswerAboutAPageLeftBehindRunsNothing() {
+        FakeBridgeInjectorHost host = new FakeBridgeInjectorHost();
         BridgeScriptInjector injector = new BridgeScriptInjector(host);
-        RemovableHandler handler = new RemovableHandler();
+        host.pages.open();
+        injector.configureInjectionMode();
+        begins(injector);
+        injector.injectOnce(ScriptInjectionPhase.ON_PAGE_COMMIT_VISIBLE);
 
-        Field handlersField = BridgeScriptInjector.class.getDeclaredField("mDocumentStartScriptHandlers");
-        handlersField.setAccessible(true);
-        @SuppressWarnings("unchecked")
-        List<Object> handlers = (List<Object>) handlersField.get(injector);
-        handlers.add(handler);
+        host.pages.open();
+        begins(injector);
+        host.pages.answer();
+
+        TestAssert.assertEquals(STARTED_WITH_THE_PAGE, ran(host));
+    }
+
+    private static void newScriptsReplaceTheOldOnes() {
+        FakeBridgeInjectorHost host = new FakeBridgeInjectorHost();
+        BridgeScriptInjector injector = new BridgeScriptInjector(host);
+        injector.configureInjectionMode();
+
+        host.state = stateWith(new UserScript("new", true));
+        injector.configureInjectionMode();
+        host.pages.open();
+        TestAssert.assertEquals("page bridge download media names new loaded", ran(host));
 
         injector.clearDocumentStartScripts();
-
-        TestAssert.assertTrue(handler.removed);
-        TestAssert.assertEquals(0, handlers.size());
+        host.pages.open();
+        TestAssert.assertEquals(NOTHING, ran(host));
     }
 
-    private static void assertClearScriptDoesNotReferenceEmbedderGlobals(String script) {
-        TestAssert.assertFalse(script.contains("__ETHEREUM_"));
-        TestAssert.assertFalse(script.contains("__STATUS_"));
-    }
-
-    private static FakeBridgeInjectorHost hostWithWebView() {
+    private static void emptyScriptsAreLeftOut() {
         FakeBridgeInjectorHost host = new FakeBridgeInjectorHost();
-        host.webView = new WebView(new android.content.Context());
-        return host;
+        host.hearsPagesFromTheStart = false;
+        host.state = new BridgeState(true,
+            Arrays.asList(new UserScript("", true), new UserScript("user", true), new UserScript(null, true)),
+            "", "", "", "");
+
+        BridgeScriptInjector injector = new BridgeScriptInjector(host);
+        injector.configureInjectionMode();
+        begins(injector);
+
+        TestAssert.assertEquals("user loaded", ran(host));
     }
 
-    private static void setUseDocumentStartInjection(BridgeScriptInjector injector, boolean value)
-            throws Exception {
-        Field field = BridgeScriptInjector.class.getDeclaredField("mUseDocumentStartInjection");
-        field.setAccessible(true);
-        field.setBoolean(injector, value);
+    private static void nothingRunsWithoutABridge() {
+        FakeBridgeInjectorHost host = new FakeBridgeInjectorHost();
+        host.state = new BridgeState(false, Collections.emptyList(), "page", "bridge", "download", "media");
+        BridgeScriptInjector injector = new BridgeScriptInjector(host);
+        injector.configureInjectionMode();
+
+        host.pages.open();
+        begins(injector);
+        becomesVisible(injector, host);
+
+        TestAssert.assertEquals(NOTHING, ran(host));
     }
 
-    private static final class RemovableHandler {
-        boolean removed;
+    private static void aMissingWebViewIsSafe() {
+        FakeBridgeInjectorHost host = new FakeBridgeInjectorHost();
+        host.pages = null;
+        BridgeScriptInjector injector = new BridgeScriptInjector(host);
 
-        public void remove() {
-            removed = true;
+        injector.configureInjectionMode();
+        begins(injector);
+        injector.injectOnce(ScriptInjectionPhase.ON_PAGE_COMMIT_VISIBLE);
+    }
+
+    private static void begins(BridgeScriptInjector injector) {
+        injector.onNavigationStarted();
+        injector.injectOnce(ScriptInjectionPhase.ON_PAGE_STARTED);
+    }
+
+    private static void becomesVisible(BridgeScriptInjector injector, FakeBridgeInjectorHost host) {
+        injector.injectOnce(ScriptInjectionPhase.ON_PAGE_COMMIT_VISIBLE);
+        host.pages.answer();
+        injector.injectOnce(ScriptInjectionPhase.NONE);
+    }
+
+    private static BridgeState stateWith(UserScript script) {
+        return new BridgeState(true, Collections.singletonList(script), "page", "bridge", "download", "media");
+    }
+
+    /** The scripts the page on show has run, in order. */
+    private static String ran(FakeBridgeInjectorHost host) {
+        List<String> names = new ArrayList<>();
+        for (String script : host.pages.ran()) {
+            if (script.contains("__SQ_USER_SCRIPTS_LOADED__=true")) {
+                names.add("loaded");
+            } else if (script.contains("defineProperty")) {
+                names.add("names");
+            } else {
+                names.add(script.replaceAll("\n;let __mwvMainFrameOnly\\d+;$", "!"));
+            }
         }
+        return String.join(" ", names);
     }
 }
