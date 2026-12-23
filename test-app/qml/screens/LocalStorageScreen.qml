@@ -15,6 +15,26 @@ ScreenScaffold {
 
     property string probeResult: ""
 
+    property alias key: lsKey.text
+    property alias value: lsValue.text
+
+    readonly property var agentActions: ({
+        "load_page": function() { root.loadStoragePage() },
+        "write": function() {
+            root.probeResult = ""
+            root.webView.runJavaScript(
+                ProbeUtils.writeLocalStorageScript(lsKey.text.trim(), lsValue.text))
+        },
+        "read": function() {
+            root.probeResult = ""
+            root.webView.runJavaScript(ProbeUtils.readLocalStorageScript(lsKey.text.trim()))
+        }
+    })
+
+    function agentState() {
+        return { probe: ProbeUtils.parseProbeValue(root.probeResult) }
+    }
+
     onBackRequested: stackView.pop()
 
     Component.onCompleted: loadStoragePage()
@@ -71,17 +91,16 @@ ScreenScaffold {
 
             AppButton {
                 label: "Load test page"
-                onClicked: root.loadStoragePage()
+                onClicked: root.agentActions.load_page()
             }
             AppButton {
                 label: "Write"
                 accent: true
-                onClicked: root.webView.runJavaScript(
-                    ProbeUtils.writeLocalStorageScript(lsKey.text.trim(), lsValue.text))
+                onClicked: root.agentActions.write()
             }
             AppButton {
                 label: "Read"
-                onClicked: root.webView.runJavaScript(ProbeUtils.readLocalStorageScript(lsKey.text.trim()))
+                onClicked: root.agentActions.read()
             }
             AppButton {
                 label: "Reload"

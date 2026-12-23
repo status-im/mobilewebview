@@ -58,6 +58,36 @@ Item {
             screen: Qt.resolvedUrl("screens/OriginScreen.qml")
         },
         {
+            screenId: "user-agent",
+            title: "User-Agent",
+            subtitle: "The agent of the host instead of the engine's own",
+            screen: Qt.resolvedUrl("screens/UserAgentScreen.qml")
+        },
+        {
+            screenId: "messages",
+            title: "Messages",
+            subtitle: "Messages between the app and a page, by origin",
+            screen: Qt.resolvedUrl("screens/MessagesScreen.qml")
+        },
+        {
+            screenId: "links",
+            title: "Links & windows",
+            subtitle: "What a page opens in a new window, long press on a link",
+            screen: Qt.resolvedUrl("screens/LinksScreen.qml")
+        },
+        {
+            screenId: "media",
+            title: "Media",
+            subtitle: "Video and sound of a page",
+            screen: Qt.resolvedUrl("screens/MediaScreen.qml")
+        },
+        {
+            screenId: "local-files",
+            title: "Local files",
+            subtitle: "Files of the app under a Read Grant",
+            screen: Qt.resolvedUrl("screens/LocalFilesScreen.qml")
+        },
+        {
             screenId: "scripts",
             title: "Scripts & isolation",
             subtitle: "WebChannel bridge and JS world isolation",
@@ -80,6 +110,12 @@ Item {
             title: "Opened file",
             subtitle: "“Open with” receipt, in-place read, copy, Web View load",
             screen: Qt.resolvedUrl("screens/OpenedFileScreen.qml")
+        },
+        {
+            screenId: "capabilities",
+            title: "Capabilities",
+            subtitle: "What the engine of this platform can do",
+            screen: Qt.resolvedUrl("screens/CapabilitiesScreen.qml")
         }
     ]
 

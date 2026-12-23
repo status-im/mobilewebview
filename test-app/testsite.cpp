@@ -113,9 +113,8 @@ TestSite::Answer TestSite::answerTo(const QString &path, const QJsonObject &head
         });
         answer.body = htmlPage(rest, "<h1>" + rest.toHtmlEscaped().toUtf8()
                                          + "</h1><p>Sent by the server: <b id='visits'>"
-                                         + QByteArray::number(qint64(visits)) + "</b></p>");
-        if (kind == QLatin1String("cached"))
-            answer.headers = "Cache-Control: max-age=3600\r\n";
+                                         + QByteArray::number(qint64(visits)) + "</b></p>"
+                                         + (kind == QLatin1String("cached") ? "<img src='/kept.png'>" : ""));
     } else if (kind == QLatin1String("colour")) {
         answer.body = htmlPage(rest, "<style>html { background: #" + rest.toHtmlEscaped().toUtf8() + " }</style>");
     } else if (kind == QLatin1String("headers")) {
@@ -153,6 +152,8 @@ TestSite::Answer TestSite::answerTo(const QString &path, const QJsonObject &head
         }
         if (save)
             answer.headers += "Content-Disposition: attachment; filename=\"" + name.toUtf8() + "\"\r\n";
+        if (name.startsWith(QLatin1String("kept.")))
+            answer.headers = "Cache-Control: max-age=3600\r\n";
         if (name.startsWith(QLatin1String("messages.")))
             answer.headers += "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'\r\n";
     }

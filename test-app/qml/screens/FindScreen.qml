@@ -14,6 +14,33 @@ ScreenScaffold {
     property int findActiveMatch: -1
     property int findMatchCount: 0
 
+    property alias text: findField.text
+    property alias caseSensitive: caseBtn.checked
+
+    readonly property var agentActions: ({
+        "find_next": function() { root.find(0) },
+        "find_previous": function() { root.find(1) },
+        "stop_find": function() {
+            findField.text = ""
+            if (root.webView)
+                root.webView.stopFind()
+        },
+        "show_panel": function() { root.webView.showFindPanel() },
+        "hide_panel": function() { root.webView.hideFindPanel() }
+    })
+
+    function agentState() {
+        return {
+            activeMatch: root.findActiveMatch,
+            matchCount: root.findMatchCount
+        }
+    }
+
+    function find(direction) {
+        if (root.webView && findField.text.length > 0)
+            root.webView.findText(findField.text, direction | (caseBtn.checked ? 2 : 0))
+    }
+
     onBackRequested: stackView.pop()
 
     ColumnLayout {
@@ -57,15 +84,8 @@ ScreenScaffold {
                     else
                         root.webView.stopFind()
                 }
-                Keys.onReturnPressed: {
-                    if (root.webView)
-                        root.webView.findText(text, caseBtn.checked ? 2 : 0)
-                }
-                Keys.onEscapePressed: {
-                    text = ""
-                    if (root.webView)
-                        root.webView.stopFind()
-                }
+                Keys.onReturnPressed: root.agentActions.find_next()
+                Keys.onEscapePressed: root.agentActions.stop_find()
             }
 
             Label {
@@ -85,18 +105,23 @@ ScreenScaffold {
             AppButton {
                 label: "\u25B2"
                 enabled: findField.text.length > 0
-                onClicked: root.webView.findText(findField.text, 1 | (caseBtn.checked ? 2 : 0))
+                onClicked: root.agentActions.find_previous()
             }
             AppButton {
                 label: "\u25BC"
                 enabled: findField.text.length > 0
-                onClicked: root.webView.findText(findField.text, caseBtn.checked ? 2 : 0)
+                onClicked: root.agentActions.find_next()
             }
             AppButton {
                 id: caseBtn
                 label: "Aa"
                 checkable: true
                 highlighted: checked
+            }
+            AppButton {
+                label: "✕"
+                enabled: findField.text.length > 0
+                onClicked: root.agentActions.stop_find()
             }
         }
 
@@ -108,11 +133,11 @@ ScreenScaffold {
             AppButton {
                 label: "Show native panel"
                 accent: true
-                onClicked: root.webView.showFindPanel()
+                onClicked: root.agentActions.show_panel()
             }
             AppButton {
                 label: "Hide native panel"
-                onClicked: root.webView.hideFindPanel()
+                onClicked: root.agentActions.hide_panel()
             }
         }
     }

@@ -11,12 +11,17 @@ ScreenScaffold {
     title: "Navigation & History"
 
     property bool historyVisible: false
+    property int historyIndex: 0
 
     readonly property var agentActions: ({
         "google": function() { root.navigateTo("google.com") },
         "netflix": function() { root.navigateTo("netflix.com") },
         "amazon": function() { root.navigateTo("amazon.com") },
-        "toggle_history": function() { root.historyVisible = !root.historyVisible }
+        "toggle_history": function() { root.historyVisible = !root.historyVisible },
+        "stop": function() { root.webView.stop() },
+        "reload_past_cache": function() { root.webView.reloadAndBypassCache() },
+        "clear_history": function() { root.webView.clearHistory() },
+        "go_to_history_item": function() { root.goToHistoryItem(root.historyIndex) }
     })
 
     function agentState() {
@@ -28,6 +33,14 @@ ScreenScaffold {
     }
 
     onBackRequested: stackView.pop()
+
+    function goToHistoryItem(index) {
+        if (!root.webView)
+            return
+        var offset = index - root.webView.currentHistoryIndex
+        if (offset !== 0)
+            root.webView.goBackOrForward(offset)
+    }
 
     ColumnLayout {
         width: parent.width
@@ -48,6 +61,24 @@ ScreenScaffold {
             AppButton {
                 label: "Amazon"
                 onClicked: root.navigateTo("amazon.com")
+            }
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: Theme.spacingSm
+
+            AppButton {
+                label: "Stop"
+                onClicked: root.agentActions.stop()
+            }
+            AppButton {
+                label: "Reload past the cache"
+                onClicked: root.agentActions.reload_past_cache()
+            }
+            AppButton {
+                label: "Clear history"
+                onClicked: root.agentActions.clear_history()
             }
         }
 
@@ -111,13 +142,7 @@ ScreenScaffold {
                         id: historyMa
                         anchors.fill: parent
                         hoverEnabled: true
-                        onClicked: {
-                            if (!root.webView)
-                                return
-                            var offset = index - root.webView.currentHistoryIndex
-                            if (offset !== 0)
-                                root.webView.goBackOrForward(offset)
-                        }
+                        onClicked: root.goToHistoryItem(index)
                     }
 
                     Column {

@@ -11,7 +11,18 @@ ScreenScaffold {
     title: "Zoom"
     webViewHeight: 460
 
+    readonly property var agentActions: ({
+        "zoom_out": function() { root.setZoom(root.webView.zoomFactor - 0.25) },
+        "zoom_in": function() { root.setZoom(root.webView.zoomFactor + 0.25) },
+        "reset": function() { root.setZoom(1.0) }
+    })
+
     onBackRequested: stackView.pop()
+
+    function setZoom(factor) {
+        if (root.webView)
+            root.webView.zoomFactor = Math.max(0.25, Math.min(factor, 5.0))
+    }
 
     ColumnLayout {
         width: parent.width
@@ -23,10 +34,7 @@ ScreenScaffold {
 
             AppButton {
                 label: "\u2212"
-                onClicked: {
-                    if (root.webView)
-                        root.webView.zoomFactor = Math.max(root.webView.zoomFactor - 0.25, 0.25)
-                }
+                onClicked: root.agentActions.zoom_out()
             }
             Label {
                 Layout.preferredWidth: 64
@@ -37,17 +45,11 @@ ScreenScaffold {
             }
             AppButton {
                 label: "+"
-                onClicked: {
-                    if (root.webView)
-                        root.webView.zoomFactor = Math.min(root.webView.zoomFactor + 0.25, 5.0)
-                }
+                onClicked: root.agentActions.zoom_in()
             }
             AppButton {
                 label: "Reset"
-                onClicked: {
-                    if (root.webView)
-                        root.webView.zoomFactor = 1.0
-                }
+                onClicked: root.agentActions.reset()
             }
             AppButton {
                 label: "Reload"

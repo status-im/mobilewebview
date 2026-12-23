@@ -51,13 +51,20 @@ jobs:
           modules: qthttpserver qtwebchannel qtwebsockets
           cache: true
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - run: cmake -S test-app -B build ${{ matrix.options }} -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
-      - run: cmake --build build --config Release --parallel
+      - id: built
+        uses: actions/cache@v4
+        with:
+          path: build
+          key: e2e-${{ matrix.os }}-${{ hashFiles('mobilewebview/**', 'test-app/*.*', 'test-app/qml/**', 'test-app/js/**', 'test-app/web/**') }}
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: |
+          cmake -S test-app -B build ${{ matrix.options }} -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+          cmake --build build --config Release --parallel
       - name: Run the scenarios
         run: |
           for i in $(seq 1); do
             echo "REPEAT $i"
-            uv run --directory test-app/e2e pytest -v --desktop --app="$PWD/${{ matrix.program }}" --results="$PWD/results/$i"  || echo "REPEAT $i FAILED"
+            uv run --directory test-app/e2e pytest -v --durations=8 --desktop --app="$PWD/${{ matrix.program }}" --results="$PWD/results/$i"  || echo "REPEAT $i FAILED"
           done
           ls -R results
       - uses: actions/upload-artifact@v4

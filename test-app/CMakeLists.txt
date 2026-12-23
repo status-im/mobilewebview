@@ -44,6 +44,8 @@ qt_add_executable(MobileWebViewTest
     openedfileintake.h
     openedfileintake_p.h
     openedfileintake.cpp
+    samplefiles.h
+    samplefiles.cpp
     testsite.h
     testsite.cpp
     viewjournal.h
@@ -82,12 +84,20 @@ qt_add_qml_module(MobileWebViewTest
         qml/screens/DataClearingScreen.qml
         qml/screens/OriginScreen.qml
         qml/screens/ScriptsScreen.qml
+        qml/screens/UserAgentScreen.qml
         qml/screens/RenderingScreen.qml
         qml/screens/DownloadsScreen.qml
         qml/screens/OpenedFileScreen.qml
+        qml/screens/MessagesScreen.qml
+        qml/screens/LinksScreen.qml
+        qml/screens/MediaScreen.qml
+        qml/screens/LocalFilesScreen.qml
+        qml/screens/CapabilitiesScreen.qml
     RESOURCES
         web/test_webchannel.html
         web/storage_profile_test.html
+        web/local/page.html
+        web/local/sibling.js
         web/site/archive.zip
         web/site/clip.mp4
         web/site/downloads.html
@@ -96,6 +106,7 @@ qt_add_qml_module(MobileWebViewTest
         web/site/frames.html
         web/site/icon.png
         web/site/index.html
+        web/site/kept.png
         web/site/media.html
         web/site/messages.html
         web/site/messages.js
@@ -106,6 +117,8 @@ qt_add_qml_module(MobileWebViewTest
         js/test_script.js
         js/qwebchannel.js
         js/isolation_probe_script.js
+        js/frame_mark.js
+        js/top_mark.js
 )
 
 target_link_libraries(MobileWebViewTest PRIVATE

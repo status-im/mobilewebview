@@ -25,8 +25,30 @@ ScreenScaffold {
     readonly property var scriptResources: [
         { "path": "qrc:/MobileWebViewTest/js/qwebchannel.js", "runOnSubFrames": false },
         { "path": "qrc:/MobileWebViewTest/js/test_script.js", "runOnSubFrames": false },
-        { "path": "qrc:/MobileWebViewTest/js/isolation_probe_script.js", "runOnSubFrames": false }
+        { "path": "qrc:/MobileWebViewTest/js/isolation_probe_script.js", "runOnSubFrames": false },
+        { "path": "qrc:/MobileWebViewTest/js/frame_mark.js", "runOnSubFrames": true },
+        { "path": "qrc:/MobileWebViewTest/js/top_mark.js", "runOnSubFrames": false }
     ]
+
+    readonly property var agentActions: ({
+        "load_page": function() { root.loadBridgePage() },
+        "load_frames": function() { root.webView.loadUrl(_site.url + "/frames.html") },
+        "increment": function() { testBridge.incrementFromJs("qml-plus") },
+        "show_popup": function() {
+            root.webView.runJavaScript(
+                "document.dispatchEvent(new CustomEvent('__test_show_popup__')); 'ok'")
+        },
+        "run_isolation_probe": function() { root.runIsolationProbe() }
+    })
+
+    function agentState() {
+        return {
+            clickCount: testBridge.clickCount,
+            lastMessage: testBridge.lastMessage,
+            isolationVerdict: root.isolationVerdict,
+            isolationDetail: root.isolationProbe
+        }
+    }
 
     userScripts: scriptResources
     webChannel: WebChannel {
@@ -165,22 +187,25 @@ ScreenScaffold {
 
             AppButton {
                 label: "Load / reload bridge page"
-                onClicked: root.loadBridgePage()
+                onClicked: root.agentActions.load_page()
+            }
+            AppButton {
+                label: "Frames"
+                onClicked: root.agentActions.load_frames()
             }
             AppButton {
                 label: "QML increment"
                 accent: true
-                onClicked: testBridge.incrementFromJs("qml-plus")
+                onClicked: root.agentActions.increment()
             }
             AppButton {
                 label: "JS popup"
-                onClicked: root.webView.runJavaScript(
-                    "document.dispatchEvent(new CustomEvent('__test_show_popup__')); 'ok'")
+                onClicked: root.agentActions.show_popup()
             }
             AppButton {
                 label: "Run isolation probe"
                 highlighted: true
-                onClicked: root.runIsolationProbe()
+                onClicked: root.agentActions.run_isolation_probe()
             }
         }
 

@@ -21,6 +21,20 @@ ScreenScaffold {
     property string verdict: "unknown"
     property string step: "idle"
 
+    readonly property var agentActions: ({
+        "load_pages": function() { root.loadBothPages() },
+        "run_test": function() { root.runIsolationTest() }
+    })
+
+    function agentState() {
+        return {
+            step: root.step,
+            verdict: root.verdict,
+            paneA: root.paneARead,
+            paneB: root.paneBRead
+        }
+    }
+
     externalWebView: paneALoader.item ? paneALoader.item.webView : null
 
     onBackRequested: {
@@ -68,12 +82,12 @@ ScreenScaffold {
 
             AppButton {
                 label: "Reload pages"
-                onClicked: root.loadBothPages()
+                onClicked: root.agentActions.load_pages()
             }
             AppButton {
                 label: "Run isolation test"
                 accent: true
-                onClicked: root.runIsolationTest()
+                onClicked: root.agentActions.run_test()
             }
         }
 

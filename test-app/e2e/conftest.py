@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import json
-import os
 import re
-import sys
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -13,8 +11,8 @@ import pytest
 
 pytest.register_assert_rewrite("testapp")
 
-from desktop import Desktop, picture_of_screen  # noqa: E402
-from testapp import App  # noqa: E402
+from desktop import Desktop, picture_of_screen
+from testapp import App, Launcher
 
 HERE = Path(__file__).parent
 FAILED = pytest.StashKey[bool]()
@@ -39,36 +37,13 @@ def known_gaps() -> dict[tuple[str, str], str]:
     return gaps
 
 
-class Launcher:
-    """Keeps one test-app for all scenarios, and starts a new one after a failure."""
-
-    def __init__(self, config: pytest.Config) -> None:
-        self._program = config.getoption("--app").absolute()
-        self.results = config.getoption("--results").absolute()
-        self.results.mkdir(parents=True, exist_ok=True)
-        self._app: App | None = None
-
-    def app(self) -> App:
-        if self._app is None:
-            self._app = App(self._program, self.results / "app.log")
-        return self._app
-
-    def stop(self) -> None:
-        if self._app is not None:
-            self._app.stop()
-            self._app = None
-
-    def restart(self) -> App:
-        self.stop()
-        return self.app()
-
-
 @pytest.fixture(scope="session")
 def launcher(request: pytest.FixtureRequest) -> Iterator[Launcher]:
-    launcher = Launcher(request.config)
+    options = request.config.getoption
+    launcher = Launcher(options("--app"), options("--results"), in_foreground=options("--desktop"))
     assert launcher.app().capabilities["available"], "the test-app finds no web engine on this machine"
     yield launcher
-    launcher.stop()
+    launcher.quit()
 
 
 @pytest.fixture
@@ -86,8 +61,8 @@ def app(launcher: Launcher, request: pytest.FixtureRequest) -> Iterator[App]:
 
     yield app
 
-    if scenario.stash.get(FAILED, False) or not launcher.app().is_alive():
-        launcher.stop()
+    if scenario.stash.get(FAILED, False):
+        launcher.kill()
     else:
         launcher.app().call("go_home")
 
@@ -115,8 +90,8 @@ def describe_failure(launcher: Launcher, scenario: str, with_screen: bool) -> No
         picture_of_screen().save(folder / "screen.png")
     try:
         app = launcher.app()
-        (folder / "state.json").write_text(json.dumps(app.state(), indent=2))
-        (folder / "events.txt").write_text("\n".join(app.call("events")["events"]))
+        (folder / "state.json").write_text(json.dumps(app.state(), indent=2), encoding="utf-8")
+        (folder / "events.txt").write_text("\n".join(app.events()), encoding="utf-8")
         app.call("screenshot", path=str(folder / "app.png"))
     except Exception as error:  # noqa: BLE001
-        (folder / "app.txt").write_text(repr(error))
+        (folder / "app.txt").write_text(repr(error), encoding="utf-8")

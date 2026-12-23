@@ -15,6 +15,19 @@ ScreenScaffold {
     property url snapshotUrl: ""
     property bool snapshotPending: false
 
+    readonly property var agentActions: ({
+        "open_dialog": function() { freezeDialog.open() },
+        "close_dialog": function() { freezeDialog.close() }
+    })
+
+    function agentState() {
+        return {
+            dialogOpen: freezeDialog.opened,
+            snapshotPending: root.snapshotPending,
+            snapshotReady: root.snapshotUrl.toString().length > 0
+        }
+    }
+
     onBackRequested: stackView.pop()
 
     ColumnLayout {
@@ -36,7 +49,7 @@ ScreenScaffold {
             AppButton {
                 label: "Open freeze dialog"
                 accent: true
-                onClicked: freezeDialog.open()
+                onClicked: root.agentActions.open_dialog()
             }
         }
     }
@@ -81,6 +94,7 @@ ScreenScaffold {
             }
 
             Image {
+                objectName: "snapshot"
                 width: parent.width
                 height: 220
                 visible: root.snapshotUrl.toString().length > 0

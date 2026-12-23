@@ -8,6 +8,7 @@ import time
 from typing import Any
 
 from PIL import Image, ImageGrab
+from testapp import Colour, pixel
 
 # Between two actions of a person.
 PAUSE = 0.05
@@ -41,7 +42,7 @@ if sys.platform == "darwin":
             _post(_os.CGEventCreateMouseEvent(None, kind, _Point(x, y), 0))
 
     def _type(character: str) -> None:
-        units = (character.encode("utf-16-le") + b"\0\0")
+        units = character.encode("utf-16-le") + b"\0\0"
         text = ctypes.cast(ctypes.create_string_buffer(units), ctypes.c_wchar_p)
         for down in (True, False):
             event = _os.CGEventCreateKeyboardEvent(None, 0, down)
@@ -79,24 +80,13 @@ class Desktop:
 
     def click(self, place: dict[str, Any], x: float = 0.5, y: float = 0.5) -> None:
         """Clicks into a place, at this part of its width and height."""
-        _click(
-            (place["x"] + place["width"] * x) * self._mouse_scale,
-            (place["y"] + place["height"] * y) * self._mouse_scale,
-        )
+        _click(*pixel(place, x, y, self._mouse_scale))
 
     def type(self, text: str) -> None:
         for character in text:
             _type(character)
 
-    def colours(self, place: dict[str, Any], points: list[tuple[float, float]]) -> list[tuple[int, int, int]]:
+    def colours(self, place: dict[str, Any], points: list[tuple[float, float]]) -> list[Colour]:
         """What the screen shows in a place, at these parts of its width and height."""
         picture = picture_of_screen()
-        return [
-            picture.getpixel(
-                (
-                    int((place["x"] + place["width"] * x) * self._scale),
-                    int((place["y"] + place["height"] * y) * self._scale),
-                )
-            )
-            for x, y in points
-        ]
+        return [picture.getpixel(pixel(place, x, y, self._scale)) for x, y in points]

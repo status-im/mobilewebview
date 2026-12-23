@@ -6,6 +6,7 @@
 #include "testsite.h"
 #include "viewjournal.h"
 
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QDeadlineTimer>
 #include <QDir>
@@ -133,6 +134,7 @@ bool AgentControl::start()
                             {QStringLiteral("service"), QStringLiteral("mobilewebview-test-app")},
                             {QStringLiteral("port"), static_cast<int>(m_port)},
                             {QStringLiteral("platform"), OpenedFileIntake::platform()},
+                            {QStringLiteral("pid"), QCoreApplication::applicationPid()},
                         });
                     });
 
@@ -240,6 +242,12 @@ QJsonObject AgentControl::handleRpc(const QString &method, const QJsonObject &pa
     if (!m_root)
         return jsonErr(QStringLiteral("root window not ready"));
 
+    // A command that may start a load says so, as navigate always does.
+    if (params.value(QStringLiteral("load")).toBool()) {
+        if (auto *wv = qobject_cast<MobileWebViewBackend *>(webViewObject()))
+            expectLoad(wv);
+    }
+
     if (method == QLatin1String("list_screens"))
         return rpcListScreens();
     if (method == QLatin1String("open_screen"))
@@ -260,6 +268,8 @@ QJsonObject AgentControl::handleRpc(const QString &method, const QJsonObject &pa
         return rpcFindItem(params);
     if (method == QLatin1String("set_window"))
         return rpcSetWindow(params);
+    if (method == QLatin1String("quit"))
+        return rpcQuit();
     if (method == QLatin1String("navigate"))
         return rpcNavigate(params);
     if (method == QLatin1String("load_html"))
@@ -336,11 +346,9 @@ QJsonObject AgentControl::rpcState()
         {QStringLiteral("otherUrl"), m_site.otherUrl()},
     });
     if (const QQuickWindow *window = quickWindow()) {
-        state.insert(QStringLiteral("window"), QJsonObject{
-            {QStringLiteral("width"), window->width()},
-            {QStringLiteral("height"), window->height()},
-            {QStringLiteral("scale"), window->effectiveDevicePixelRatio()},
-        });
+        QJsonObject place = placeOf(window->contentItem());
+        place.insert(QStringLiteral("scale"), window->effectiveDevicePixelRatio());
+        state.insert(QStringLiteral("window"), place);
     }
     if (const auto *wv = qobject_cast<MobileWebViewBackend *>(webViewObject())) {
         QJsonObject view = propertiesOf(*wv, MobileWebViewBackend::staticMetaObject);
@@ -385,14 +393,14 @@ QJsonObject AgentControl::rpcFindItem(const QJsonObject &params)
     if (text.isEmpty() || !window)
         return jsonErr(QStringLiteral("params.text required"));
     const QQuickItem *found = findItem(window->contentItem(), [&text](const QQuickItem *item) {
-        for (const char *name : {"label", "title", "text", "placeholderText"}) {
+        for (const char *name : {"label", "title", "text", "placeholderText", "objectName"}) {
             if (item->property(name).toString() == text)
                 return true;
         }
         return false;
     });
     if (!found)
-        return jsonErr(QStringLiteral("no visible item says: ") + text);
+        return jsonErr(QStringLiteral("no visible item is called: ") + text);
     return jsonOk(placeOf(found));
 }
 
@@ -403,6 +411,13 @@ QJsonObject AgentControl::rpcSetWindow(const QJsonObject &params)
         return jsonErr(QStringLiteral("no QQuickWindow"));
     window->resize(params.value(QStringLiteral("width")).toInt(window->width()),
                    params.value(QStringLiteral("height")).toInt(window->height()));
+    return jsonOk();
+}
+
+QJsonObject AgentControl::rpcQuit()
+{
+    // Not before the answer is on its way.
+    QTimer::singleShot(100, qApp, &QCoreApplication::quit);
     return jsonOk();
 }
 

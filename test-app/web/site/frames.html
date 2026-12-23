@@ -13,9 +13,9 @@
   <iframe src="/frame.html"></iframe>
   <iframe id="other"></iframe>
   <script>
-    addEventListener('message', (event) => {
-      document.getElementById('marks').textContent += event.data + ' ';
-    });
+    const show = (marks) => { document.getElementById('marks').textContent += marks + ' '; };
+    show(['page', window.__frameMark, window.__topMark].map(String).join(':'));
+    addEventListener('message', (event) => show(event.data));
     const name = location.hostname === 'localhost' ? '127.0.0.1' : 'localhost';
     document.getElementById('other').src = 'http://' + name + ':' + location.port + '/frame.html';
   </script>

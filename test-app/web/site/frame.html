@@ -9,8 +9,8 @@
   <p id="origin"></p>
   <script>
     document.getElementById('origin').textContent = location.origin;
-    // A user script that runs in frames leaves this mark, see js/frame_mark.js.
-    parent.postMessage(location.hostname + ':' + (window.__frameMark || 'none'), '*');
+    // The marks of the user scripts, see js/frame_mark.js and js/top_mark.js.
+    parent.postMessage([location.hostname, window.__frameMark, window.__topMark].map(String).join(':'), '*');
   </script>
 </body>
 </html>

@@ -117,6 +117,7 @@ ScreenScaffold {
     }
 
     readonly property var agentActions: ({
+        "load_page": function() { root.loadPage() },
         "url_small": function() { root.startUrlSmall() },
         "page": function() { root.startPageNetwork() },
         "inline": function() { root.startInline() },
@@ -131,11 +132,11 @@ ScreenScaffold {
         "toggle_incognito": function() { root.offTheRecord = !root.offTheRecord },
         "set_incognito": function() { root.offTheRecord = true },
         "set_standard": function() { root.offTheRecord = false },
-        "accept_latest": function() { root.agentAcceptLatest() },
-        "cancel_latest": function() { root.agentCancelLatest() },
-        "pause_latest": function() { root.agentPauseLatest() },
-        "resume_latest": function() { root.agentResumeLatest() },
-        "retry_latest": function() { root.agentRetryLatest() }
+        "accept_latest": function() { return root.agentAcceptLatest() },
+        "cancel_latest": function() { return root.agentCancelLatest() },
+        "pause_latest": function() { return root.agentPauseLatest() },
+        "resume_latest": function() { return root.agentResumeLatest() },
+        "retry_latest": function() { return root.agentRetryLatest() }
     })
 
     function agentState() {
@@ -151,6 +152,7 @@ ScreenScaffold {
                     url: d.url,
                     suggestedFileName: d.suggestedFileName,
                     state: d.stateLabel,
+                    receivedBytes: d.download ? d.download.receivedBytes : 0,
                     path: d.path,
                     error: d.error,
                     scenario: d.scenario,
@@ -409,6 +411,13 @@ ScreenScaffold {
         }
     }
 
+    function loadPage() {
+        if (!root.webView)
+            return
+        ensureBridge()
+        root.webView.loadUrl(_site.url + "/downloads.html")
+    }
+
     function startUrlSmall() {
         if (!root.webView)
             return
@@ -627,6 +636,11 @@ ScreenScaffold {
             columnSpacing: Theme.spacingSm
             rowSpacing: Theme.spacingSm
 
+            AppButton {
+                Layout.fillWidth: true
+                label: "Page with links"
+                onClicked: root.agentActions.load_page()
+            }
             AppButton {
                 Layout.fillWidth: true
                 label: "downloadUrl (small PDF)"

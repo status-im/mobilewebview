@@ -12,7 +12,7 @@ class QTcpSocket;
 /// Its pages lie in web/site. Made on request:
 ///
 ///   /page/<title>       a page that shows how often the server has sent it
-///   /cached/<title>     the same, and the engine may keep it for an hour
+///   /cached/<title>     the same with /kept.png, which the engine may keep for an hour
 ///   /colour/<rrggbb>    nothing but this colour
 ///   /headers            the headers of the request
 ///   /login              sets a cookie that scripts do not see

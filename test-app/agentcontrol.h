@@ -58,6 +58,7 @@ private:
     QJsonObject rpcSiteRequests(const QJsonObject &params);
     QJsonObject rpcFindItem(const QJsonObject &params);
     QJsonObject rpcSetWindow(const QJsonObject &params);
+    QJsonObject rpcQuit();
     QJsonObject rpcNavigate(const QJsonObject &params);
     QJsonObject rpcLoadHtml(const QJsonObject &params);
     QJsonObject rpcGoBack();

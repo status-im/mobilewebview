@@ -4,16 +4,26 @@ from __future__ import annotations
 
 import json
 import os
+import signal
 import socket
 import subprocess
+import sys
 import time
 import urllib.request
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from PIL import Image
+
+Colour = tuple[int, int, int]
+
+# The files of the test site.
+SITE_FILES = Path(__file__).parent.parent / "web" / "site"
 # The first view of an engine that was not used before can take that long.
 TIMEOUT = 30.0
+# All of it has to be on the screen, also on that of a small virtual machine.
+WINDOW = {"width": 900, "height": 640}
 
 
 def wait_until(check: Callable[[], Any], what: str, timeout: float = TIMEOUT) -> Any:
@@ -27,23 +37,42 @@ def wait_until(check: Callable[[], Any], what: str, timeout: float = TIMEOUT) ->
         time.sleep(0.05)
 
 
-class App:
-    """A running test-app."""
+def pixel(place: dict[str, Any], x: float, y: float, scale: float) -> tuple[int, int]:
+    """The pixel at this part of the width and height of a place."""
+    return (
+        int((place["x"] + place["width"] * x) * scale),
+        int((place["y"] + place["height"] * y) * scale),
+    )
 
-    def __init__(self, program: Path, log: Path) -> None:
+
+def is_magenta(colour: Colour) -> bool:
+    """Whether this is the page /colour/ff00ff, as a screen shows it."""
+    red, green, blue = colour
+    return red > 180 and green < 90 and blue > 180
+
+
+class App:
+    """A running test-app. In the foreground it takes the keyboard from whoever uses the machine."""
+
+    def __init__(self, program: Path, log: Path, in_foreground: bool) -> None:
         with socket.socket() as probe:
             probe.bind(("127.0.0.1", 0))
             port = probe.getsockname()[1]
         self._address = f"http://127.0.0.1:{port}"
-        self.log = log
+        settings = {"MWV_AGENT_PORT": str(port), "QT_FORCE_STDERR_LOGGING": "1"}
+        command = [str(program)]
+        if sys.platform == "darwin" and not in_foreground:
+            command = ["open", "-g", "-n", "-W", "--stdout", str(log), "--stderr", str(log)]
+            for name, value in settings.items():
+                command += ["--env", f"{name}={value}"]
+            command.append(str(program.parents[2]))
         with log.open("ab") as output:
             self._process = subprocess.Popen(
-                [program],
-                env=os.environ | {"MWV_AGENT_PORT": str(port), "QT_FORCE_STDERR_LOGGING": "1"},
-                stdout=output,
-                stderr=subprocess.STDOUT,
+                command, env=os.environ | settings, stdout=output, stderr=subprocess.STDOUT
             )
-        self.platform: str = wait_until(self._answers, "the test-app to start")["platform"]
+        health = wait_until(self._answers, "the test-app to start")
+        self._pid: int = health["pid"]
+        self.platform: str = health["platform"]
         self.capabilities: dict[str, bool] = self.call("capabilities")
         self.site: str = self.state()["site"]["url"]
         self.other_site: str = self.state()["site"]["otherUrl"]
@@ -68,13 +97,16 @@ class App:
         with urllib.request.urlopen(request, timeout=2 * TIMEOUT) as response:
             return json.load(response)
 
-    def stop(self) -> None:
-        self._process.terminate()
-        try:
-            self._process.wait(10)
-        except subprocess.TimeoutExpired:
-            self._process.kill()
-            self._process.wait(10)
+    def quit(self) -> None:
+        """Closes it the way a person does, and expects it to end well."""
+        self.call("quit")
+        code = self._process.wait(TIMEOUT)
+        assert code == 0, f"the test-app has ended with code {code}"
+
+    def kill(self) -> None:
+        if self.is_alive():
+            os.kill(self._pid, signal.SIGTERM)
+            self._process.wait(TIMEOUT)
 
     def is_alive(self) -> bool:
         return self._process.poll() is None
@@ -106,6 +138,7 @@ class App:
 
     def open(self, screen: str) -> None:
         """Opens a screen and waits for its page, if it has one."""
+        self.call("set_window", **WINDOW)
         self.call("open_screen", id=screen)
         if self.state()["webView"]:
             self.call("wait_loaded", timeoutMs=int(TIMEOUT * 1000))
@@ -114,24 +147,43 @@ class App:
         """Whether something with this text is visible outside of the pages."""
         return self._request("/rpc", {"method": "find_item", "params": {"text": text}})["ok"]
 
-    def invoke(self, action: str) -> Any:
+    def invoke(self, action: str) -> None:
         """Does what a button of the current screen does."""
-        return self.call("invoke", action=action).get("value")
+        answer = self.call("invoke", action=action).get("value")
+        if isinstance(answer, dict):
+            assert answer.get("ok", True), f"{action}: {answer.get('error')}"
 
     def set(self, **properties: Any) -> None:
         for name, value in properties.items():
             self.call("set_prop", name=name, value=value)
 
+    def events(self, since: int = 0) -> list[str]:
+        """The signals of all views, see viewjournal.h."""
+        return self.call("events", **{"from": since})["events"]
+
+    def colour(self, place: dict[str, Any], x: float = 0.5, y: float = 0.5) -> Colour:
+        """What the window shows in a place. The app makes the picture, not the screen."""
+        window = self.state()["window"]
+        path = self.log.with_name("window.png")
+        self.call("screenshot", path=str(path))
+        inside = place | {"x": place["x"] - window["x"], "y": place["y"] - window["y"]}
+        with Image.open(path) as picture:
+            return picture.convert("RGB").getpixel(pixel(inside, x, y, window["scale"]))
+
     # Pages
 
     def load(self, method: str, **params: Any) -> None:
-        """Starts a load with this method and waits for its page."""
-        self.call(method, **params)
+        """Does what starts a load, by any method, and waits for its page."""
+        self.call(method, load=True, **params)
         self.call("wait_loaded", timeoutMs=int(TIMEOUT * 1000))
 
     def go(self, address: str) -> None:
         """Opens an address, a path is one of the test site."""
         self.load("navigate", url=address if "://" in address else self.site + address)
+
+    def answers_scripts(self) -> bool:
+        """False while the page stands still, as it does behind a dialog of its own."""
+        return self._request("/rpc", {"method": "eval_js", "params": {"script": "1", "timeoutMs": 500}})["ok"]
 
     def js(self, expression: str) -> Any:
         """The value of an expression in the page."""
@@ -156,3 +208,35 @@ class App:
     def requests(self, path: str) -> list[dict[str, Any]]:
         """What the test site was asked for at this path so far."""
         return self.call("site_requests", path=path)["requests"]
+
+
+class Launcher:
+    """Keeps one test-app for all scenarios, and starts a new one after a failure."""
+
+    def __init__(self, program: Path, results: Path, in_foreground: bool) -> None:
+        self.results = results.absolute()
+        self.results.mkdir(parents=True, exist_ok=True)
+        self._program = program.absolute()
+        self._log = self.results / "app.log"
+        self._log.write_bytes(b"")
+        self._in_foreground = in_foreground
+        self._app: App | None = None
+
+    def app(self) -> App:
+        if self._app is None:
+            self._app = App(self._program, self._log, self._in_foreground)
+        return self._app
+
+    def quit(self) -> None:
+        app, self._app = self._app, None
+        if app is not None:
+            app.quit()
+
+    def kill(self) -> None:
+        app, self._app = self._app, None
+        if app is not None:
+            app.kill()
+
+    def restart(self) -> App:
+        self.quit()
+        return self.app()
