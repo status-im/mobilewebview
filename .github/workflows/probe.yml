@@ -1,58 +1,120 @@
-name: Probe of WebView2 for issue 38
+name: Phones probe
 
 on:
   push:
-    branches: [ab/issue-38-trials]
-    paths: [trials/windows-probe/**, .github/workflows/probe.yml]
+    branches:
+      - ab/issue-38-trials
+    paths: ['.github/workflows/probe.yml', 'trials/phone*']
 
 permissions:
   contents: read
 
 concurrency:
-  group: probe
+  group: phones-probe
   cancel-in-progress: true
+
+env:
+  QT_VERSION: "6.12.1"
+  AQT_SOURCE: git+https://github.com/miurahr/aqtinstall@4c759852b1108cc801d8e24979136b895b5155d4
+  QT_MODULES: qthttpserver qtwebchannel qtwebsockets
 
 defaults:
   run:
     shell: bash
 
-env:
-  QT_VERSION: 6.12.1
-  # The released aqtinstall does not know Qt 6.12 yet.
-  AQT: git+https://github.com/miurahr/aqtinstall@4c759852b1108cc801d8e24979136b895b5155d4
-
 jobs:
-  probe:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, windows-2022]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+  ios:
+    runs-on: macos-latest
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/cache@v4
-        id: qt
-        with:
-          path: qt
-          key: qt-${{ env.QT_VERSION }}-msvc2022_64
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Install Qt
-        if: steps.qt.outputs.cache-hit != 'true'
         run: |
-          python -m pip install --quiet "$AQT"
-          python -m aqt install-qt windows desktop "$QT_VERSION" win64_msvc2022_64 -O qt
+          uvx --from "$AQT_SOURCE" aqt install-qt mac desktop $QT_VERSION clang_64 -m $QT_MODULES -O "$HOME/Qt"
+          uvx --from "$AQT_SOURCE" aqt install-qt mac ios $QT_VERSION ios_simulator_arm64 -m $QT_MODULES -O "$HOME/Qt"
+          ls "$HOME/Qt/$QT_VERSION"
       - name: Build
         run: |
-          cmake -S trials/windows-probe -B build -A x64 -DCMAKE_PREFIX_PATH="$(cygpath -m "$PWD")/qt/$QT_VERSION/msvc2022_64"
-          cmake --build build --config Release
-      - name: Run
-        timeout-minutes: 12
+          xcodebuild -version
+          chmod +x "$HOME/Qt/$QT_VERSION"/*/bin/* || true
+          make build TARGET_OS=ios-simulator ARCH=arm64 QTDIR="$HOME/Qt/$QT_VERSION/ios_simulator_arm64" QT_HOST_PATH="$HOME/Qt/$QT_VERSION/macos" > build.log 2>&1 || { tail -80 build.log; exit 1; }
+          grep -i "warning:.*test-app" build.log | head -20 || true
+      - name: Boot a simulator
         run: |
-          export PATH="$PWD/qt/$QT_VERSION/msvc2022_64/bin:$PATH"
-          mkdir -p out
-          build/Release/probe.exe out filters 2>&1 | tee out/log.txt
+          xcrun simctl list devices available
+          udid=$(xcrun simctl list devices available | grep iPhone | grep -oE '[0-9A-F-]{36}' | head -1)
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          app=build/ios-simulator/Release-iphonesimulator/MobileWebViewTest.app
+          xcrun simctl install "$udid" "$app"
+          plutil -p "$app/Info.plist"
+          echo "PHONE_APP=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")" >> "$GITHUB_ENV"
+      - name: Open every screen
+        run: python3 trials/phone_probe.py ios trials/phone_ios.sh results
+      - name: Run the scenarios
+        run: |
+          uv run --directory test-app/e2e pytest -v --desktop -m "not desktop" --app="$PWD/trials/phone_ios.sh" --results="$PWD/results/e2e" || echo "SCENARIOS FAILED"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: probe-${{ matrix.os }}
-          path: out
+          name: phone-ios
+          path: |
+            results
+            build.log
+
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Let the emulator use the processor
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install Qt
+        run: |
+          uvx --from "$AQT_SOURCE" aqt install-qt linux desktop $QT_VERSION linux_gcc_64 -m $QT_MODULES -O "$HOME/Qt"
+          uvx --from "$AQT_SOURCE" aqt install-qt all_os android $QT_VERSION android_x86_64 -m $QT_MODULES -O "$HOME/Qt"
+          ls "$HOME/Qt/$QT_VERSION"
+      - name: Install an emulator
+        run: |
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          yes | "$tools/sdkmanager" "emulator" "platforms;android-36" "system-images;android-35;google_apis;x86_64" > /dev/null || true
+          echo no | "$tools/avdmanager" create avd -n probe -k "system-images;android-35;google_apis;x86_64" --device pixel_6 --force
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+      - name: Build
+        run: |
+          chmod +x "$HOME/Qt/$QT_VERSION"/*/bin/* || true
+          export PATH="$HOME/Qt/$QT_VERSION/gcc_64/bin:$PATH" ANDROID_SDK_ROOT="$ANDROID_HOME"
+          export ANDROID_NDK_ROOT="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_ROOT}"
+          make build TARGET_OS=android-emulator QTDIR="$HOME/Qt/$QT_VERSION/android_x86_64" QT_HOST_PATH="$HOME/Qt/$QT_VERSION/gcc_64" > build.log 2>&1 || { tail -80 build.log; exit 1; }
+      - name: Boot the emulator
+        run: |
+          nohup "$ANDROID_HOME/emulator/emulator" -avd probe -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 > emulator.log 2>&1 &
+          timeout 600 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+          adb shell input keyevent 82
+          adb install -r build/android-emulator/android-build/build/outputs/apk/debug/android-build-debug.apk
+          adb shell dumpsys package com.google.android.webview | grep versionName | head -1
+          echo "PHONE_APP=$(sed -n 's/.*package="\([^"]*\)".*/\1/p' build/android-emulator/android-build/AndroidManifest.xml | head -1)" >> "$GITHUB_ENV"
+      - name: Open every screen
+        run: python3 trials/phone_probe.py android trials/phone_android.sh results
+      - name: Run the scenarios
+        run: |
+          # The process id of the app is one of the emulator.
+          sed -i 's/os.kill(self._pid, signal.SIGTERM)/self._process.terminate()/' test-app/e2e/testapp.py
+          uv run --directory test-app/e2e pytest -v --desktop -m "not desktop" --app="$PWD/trials/phone_android.sh" --results="$PWD/results/e2e" || echo "SCENARIOS FAILED"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phone-android
+          path: |
+            results
+            build.log
+            emulator.log

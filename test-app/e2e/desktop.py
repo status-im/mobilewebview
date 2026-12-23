@@ -94,9 +94,10 @@ class Desktop:
         for character in text:
             _type(character)
 
-    def picture(self, place: dict[str, Any]) -> Image.Image:
-        """What the screen shows in a place."""
-        return picture_of_screen().crop(pixel(place, 0, 0, self._scale) + pixel(place, 1, 1, self._scale))
+    def is_empty(self, place: dict[str, Any]) -> bool:
+        """Whether the screen shows one colour in the whole place."""
+        picture = picture_of_screen().crop(pixel(place, 0, 0, self._scale) + pixel(place, 1, 1, self._scale))
+        return picture.getcolors(1) is not None
 
     def colours(self, place: dict[str, Any], points: list[tuple[float, float]]) -> list[Colour]:
         """What the screen shows in and around a place, at these parts of its width and height."""

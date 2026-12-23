@@ -35,13 +35,17 @@ public:
     /// Every request since the start, oldest first: its path and headers.
     QJsonArray requests() const { return m_requests; }
 
+    /// Whether large files take their time. Turned off, the rest of them goes out at once.
+    void setSlow(bool slow) { m_slow = slow; }
+
 private:
     struct Answer;
 
     void serve(QTcpSocket *socket);
     Answer answerTo(const QString &path, const QJsonObject &headers);
-    static void send(QTcpSocket *socket, const Answer &answer, const QString &range);
+    void send(QTcpSocket *socket, const Answer &answer, const QString &range);
 
     QTcpServer *m_server = nullptr;
     QJsonArray m_requests;
+    bool m_slow = true;
 };

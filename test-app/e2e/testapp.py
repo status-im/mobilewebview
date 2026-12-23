@@ -190,21 +190,23 @@ class App:
     def end_renderers(self) -> None:
         """Ends the processes that run the pages of this app, as a crash does."""
         if sys.platform == "darwin":
-            # They are children of launchd, which knows who they work for.
+            # Children of launchd. The system holds the same program responsible for them as for the app.
             owner_of = ctypes.CDLL(None).responsibility_get_pid_responsible_for_pid
             found = subprocess.run(
                 ["pgrep", "-f", "com.apple.WebKit.WebContent"], capture_output=True, text=True, check=False
             )
-            for pid in map(int, found.stdout.split()):
-                if owner_of(pid) == self._pid:
-                    os.kill(pid, signal.SIGKILL)
+            pages = [pid for pid in map(int, found.stdout.split()) if owner_of(pid) == owner_of(self._pid)]
+            assert pages, "no process of a page was found"
+            for pid in pages:
+                os.kill(pid, signal.SIGKILL)
         else:
             script = f"""
                 $all = Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'"
                 $engine = $all | Where-Object ParentProcessId -eq {self._pid}
-                $all | Where-Object {{ $_.ParentProcessId -in $engine.ProcessId -and
-                    $_.CommandLine -match '--type=renderer' }} |
-                    ForEach-Object {{ Stop-Process -Force -Id $_.ProcessId }}
+                $pages = $all | Where-Object {{ $_.ParentProcessId -in $engine.ProcessId -and
+                    $_.CommandLine -match '--type=renderer' }}
+                if (!$pages) {{ throw 'no process of a page was found' }}
+                Stop-Process -Force -Id $pages.ProcessId
             """
             subprocess.run(["powershell", "-NoProfile", "-Command", script], check=True)
 

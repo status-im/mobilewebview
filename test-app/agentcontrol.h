@@ -24,7 +24,7 @@ class AgentControl : public QObject
     Q_OBJECT
 
 public:
-    AgentControl(const TestSite &site, const ViewJournal &journal, QObject *parent = nullptr);
+    AgentControl(TestSite &site, const ViewJournal &journal, QObject *parent = nullptr);
     ~AgentControl() override;
 
     void setRootWindow(QObject *root);
@@ -56,6 +56,7 @@ private:
     QJsonObject rpcCapabilities();
     QJsonObject rpcEvents(const QJsonObject &params);
     QJsonObject rpcSiteRequests(const QJsonObject &params);
+    QJsonObject rpcSiteSlow(const QJsonObject &params);
     QJsonObject rpcFindItem(const QJsonObject &params);
     QJsonObject rpcSetWindow(const QJsonObject &params);
     QJsonObject rpcQuit();
@@ -76,7 +77,7 @@ private:
 
     enum class Load { None, Pending, Ended };
 
-    const TestSite &m_site;
+    TestSite &m_site;
     const ViewJournal &m_journal;
     QHttpServer *m_server = nullptr;
     QObject *m_root = nullptr;

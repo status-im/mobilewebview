@@ -66,13 +66,13 @@ def test_person_types_into_the_page_and_into_the_app(app: App, desktop: Desktop)
 
 
 def click_for_dialog(app: App, desktop: Desktop, element: str, x: float) -> None:
-    """Clicks an element of /form.html that asks something, and waits for the question on the screen.
+    """Clicks an element of /form.html that asks something, and waits for the question over an empty part of it.
     The page itself cannot be asked: it may stand still behind the dialog."""
     view = app.view["place"]
     empty = view | {"x": view["x"] + view["width"] * 0.35, "width": view["width"] * 0.6}
-    before = desktop.picture(empty)
+    wait_until(lambda: desktop.is_empty(empty), "the page on the screen")
     desktop.click(app.place_of(element), x)
-    wait_until(lambda: desktop.picture(empty) != before, "a dialog", timeout=10)
+    wait_until(lambda: not desktop.is_empty(empty), "a dialog", timeout=10)
     # It shows before it takes keys.
     time.sleep(1)
 

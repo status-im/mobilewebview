@@ -104,7 +104,7 @@ QQuickItem *findItem(QQuickItem *parent, const std::function<bool(QQuickItem *)>
 
 } // namespace
 
-AgentControl::AgentControl(const TestSite &site, const ViewJournal &journal, QObject *parent)
+AgentControl::AgentControl(TestSite &site, const ViewJournal &journal, QObject *parent)
     : QObject(parent)
     , m_site(site)
     , m_journal(journal)
@@ -264,6 +264,8 @@ QJsonObject AgentControl::handleRpc(const QString &method, const QJsonObject &pa
         return rpcEvents(params);
     if (method == QLatin1String("site_requests"))
         return rpcSiteRequests(params);
+    if (method == QLatin1String("site_slow"))
+        return rpcSiteSlow(params);
     if (method == QLatin1String("find_item"))
         return rpcFindItem(params);
     if (method == QLatin1String("set_window"))
@@ -384,6 +386,12 @@ QJsonObject AgentControl::rpcSiteRequests(const QJsonObject &params)
             requests.append(request);
     }
     return jsonOk({{QStringLiteral("requests"), requests}});
+}
+
+QJsonObject AgentControl::rpcSiteSlow(const QJsonObject &params)
+{
+    m_site.setSlow(params.value(QStringLiteral("on")).toBool());
+    return jsonOk();
 }
 
 QJsonObject AgentControl::rpcFindItem(const QJsonObject &params)

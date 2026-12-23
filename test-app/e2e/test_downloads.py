@@ -1,6 +1,7 @@
 """Downloads: what starts one, and what the app can do with it."""
 
 import time
+from os.path import commonprefix
 from pathlib import Path
 from string import ascii_lowercase
 from typing import Any
@@ -8,7 +9,8 @@ from typing import Any
 import pytest
 from testapp import SITE_FILES, App, wait_until
 
-MIB = 1024 * 1024
+# The bytes of /save/large-32.bin.
+LARGE = 32 * 1024 * 1024
 
 # A link of the page /downloads.html: the name and the content of its file.
 LINKS = {
@@ -44,9 +46,10 @@ def content(download: dict[str, Any]) -> bytes:
     return Path(download["path"]).read_bytes()
 
 
-def start_large(app: App, size: int) -> None:
-    """A download of so many MiB, 1.6 of them a second."""
-    app.set(largeUrl=f"{app.site}/save/large-{size}.bin")
+def start_large(app: App) -> None:
+    """A download that takes 20 s, or as long as the site is slow."""
+    app.call("site_slow", on=True)
+    app.set(largeUrl=f"{app.site}/save/large-32.bin")
     app.invoke("download_large")
     wait_for(app, "InProgress")
     wait_for_more(app)
@@ -59,20 +62,22 @@ def wait_for_more(app: App) -> None:
 
 def pause_and_go_on(app: App, times: int, pause: float) -> None:
     """Every part has to end up in its place: the file is the alphabet over and over."""
-    start_large(app, 8)
-    for left in reversed(range(times)):
+    start_large(app)
+    for _ in range(times):
         app.invoke("pause_latest")
         wait_for(app, "Paused")
         time.sleep(pause)
         app.invoke("resume_latest")
-        if left:
-            wait_for(app, "InProgress")
-            wait_for_more(app)
+        wait_for(app, "InProgress")
+        wait_for_more(app)
+    # What a pause leaves behind has to spare the download that goes on.
+    time.sleep(1)
+    app.call("site_slow", on=False)
 
     file = content(wait_for(app, "Completed"))
-    expected = (ascii_lowercase.encode() * (8 * MIB // 26 + 1))[: 8 * MIB]
-    lost = next((i for i, (came, sent) in enumerate(zip(file, expected, strict=False)) if came != sent), None)
-    assert (lost, len(file)) == (None, len(expected))
+    expected = (ascii_lowercase.encode() * (LARGE // 26 + 1))[:LARGE]
+    whole = file == expected
+    assert whole, f"{len(file)} bytes of {LARGE}, the first {len(commonprefix([file, expected]))} are right"
 
 
 @both_modes
@@ -112,7 +117,7 @@ def test_app_decides_on_a_download(app: App, mode: str) -> None:
 
 def test_cancelled_download_leaves_no_file(app: App) -> None:
     open_downloads(app)
-    start_large(app, 8)
+    start_large(app)
     app.invoke("cancel_latest")
     path = Path(wait_for(app, "Cancelled")["path"])
     wait_until(lambda: not path.exists(), "the file to go", timeout=3)
@@ -146,6 +151,6 @@ def test_failed_download_can_be_tried_again(app: App, mode: str) -> None:
 
 def test_download_ends_with_its_profile(app: App) -> None:
     open_downloads(app)
-    start_large(app, 8)
+    start_large(app)
     app.invoke("set_incognito")
     wait_for(app, "Cancelled")
