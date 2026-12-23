@@ -19,18 +19,17 @@ defaults:
 env:
   QT_VERSION: "6.12.1"
   AQT_SOURCE: git+https://github.com/miurahr/aqtinstall@4c759852b1108cc801d8e24979136b895b5155d4
-  MOBILEWEBVIEW_ENGINE_REQUIRED: 1
-  QT_FORCE_STDERR_LOGGING: 1
-  MWV_TRACE: 1
 
 jobs:
-  build:
+  flakes:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2022, windows-latest]
+        os: [windows-latest, windows-2022]
+        what: [cookies, private]
+        library: [base, linger]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: jurplel/install-qt-action@v4
@@ -40,51 +39,15 @@ jobs:
           arch: win64_msvc2022_64
           modules: qthttpserver qtwebchannel qtwebsockets
           cache: true
-      - name: Take the traced sources
-        run: cp -r trials/traced/* .
-      - name: Build
-        run: |
-          cmake -S test-app -B build -DMOBILEWEBVIEW_STATIC_LIB=ON -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: git apply --ignore-whitespace trials/repeats/${{ matrix.library }}.patch
+      - run: |
+          cmake -S test-app -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
           cmake --build build --config Release --parallel
-          mkdir bin
-          for test in tst_view tst_navigation tst_downloads tst_storage_profiles tst_bridge tst_windows_data tst_windows_processes tst_windows_window tst_windows_no_runtime; do
-            cp "$(find build -name $test.exe | head -1)" bin/
-          done
-      - uses: actions/upload-artifact@v4
-        with:
-          name: tests-${{ matrix.os }}
-          path: bin
-
-  repeat:
-    needs: build
-    strategy:
-      fail-fast: false
-      max-parallel: 8
-      matrix:
-        include:
-          - { name: "no runtime", variant: "", os: windows-2022, show: 0, run: "10 tst_windows_no_runtime" }
-          - { name: "no runtime on latest", variant: "", os: windows-latest, show: 0, run: "10 tst_windows_no_runtime" }
-          - { name: "any version", variant: "anyversion", os: windows-2022, show: 0, run: "3 tst_windows_no_runtime" }
-          - { name: "any version on latest", variant: "anyversion", os: windows-latest, show: 0, run: "3 tst_windows_no_runtime" }
-    name: ${{ matrix.name }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 28
-    steps:
-      - uses: actions/checkout@v4
-      - uses: jurplel/install-qt-action@v4
-        with:
-          version: ${{ env.QT_VERSION }}
-          aqtsource: ${{ env.AQT_SOURCE }}
-          arch: win64_msvc2022_64
-          modules: qthttpserver qtwebchannel qtwebsockets
-          cache: true
-      - uses: actions/download-artifact@v4
-        with:
-          name: tests-${{ matrix.os }}
-          path: bin
       - name: Repeat
-        timeout-minutes: 24
-        env:
-          MWV_VARIANT: ${{ matrix.variant }}
-          SHOW: ${{ matrix.show }}
-        run: if [ -n "${{ matrix.run }}" ]; then bash trials/repeats/run.sh ${{ matrix.run }}; else bash trials/repeats/hosts.sh; fi
+        run: uv run --directory test-app/e2e python "$PWD/trials/repeats/flakes.py" ${{ matrix.what }} "$PWD/build/bin/Release/MobileWebViewTest.exe" "$PWD/results" 25
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: flakes-${{ matrix.os }}-${{ matrix.what }}-${{ matrix.library }}
+          path: results

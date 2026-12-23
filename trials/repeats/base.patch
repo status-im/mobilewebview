@@ -1,0 +1,19 @@
+diff --git a/mobilewebview/src/windows/mobilewebviewbackend_windows.cpp b/mobilewebview/src/windows/mobilewebviewbackend_windows.cpp
+index c05042e..9767760 100644
+--- a/mobilewebview/src/windows/mobilewebviewbackend_windows.cpp
++++ b/mobilewebview/src/windows/mobilewebviewbackend_windows.cpp
+@@ -290,6 +290,14 @@ void WindowsWebViewPrivate::connectView()
+     });
+     on(web, &ICoreWebView2::add_ProcessFailed, m_guard, [this](ICoreWebView2ProcessFailedEventArgs *args) {
+         const auto kind = valueOf(args, &ICoreWebView2ProcessFailedEventArgs::get_ProcessFailedKind);
++        Microsoft::WRL::ComPtr<ICoreWebView2ProcessFailedEventArgs2> more;
++        if (SUCCEEDED(args->QueryInterface(IID_PPV_ARGS(&more)))) {
++            COREWEBVIEW2_PROCESS_FAILED_REASON reason = {};
++            int code = 0;
++            more->get_Reason(&reason);
++            more->get_ExitCode(&code);
++            qWarning("PROCESS FAILED kind %d reason %d code 0x%08x", int(kind), int(reason), unsigned(code));
++        }
+         m_guard.post([this, kind]() { onProcessFailed(kind); });
+     });
+ }
