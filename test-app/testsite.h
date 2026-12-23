@@ -37,7 +37,7 @@ public:
     /// Every request since the start, oldest first: its path and headers.
     QJsonArray requests() const { return m_requests; }
 
-    /// Whether large files take their time. Turned off, the rest of them goes out at once.
+    /// Whether large files take their time.
     void setSlow(bool slow) { m_slow = slow; }
 
 private:

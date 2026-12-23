@@ -14,8 +14,9 @@
 
 namespace {
 
-// A large file goes out in parts, 1.6 MB a second.
-constexpr qsizetype kPart = 32 * 1024;
+// A large file goes out in parts, 1.6 MB a second or 200.
+constexpr qsizetype kSlowPart = 32 * 1024;
+constexpr qsizetype kFastPart = 4 * 1024 * 1024;
 constexpr int kStepMs = 20;
 
 QByteArray htmlPage(const QString &title, const QByteArray &body)
@@ -202,7 +203,7 @@ void TestSite::send(QTcpSocket *socket, const Answer &answer, const QString &ran
         // A client that has paused takes nothing.
         if (socket->bytesToWrite() > 0)
             return;
-        const qsizetype part = m_slow ? kPart : body.size();
+        const qsizetype part = m_slow ? kSlowPart : kFastPart;
         socket->write(body.mid(sent, part));
         sent += part;
         if (sent >= body.size()) {

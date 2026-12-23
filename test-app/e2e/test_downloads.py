@@ -9,9 +9,8 @@ from typing import Any
 import pytest
 from testapp import SITE_FILES, App, wait_until
 
-MIB = 1024 * 1024
 # The bytes of /save/large-32.bin.
-LARGE = 32 * MIB
+LARGE = 32 * 1024 * 1024
 ENDED = ("Completed", "Cancelled", "Interrupted")
 
 # A link of the page /downloads.html: the name and the content of its file.
@@ -68,15 +67,14 @@ def wait_for_more(app: App) -> None:
     wait_until(lambda: wait_for(app, "InProgress")["receivedBytes"] > received, "more of the file")
 
 
-def pause(app: App, seconds: float) -> int:
-    """Pauses the download and lets it go on. Returns how many bytes that has brought."""
-    received = latest(app)["receivedBytes"]
+def pause(app: App) -> None:
     app.invoke("pause_latest")
     wait_for(app, "Paused")
-    time.sleep(seconds)
+
+
+def resume(app: App) -> None:
     app.invoke("resume_latest")
     wait_for_more(app)
-    return latest(app)["receivedBytes"] - received
 
 
 def expect_whole(app: App) -> None:
@@ -145,8 +143,13 @@ def test_cancelled_download_leaves_no_file(app: App) -> None:
 def test_paused_download_waits_and_goes_on(app: App, mode: str) -> None:
     open_downloads(app, mode)
     start_large(app)
-    # The site would send 8 MiB in this time. An engine may still take what was on its way.
-    assert pause(app, seconds=5) < 4 * MIB
+    pause(app)
+    # Without a pause all of the file would come in this time.
+    app.call("site_slow", on=False)
+    time.sleep(2)
+    app.call("site_slow", on=True)
+    wait_for(app, "Paused")
+    resume(app)
     expect_whole(app)
 
 
@@ -154,14 +157,17 @@ def test_download_goes_on_after_several_pauses(app: App) -> None:
     open_downloads(app)
     start_large(app)
     for _ in range(3):
-        pause(app, seconds=1)
+        pause(app)
+        time.sleep(1)
+        resume(app)
     expect_whole(app)
 
 
 def test_download_goes_on_right_after_a_pause(app: App) -> None:
     open_downloads(app)
     start_large(app)
-    pause(app, seconds=0)
+    pause(app)
+    resume(app)
     expect_whole(app)
 
 

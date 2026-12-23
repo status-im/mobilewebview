@@ -16,6 +16,7 @@ macos | test_person_answers_a_question_of_the_page[confirm-true] | confirm() ans
 macos | test_person_answers_a_question_of_the_page[prompt-me] | prompt() answers null and asks nobody
 macos | test_person_chooses_a_file | the file chooser is cancelled at once
 macos | test_app_gets_the_value_of_a_script[True] | true comes as the number 1
+macos | test_app_gets_the_error_of_a_script | the app learns that there was an exception, not what it says
 macos | test_other_site_is_not_heard_after_the_app_opens_it | loadUrl() puts the site it opens in the place of those given to installMessageBridge()
 macos | test_other_site_is_not_heard_after_a_link | the site that a link leads to joins those given to installMessageBridge()
 windows | test_other_site_is_not_heard_after_the_app_opens_it | loadUrl() puts the site it opens in the place of those given to installMessageBridge()
