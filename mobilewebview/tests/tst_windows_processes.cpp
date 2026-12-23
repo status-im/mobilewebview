@@ -228,16 +228,17 @@ void WindowsProcessesTest::lostPrivateViewTakesOnlyItsFolder()
 void WindowsProcessesTest::viewsMayCloseAsSoonAsTheyComeUp_data()
 {
     QTest::addColumn<bool>("taken");
-    QTest::addColumn<bool>("loads");
-    QTest::newRow("before the host has it") << false << false;
-    QTest::newRow("before its first load") << true << false;
-    QTest::newRow("before its page comes") << true << true;
+    QTest::addColumn<QByteArray>("page");
+    QTest::newRow("before the host has it") << false << QByteArray();
+    QTest::newRow("before its first load") << true << QByteArray();
+    QTest::newRow("before its page comes") << true << QByteArray("/late");
+    QTest::newRow("after its page") << true << QByteArray("/");
 }
 
 void WindowsProcessesTest::viewsMayCloseAsSoonAsTheyComeUp()
 {
     QFETCH(bool, taken);
-    QFETCH(bool, loads);
+    QFETCH(QByteArray, page);
     Shown other;
     QVERIFY(other.ready);
     other.server.hold("/late");
@@ -249,9 +250,11 @@ void WindowsProcessesTest::viewsMayCloseAsSoonAsTheyComeUp()
             attachToWindow(dropped, window);
             if (taken)
                 QTRY_VERIFY_WITH_TIMEOUT(GetWindow(HWND(window.winId()), GW_CHILD), kTimeoutMs);
-            if (loads) {
-                dropped.loadUrl(other.server.url("/late"));
-                QTRY_COMPARE_WITH_TIMEOUT(other.server.requestCount("/late"), i + 1, kTimeoutMs);
+            if (page == "/late") {
+                dropped.loadUrl(other.server.url(page));
+                QTRY_COMPARE_WITH_TIMEOUT(other.server.requestCount(page), i + 1, kTimeoutMs);
+            } else if (!page.isEmpty()) {
+                QVERIFY(loadUrl(dropped, other.server.url(page)));
             }
         }
         MobileWebViewBackend next;

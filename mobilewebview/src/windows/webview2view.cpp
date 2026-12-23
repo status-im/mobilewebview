@@ -5,9 +5,10 @@
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QHash>
 #include <QTimer>
 
-#include <deque>
+#include <map>
 #include <vector>
 
 using Microsoft::WRL::Callback;
@@ -16,13 +17,32 @@ using Microsoft::WRL::ComPtr;
 namespace {
 
 using Ready = std::function<void(HRESULT, std::shared_ptr<WebView2View>)>;
+using Created = std::function<void(HRESULT, std::unique_ptr<WebView2View>)>;
+using Holder = std::unique_ptr<WebView2View>;
 
-constexpr int kUnusedViewLifeMs = 1000;
+// A view that closes right after it came up can end the engine of Runtime 131, and
+// every other view with it.
+constexpr int kYoungMs = 1000;
+// The engine closes a profile with its last view and writes the newest cookies only
+// then: a view that opens it again at once would miss them.
+constexpr int kProfileHoldMs = 10000;
 
 QString defaultUserAgent;
 
-void shutDefaults(ICoreWebView2Settings9 *settings)
+// By the name of the profile.
+QHash<QString, int> openViews;
+QHash<QString, std::weak_ptr<Holder>> holders;
+
+void shutDefaults(const WebView2View &view)
 {
+    // A page would get a window of the engine.
+    EventRegistrationToken token = {};
+    view.web->add_NewWindowRequested(Callback<ICoreWebView2NewWindowRequestedEventHandler>(
+        [](ICoreWebView2 *, ICoreWebView2NewWindowRequestedEventArgs *args) -> HRESULT {
+            return args->put_Handled(TRUE);
+        }).Get(), &token);
+
+    ICoreWebView2Settings9 *settings = view.settings.Get();
 #ifdef QT_DEBUG
     settings->put_AreDevToolsEnabled(TRUE);
 #else
@@ -66,17 +86,12 @@ HRESULT fill(WebView2View &view, ICoreWebView2Controller *controller)
 Ready onEventLoop(Ready ready)
 {
     return [ready = std::move(ready)](HRESULT code, const std::shared_ptr<WebView2View> &view) {
-        if (QObject *loop = QCoreApplication::instance()) {
-            QMetaObject::invokeMethod(loop, [ready, code, view]() {
-                ready(code, SUCCEEDED(code) ? view : nullptr);
-                if (view.use_count() == 1 && view->controller)
-                    closeLater(view); // nobody took it
-            }, Qt::QueuedConnection);
-        }
+        if (QObject *loop = QCoreApplication::instance())
+            QMetaObject::invokeMethod(loop, [ready, code, view]() { ready(code, view); }, Qt::QueuedConnection);
     };
 }
 
-void createInEnvironment(ICoreWebView2Environment10 *environment, const WebView2Profile &profile, Ready ready)
+void createInEnvironment(ICoreWebView2Environment10 *environment, const WebView2Profile &profile, Created ready)
 {
     ComPtr<ICoreWebView2ControllerOptions> options;
     HRESULT code = environment->CreateCoreWebView2ControllerOptions(&options);
@@ -87,8 +102,10 @@ void createInEnvironment(ICoreWebView2Environment10 *environment, const WebView2
 
     const auto created = [environment = ComPtr<ICoreWebView2Environment10>(environment), profile,
                           ready](HRESULT code, ICoreWebView2Controller *controller) {
-        const auto view = std::make_shared<WebView2View>();
+        auto view = std::make_unique<WebView2View>();
         view->environment = environment;
+        view->asked = profile;
+        view->age.start();
         if (controller)
             code = fill(*view, controller);
         else if (SUCCEEDED(code))
@@ -99,12 +116,12 @@ void createInEnvironment(ICoreWebView2Environment10 *environment, const WebView2
                 view->endingFolder = textOf(view->profile.Get(), &ICoreWebView2Profile::get_ProfilePath);
             view->controller->put_IsVisible(FALSE);
             view->controller->put_ShouldDetectMonitorScaleChanges(FALSE); // the backend sets the scale
-            shutDefaults(view->settings.Get());
+            shutDefaults(*view);
             if (defaultUserAgent.isEmpty())
                 defaultUserAgent = textOf(view->settings.Get(), &ICoreWebView2Settings2::get_UserAgent);
             view->profile->put_DefaultDownloadFolderPath(wide(QDir::toNativeSeparators(WebView2Runtime::waitingDownloadsFolder())));
         }
-        ready(code, view);
+        ready(code, std::move(view));
     };
     const auto answer = std::make_shared<Answer<ICoreWebView2Controller *>>(created);
     if (SUCCEEDED(code)) {
@@ -120,6 +137,63 @@ void createInEnvironment(ICoreWebView2Environment10 *environment, const WebView2
         answer->give(code, nullptr);
 }
 
+// Owns the object for a while, but not longer than the application lives.
+void keep(std::shared_ptr<void> object, int ms)
+{
+    static std::map<int, std::shared_ptr<void>> kept;
+    static int last = 0;
+    static const bool endsWithApplication = [] {
+        qAddPostRoutine([] { kept.clear(); });
+        return true;
+    }();
+    Q_UNUSED(endsWithApplication)
+    const int id = ++last;
+    kept.emplace(id, std::move(object));
+    QTimer::singleShot(ms, QCoreApplication::instance(), [id] {
+        const auto ended = kept.extract(id); // closing a view may run other timers
+    });
+}
+
+// Lets an empty view keep the profile open, unless another view of a host does.
+void holdProfile(const WebView2View &closing)
+{
+    const QString name = closing.asked.name;
+    std::shared_ptr<Holder> holder = holders.value(name).lock();
+    if (!holder) {
+        if (openViews.contains(name))
+            return;
+        holder = std::make_shared<Holder>();
+        holders.insert(name, holder);
+        createInEnvironment(closing.environment.Get(), closing.asked,
+                            [waiting = std::weak_ptr<Holder>(holder)](HRESULT, std::unique_ptr<WebView2View> view) {
+            if (const auto holder = waiting.lock())
+                *holder = std::move(view);
+        });
+    }
+    keep(holder, kProfileHoldMs);
+}
+
+// Closes a view that the last owner let go.
+void letGo(WebView2View *released)
+{
+    std::unique_ptr<WebView2View> view(released);
+    if (!--openViews[view->asked.name])
+        openViews.remove(view->asked.name);
+    if (!QCoreApplication::instance())
+        return;
+    if (!view->empty && !view->asked.offTheRecord)
+        holdProfile(*view);
+    if (view->age.elapsed() >= kYoungMs)
+        return;
+    view->controller->put_IsVisible(FALSE);
+    view->controller->put_ParentWindow(parkingWindow());
+    if (!view->empty) {
+        view->web->put_IsMuted(TRUE);
+        view->web->Navigate(L"about:blank");
+    }
+    keep(std::move(view), kYoungMs);
+}
+
 void createOnce(const WebView2Profile &profile, Ready ready)
 {
     WebView2Runtime::withEnvironment(
@@ -129,10 +203,14 @@ void createOnce(const WebView2Profile &profile, Ready ready)
                 return;
             }
             createInEnvironment(environment, profile, [ready, used = ComPtr<ICoreWebView2Environment10>(environment)](
-                                                          HRESULT code, const std::shared_ptr<WebView2View> &view) {
-                if (FAILED(code))
+                                                          HRESULT code, std::unique_ptr<WebView2View> view) {
+                if (FAILED(code)) {
                     WebView2Runtime::dropEnvironment(used.Get());
-                ready(code, view);
+                    ready(code, nullptr);
+                    return;
+                }
+                ++openViews[view->asked.name];
+                ready(code, std::shared_ptr<WebView2View>(view.release(), letGo));
             });
         });
 }
@@ -149,20 +227,6 @@ WebView2View::~WebView2View()
         profile->Delete();
     }
     controller->Close();
-}
-
-void closeLater(const std::shared_ptr<WebView2View> &view)
-{
-    static std::deque<std::shared_ptr<WebView2View>> views;
-    static const bool closedAtExit = [] {
-        qAddPostRoutine([] { views.clear(); });
-        return true;
-    }();
-    Q_UNUSED(closedAtExit)
-    view->controller->put_IsVisible(FALSE);
-    view->controller->put_ParentWindow(parkingWindow());
-    views.push_back(view);
-    QTimer::singleShot(kUnusedViewLifeMs, QCoreApplication::instance(), [] { views.pop_front(); });
 }
 
 void createWebView2(const WebView2Profile &profile, Ready ready)

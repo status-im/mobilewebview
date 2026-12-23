@@ -53,7 +53,6 @@ struct Page
     WebView2Navigation navigation;
     WebView2Downloads downloads;
     std::unique_ptr<WebView2Find> find;
-    bool empty = true; // until the first load
     int snapshots = 0; // being taken
 };
 
@@ -227,8 +226,6 @@ void WindowsWebViewPrivate::destroyNativeView()
     m_guard.end();
     if (m_page && m_host)
         m_host->takeKeyboard();
-    if (m_page && m_page->empty)
-        closeLater(m_page->view);
     m_page.reset();
     m_viewExists = false;
     m_waiting.clear();
@@ -272,7 +269,6 @@ void WindowsWebViewPrivate::connectView()
         m_page->find->onResult = [this](int active, int count) { emit q_ptr->findTextResult(active, count); };
 
     on(web, &ICoreWebView2::add_NewWindowRequested, m_guard, [this](ICoreWebView2NewWindowRequestedEventArgs *args) {
-        args->put_Handled(TRUE);
         const QUrl url(textOf(args, &ICoreWebView2NewWindowRequestedEventArgs::get_Uri));
         const bool byUser = valueOf(args, &ICoreWebView2NewWindowRequestedEventArgs::get_IsUserInitiated);
         m_guard.post([this, url, byUser]() { q_ptr->emitNewWindowRequested(url, byUser); });
@@ -443,7 +439,7 @@ void WindowsWebViewPrivate::startWaitingLoad()
     if (!m_page || !m_scriptsInstalled || !m_load)
         return;
     const Load load = std::exchange(m_load, nullptr);
-    m_page->empty = false;
+    m_page->view->empty = false;
     if (!load(*m_page))
         m_page->navigation.failLoad();
 }

@@ -53,6 +53,7 @@ print(f"TOTAL {what}: {bad} bad of {runs}", flush=True)
 for line in (results / "app.log").read_text(errors="replace").splitlines():
     if "PROCESS FAILED" in line:
         print(line)
-for dump in Path(os.environ["LOCALAPPDATA"]).rglob("*.dmp"):
-    print("DUMP", dump, dump.stat().st_size)
-    shutil.copy(dump, results / dump.name)
+for data in Path(os.environ["LOCALAPPDATA"]).glob("*/WebView2/EBWebView/Crashpad"):
+    for dump in data.rglob("*.dmp"):
+        print("DUMP", dump, dump.stat().st_size)
+        shutil.copy(dump, results / dump.name)

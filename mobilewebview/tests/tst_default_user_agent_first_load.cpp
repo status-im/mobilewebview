@@ -30,7 +30,7 @@ void DefaultUserAgentFirstLoadTest::firstRequestCarriesTheOverrideBuiltFromTheDe
     QQuickWindow window;
     attachToWindow(backend, window);
 
-    QTRY_COMPARE_WITH_TIMEOUT(server.requestCount("/"), 1, 15000);
+    QTRY_COMPARE_WITH_TIMEOUT(server.requestCount("/"), 1, kTimeoutMs);
     const QByteArray agent = server.lastHeader("/", "user-agent");
     QVERIFY2(agent.endsWith(" Probe/1"), agent.constData());
     QVERIFY2(agent.contains("AppleWebKit/"), agent.constData());
