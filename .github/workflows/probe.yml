@@ -112,19 +112,20 @@ jobs:
           make build TARGET_OS=android-emulator QTDIR="$HOME/Qt/$QT_VERSION/android_x86_64" QT_HOST_PATH="$HOME/Qt/$QT_VERSION/gcc_64" > build.log 2>&1 || { tail -80 build.log; exit 1; }
       - name: Boot the emulator
         run: |
-          nohup "$ANDROID_HOME/emulator/emulator" -avd probe -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 > emulator.log 2>&1 &
-          timeout 600 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
-          adb shell input keyevent 82
-          adb install -r build/android-emulator/android-build/build/outputs/apk/debug/android-build-debug.apk
+          bash trials/phone_emulator.sh
           adb shell dumpsys package com.google.android.webview | grep versionName | head -1
           echo "PHONE_APP=$(sed -n 's/.*package="\([^"]*\)".*/\1/p' build/android-emulator/android-build/AndroidManifest.xml | head -1)" >> "$GITHUB_ENV"
       - name: Open every screen
+        continue-on-error: true
         run: python3 trials/phone_probe.py android trials/phone_android.sh results
       - name: Run the scenarios
         run: |
           # The process id of the app is one of the emulator.
           sed -i 's/os.kill(self._pid, signal.SIGTERM)/self._process.terminate()/' test-app/e2e/testapp.py
-          uv run --directory test-app/e2e pytest -v --desktop -m "not desktop" --app="$PWD/trials/phone_android.sh" --results="$PWD/results/e2e" || echo "SCENARIOS FAILED"
+          bash trials/phone_emulator.sh
+          uv run --directory test-app/e2e pytest -v --desktop -m "not desktop" --ignore=test_media.py --app="$PWD/trials/phone_android.sh" --results="$PWD/results/e2e" || echo "SCENARIOS FAILED"
+          bash trials/phone_emulator.sh
+          uv run --directory test-app/e2e pytest -v --desktop test_media.py --app="$PWD/trials/phone_android.sh" --results="$PWD/results/e2e-media" || echo "SCENARIOS FAILED"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -36,10 +36,12 @@ def rpc(method, **params):
 
 log = open(results / "app.log", "wb")
 app = subprocess.Popen(["bash", start], env=os.environ | {"MWV_AGENT_PORT": str(PORT)}, stdout=log, stderr=log)
-deadline = time.monotonic() + 180
+# The first start on a fresh simulator can take minutes.
+started = time.monotonic()
+deadline = started + 600
 while True:
     try:
-        print(ask("/health"), flush=True)
+        print(ask("/health"), f"after {time.monotonic() - started:.0f} s", flush=True)
         break
     except Exception as error:
         assert app.poll() is None and time.monotonic() < deadline, (app.poll(), error)
@@ -47,7 +49,8 @@ while True:
 
 print(json.dumps(rpc("capabilities")), flush=True)
 bad = []
-for screen in rpc("list_screens")["result"]["screens"]:
+# The emulator of Android may not live through the clip.
+for screen in sorted(rpc("list_screens")["result"]["screens"], key=lambda screen: screen["id"] == "media"):
     name = screen["id"]
     opened = rpc("open_screen", id=name)
     state = rpc("state").get("result", {})
