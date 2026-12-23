@@ -16,6 +16,8 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QPainter>
+#include <QPdfWriter>
 
 #include <memory>
 #include <vector>
@@ -1113,6 +1115,257 @@ void deaths(View &v)
     say(QStringLiteral("put_IsVisible ") + hex(v.controller->put_IsVisible(TRUE)));
 }
 
+// The binding is added to a world that exists already, so Runtime stays off.
+void lateBinding(View &v)
+{
+    scene("late binding");
+    v.loud = false;
+    quietly(v, site->url(QStringLiteral("/1")));
+    listen(v, L"Runtime.bindingCalled", [](const QJsonObject &event) {
+        say(QStringLiteral("late binding called: ") + compact(event));
+    });
+    cdp(v, L"Page.enable");
+    cdp(v, L"Page.addScriptToEvaluateOnNewDocument",
+        {{QStringLiteral("source"), QStringLiteral("(() => { let native = null; const queue = [];"
+            "Object.defineProperty(self, 'late', {configurable: true, get() { return native; }, set(f) { native = f; for (const m of queue.splice(0)) f('queued ' + m); }});"
+            "document.addEventListener('ask', e => native ? native('direct ' + e.detail) : queue.push(e.detail)); self.tag = 'bridge'; })()")},
+         {QStringLiteral("worldName"), QLatin1String("LateWorld")}});
+    const auto inWorld = [&](const char *script) {
+        const QJsonObject world = cdp(v, L"Page.createIsolatedWorld", {{QStringLiteral("frameId"), mainFrame(v)}, {QStringLiteral("worldName"), QLatin1String("LateWorld")}});
+        const QJsonObject reply = cdp(v, L"Runtime.evaluate", {{QStringLiteral("expression"), QLatin1String(script)}, {QStringLiteral("contextId"), world.value(QStringLiteral("executionContextId"))}, {QStringLiteral("returnByValue"), true}});
+        return compact(reply);
+    };
+    const auto bind = [&](const char *name) {
+        return compact(cdp(v, L"Runtime.addBinding", {{QStringLiteral("name"), QLatin1String(name)}, {QStringLiteral("executionContextName"), QLatin1String("LateWorld")}}));
+    };
+    for (int round = 0; round < 3; ++round) {
+        say(QStringLiteral("-- round %1").arg(round));
+        go(v, site->url(round == 1 ? QStringLiteral("/early?2") : QStringLiteral("/early")));
+        say(QStringLiteral("before: ") + inWorld("[self.tag, typeof late, typeof plain].join()"));
+        say(QStringLiteral("late ") + bind("late"));
+        say(QStringLiteral("plain ") + bind("plain"));
+        say(QStringLiteral("after: ") + inWorld("[typeof late, typeof plain].join()"));
+        page(v, QStringLiteral("document.dispatchEvent(new CustomEvent('ask', {detail: 'later'})); [typeof late, typeof plain].join()"));
+        settle(200);
+    }
+    say(QStringLiteral("other site: %1").arg(go(v, site->url(QStringLiteral("/early"), QStringLiteral("localhost")))));
+    say(QStringLiteral("late ") + bind("late"));
+    settle(200);
+    go(v, site->url(QStringLiteral("/early")));
+    const QJsonObject world = cdp(v, L"Page.createIsolatedWorld", {{QStringLiteral("frameId"), mainFrame(v)}, {QStringLiteral("worldName"), QLatin1String("LateWorld")}});
+    say(QStringLiteral("by id ") + compact(cdp(v, L"Runtime.addBinding", {{QStringLiteral("name"), QStringLiteral("late")}, {QStringLiteral("executionContextId"), world.value(QStringLiteral("executionContextId"))}})));
+    settle(200);
+
+    scene("the binding as soon as the frame navigated");
+    static View *current = nullptr;
+    current = &v;
+    listen(v, L"Page.frameNavigated", [](const QJsonObject &event) {
+        const QJsonObject frame = event.value(QStringLiteral("frame")).toObject();
+        say(QStringLiteral("frameNavigated parent '%1' %2").arg(frame.value(QStringLiteral("parentId")).toString(), frame.value(QStringLiteral("url")).toString()));
+        if (frame.contains(QStringLiteral("parentId")))
+            return;
+        current->web->CallDevToolsProtocolMethod(L"Runtime.addBinding", L"{\"name\":\"late\",\"executionContextName\":\"LateWorld\"}",
+            Callback<ICoreWebView2CallDevToolsProtocolMethodCompletedHandler>([](HRESULT code, LPCWSTR) -> HRESULT { say(QStringLiteral("bound ") + hex(code)); return S_OK; }).Get());
+    });
+    v.loud = true;
+    for (const char *path : {"/early", "/early?3", "/outer"}) {
+        go(v, site->url(QLatin1String(path)));
+        settle(200);
+    }
+    v.web->Reload();
+    settle(500);
+    page(v, QStringLiteral("location.hash = 'x'; history.pushState({}, '', '/pushed'); 1"));
+    settle(200);
+    v.web->NavigateToString(L"<script>document.dispatchEvent(new CustomEvent('ask', {detail: 'string'}))</script>");
+    settle(500);
+    say(compact(cdp(v, L"Page.getNavigationHistory").value(QStringLiteral("entries")).toArray().last()));
+    go(v, QStringLiteral("data:text/html,<title>d</title>x"));
+    settle(200);
+    say(compact(cdp(v, L"Page.getNavigationHistory").value(QStringLiteral("entries")).toArray().last()));
+
+    scene("chrome.webview in the bridge world");
+    ComPtr<ICoreWebView2Settings> settings;
+    v.web->get_Settings(&settings);
+    settings->put_IsWebMessageEnabled(TRUE);
+    EventRegistrationToken token = {};
+    v.web->add_WebMessageReceived(Callback<ICoreWebView2WebMessageReceivedEventHandler>([](ICoreWebView2 *, ICoreWebView2WebMessageReceivedEventArgs *args) -> HRESULT {
+        LPWSTR text = nullptr, from = nullptr;
+        args->TryGetWebMessageAsString(&text);
+        args->get_Source(&from);
+        say(QStringLiteral("web message '%1' from %2").arg(take(text), take(from)));
+        return S_OK;
+    }).Get(), &token);
+    go(v, site->url(QStringLiteral("/1")));
+    say(inWorld("[typeof chrome, typeof (self.chrome || {}).webview, typeof ((self.chrome || {}).webview || {}).postMessage].join()"));
+    say(inWorld("(() => { try { chrome.webview.postMessage('from the bridge world'); return 'sent'; } catch (e) { return String(e); } })()"));
+    settle(300);
+    settings->put_IsWebMessageEnabled(FALSE);
+    v.web->remove_WebMessageReceived(token);
+}
+
+void siteClearing(View &v)
+{
+    scene("one site with two hosts");
+    v.loud = false;
+    const QString one = QStringLiteral("one.site.localhost"), two = QStringLiteral("two.site.localhost"), other = QStringLiteral("other.localhost");
+    const auto fill = [&] {
+        for (const QString &host : {one, two, other})
+            say(QStringLiteral("%1 loaded %2, cookie ").arg(host).arg(go(v, site->url(QStringLiteral("/domain"), host))) + page(v, QStringLiteral("document.cookie + ' ' + localStorage.k")).toString());
+    };
+    const auto show = [&](const char *what) {
+        for (const QString &host : {one, two, other}) {
+            const int before = site->count("/cached.js");
+            go(v, site->url(QStringLiteral("/echo"), host));
+            say(QStringLiteral("%1: %2 cookie %3, stored %4, script fetched %5").arg(QLatin1String(what), host, QString::fromUtf8(site->header("/echo", "cookie")), page(v, QStringLiteral("String(localStorage.k)")).toString()).arg(site->count("/cached.js") - before));
+        }
+    };
+    fill();
+    show("full");
+    go(v, site->url(QStringLiteral("/echo"), one));
+    say(QStringLiteral("clearDataForOrigin ") + compact(cdp(v, L"Storage.clearDataForOrigin", {{QStringLiteral("origin"), site->url(QString(), one)}, {QStringLiteral("storageTypes"), QStringLiteral("all")}})));
+    show("after one origin");
+    const QJsonObject all = cdp(v, L"Storage.getCookies");
+    say(QStringLiteral("all cookies ") + compact(all).left(900));
+    const QJsonObject urls = cdp(v, L"Network.getCookies", {{QStringLiteral("urls"), QJsonArray{site->url(QStringLiteral("/"), one)}}});
+    say(QStringLiteral("cookies of the address ") + compact(urls).left(900));
+    for (const QJsonValue &cookie : urls.value(QStringLiteral("cookies")).toArray())
+        say(QStringLiteral("deleteCookies ") + compact(cdp(v, L"Network.deleteCookies", {{QStringLiteral("name"), cookie[QStringLiteral("name")]}, {QStringLiteral("domain"), cookie[QStringLiteral("domain")]}, {QStringLiteral("path"), cookie[QStringLiteral("path")]}})));
+    show("after its cookies");
+    v.loud = true;
+}
+
+void pdf(View &v)
+{
+    scene("pdf");
+    QTemporaryDir dir;
+    const QString path = QDir(dir.path()).canonicalPath() + QStringLiteral("/page.pdf");
+    {
+        QPdfWriter writer(path);
+        QPainter painter(&writer);
+        painter.fillRect(QRect(0, 0, writer.width(), writer.height()), QColor(0, 200, 0));
+    }
+    ComPtr<ICoreWebView2_22> web22;
+    v.web.As(&web22);
+    EventRegistrationToken token = {};
+    for (const wchar_t *filter : {L"file://*", L"chrome-extension://*", L"edge://*"})
+        say(QStringLiteral("filter ") + hex(web22->AddWebResourceRequestedFilterWithRequestSourceKinds(filter, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL, COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL)));
+    v.web->add_WebResourceRequested(Callback<ICoreWebView2WebResourceRequestedEventHandler>([](ICoreWebView2 *, ICoreWebView2WebResourceRequestedEventArgs *args) -> HRESULT {
+        ComPtr<ICoreWebView2WebResourceRequest> request;
+        COREWEBVIEW2_WEB_RESOURCE_CONTEXT context = {};
+        LPWSTR address = nullptr, method = nullptr;
+        args->get_Request(&request);
+        args->get_ResourceContext(&context);
+        request->get_Uri(&address);
+        request->get_Method(&method);
+        ComPtr<ICoreWebView2HttpRequestHeaders> headers;
+        ComPtr<ICoreWebView2HttpHeadersCollectionIterator> it;
+        request->get_Headers(&headers);
+        headers->GetIterator(&it);
+        QStringList names;
+        for (BOOL has = FALSE; SUCCEEDED(it->get_HasCurrentHeader(&has)) && has; ) {
+            LPWSTR name = nullptr, value = nullptr;
+            it->GetCurrentHeader(&name, &value);
+            names << take(name) + QLatin1Char('=') + take(value).left(30);
+            it->MoveNext(&has);
+        }
+        say(QStringLiteral("asks context %1 %2 %3 [%4]").arg(int(context)).arg(take(method), take(address), names.join(QStringLiteral("; "))));
+        return S_OK;
+    }).Get(), &token);
+    go(v, QUrl::fromLocalFile(path).toString());
+    settle(2000);
+    say(QStringLiteral("type %1").arg(compact(page(v, QStringLiteral("document.contentType + ' ' + document.body.innerHTML.slice(0, 200)")))));
+    screenshot("pdf");
+    say(QStringLiteral("colour ") + grab().pixelColor(screenPixel({300, 250})).name());
+    v.web->Reload();
+    settle(1500);
+    go(v, site->url(QStringLiteral("/1")));
+    v.web->remove_WebResourceRequested(token);
+}
+
+void parked(View &v)
+{
+    const HWND host = HWND(view->winId());
+    scene("hidden, parked, loaded, back");
+    const auto seen = [&] { return grab().pixelColor(screenPixel({100, 330})).name(); };
+    const auto paint = [&](const char *color) { page(v, QStringLiteral("document.body.style.background = '%1'; 1").arg(QLatin1String(color))); };
+    v.controller->put_IsVisible(TRUE);
+    quietly(v, site->url(QStringLiteral("/1")));
+    paint("#00c800");
+    settle(500);
+    say(QStringLiteral("shown ") + seen());
+    v.controller->put_IsVisible(FALSE);
+    v.controller->put_ParentWindow(parking);
+    settle(300);
+    say(QStringLiteral("parked ") + seen());
+    say(QStringLiteral("loaded %1, page ").arg(quietly(v, site->url(QStringLiteral("/2")))) + page(v, QStringLiteral("document.visibilityState + ' ' + innerWidth")).toString());
+    paint("#c800c8");
+    v.controller->put_ParentWindow(host);
+    v.controller->put_IsVisible(TRUE);
+    settle(700);
+    say(QStringLiteral("back ") + seen() + QStringLiteral(" ") + windowsUnder(host));
+    // The window of the host goes away under the view.
+    v.controller->put_IsVisible(FALSE);
+    HWND temporary = CreateWindowExW(0, L"MobileWebViewParking", L"", WS_POPUP, 0, 0, 100, 100, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+    v.controller->put_ParentWindow(temporary);
+    DestroyWindow(temporary);
+    settle(500);
+    say(QStringLiteral("after its window: put_ParentWindow %1, loads %2").arg(hex(v.controller->put_ParentWindow(host))).arg(quietly(v, site->url(QStringLiteral("/1")))));
+}
+
+void privateLeftovers()
+{
+    scene("private profiles after the browser process");
+    QTemporaryDir data;
+    data.setAutoRemove(false);
+    const ComPtr<ICoreWebView2Environment> before = environment;
+    if (!createEnvironment(data.path()))
+        return;
+    const auto folders = [&] {
+        return QDir(data.path() + QStringLiteral("/EBWebView")).entryList({QStringLiteral("WV2Profile*")}, QDir::Dirs).join(QLatin1Char(' '));
+    };
+    static bool exited = false;
+    ComPtr<ICoreWebView2Environment5> environment5;
+    environment.As(&environment5);
+    EventRegistrationToken token = {};
+    environment5->add_BrowserProcessExited(Callback<ICoreWebView2BrowserProcessExitedEventHandler>([](ICoreWebView2Environment *, ICoreWebView2BrowserProcessExitedEventArgs *) -> HRESULT {
+        exited = true;
+        say(QStringLiteral("browser process ended"));
+        return S_OK;
+    }).Get(), &token);
+    {
+        auto kept = createView(QStringLiteral("kept"), QStringLiteral("kept"), true, parking);
+        auto deleted = createView(QStringLiteral("deleted"), QStringLiteral("deleted"), true, parking);
+        auto closed = createView(QStringLiteral("closed"), QStringLiteral("closed then deleted"), true, parking);
+        if (!kept || !deleted || !closed)
+            return;
+        for (View *v : {kept.get(), deleted.get(), closed.get()}) {
+            v->loud = false;
+            go(*v, site->url(QStringLiteral("/login")));
+        }
+        say(folders());
+        const auto drop = [](View &v, bool closeFirst) {
+            ComPtr<ICoreWebView2_13> web13;
+            ComPtr<ICoreWebView2Profile> profile;
+            ComPtr<ICoreWebView2Profile8> profile8;
+            v.web.As(&web13);
+            web13->get_Profile(&profile);
+            profile.As(&profile8);
+            if (closeFirst)
+                v.controller->Close();
+            say(QStringLiteral("Delete %1").arg(hex(profile8->Delete())));
+        };
+        drop(*deleted, false);
+        drop(*closed, true);
+        settle(1000);
+        say(folders());
+        kept->controller->Close();
+    }
+    waitFor([] { return exited; }, 20000);
+    settle(1500);
+    say(QStringLiteral("after the process: ") + folders());
+    environment = before;
+}
+
 } // namespace
 
 int main(int argc, char **argv)
@@ -1171,6 +1424,11 @@ int main(int argc, char **argv)
     part("profiles", [&] { profilesAndClearing(*v, data.path()); });
     part("snapshots", [&] { snapshotsAndWindows(*v); });
     part("agent", [&] { userAgent(*v); });
+    part("late", [&] { lateBinding(*v); });
+    part("site", [&] { siteClearing(*v); });
+    part("pdf", [&] { pdf(*v); });
+    part("parked", [&] { parked(*v); });
+    part("leftovers", [&] { privateLeftovers(); });
     part("deaths", [&] { deaths(*v); });
     scene("end");
     v->receivers.clear();

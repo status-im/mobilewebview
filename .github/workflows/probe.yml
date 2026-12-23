@@ -50,7 +50,7 @@ jobs:
         run: |
           export PATH="$PWD/qt/$QT_VERSION/msvc2022_64/bin:$PATH"
           mkdir -p out
-          build/Release/probe.exe out 2>&1 | tee out/log.txt
+          build/Release/probe.exe out late site pdf parked leftovers 2>&1 | tee out/log.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -132,6 +132,12 @@ private:
                         page("start", "<script>window.early = [typeof window.__user, typeof window.qtbridge, typeof window.__isolated].join();"
                                       "window.trapped = false; const e = new Error('x');"
                                       "Object.defineProperty(e, 'stack', { get() { trapped = true; return ''; } }); console.debug(e);</script>"));
+        if (path.startsWith("/early"))
+            return send(socket, "200 OK", fresh,
+                        page("early", "<script>document.dispatchEvent(new CustomEvent('ask', {detail: 'early'}));</script>"));
+        if (path == "/domain")
+            return send(socket, "200 OK", fresh + "Set-Cookie: host=1; Max-Age=3600\r\nSet-Cookie: site=1; Domain=site.localhost; Max-Age=3600\r\n",
+                        page("domain", "<script src=/cached.js></script><script>localStorage.k = 'v'</script>"));
         if (path == "/csp")
             return send(socket, "200 OK", fresh + "Content-Security-Policy: default-src 'none'; script-src 'none'\r\n", page("csp"));
         if (path == "/sandboxed")
