@@ -92,6 +92,7 @@ def describe_failure(launcher: Launcher, scenario: str, with_screen: bool) -> No
         app = launcher.app()
         (folder / "state.json").write_text(json.dumps(app.state(), indent=2), encoding="utf-8")
         (folder / "events.txt").write_text("\n".join(app.events()), encoding="utf-8")
+        (folder / "requests.json").write_text(json.dumps(app.requests(""), indent=2), encoding="utf-8")
         app.call("screenshot", path=str(folder / "app.png"))
     except Exception as error:  # noqa: BLE001
         (folder / "app.txt").write_text(repr(error), encoding="utf-8")

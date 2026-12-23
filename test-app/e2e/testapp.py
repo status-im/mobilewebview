@@ -21,8 +21,8 @@ Colour = tuple[int, int, int]
 
 # The files of the test site.
 SITE_FILES = Path(__file__).parent.parent / "web" / "site"
-# The first view of an engine that was not used before can take that long.
-TIMEOUT = 30.0
+# The first view on a machine can need 20 s: the engine was never started there.
+TIMEOUT = 60.0
 # All of it has to be on the screen, also on that of a small virtual machine.
 WINDOW = {"width": 900, "height": 640}
 

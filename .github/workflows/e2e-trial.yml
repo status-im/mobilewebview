@@ -60,6 +60,11 @@ jobs:
         run: |
           cmake -S test-app -B build ${{ matrix.options }} -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
           cmake --build build --config Release --parallel
+      - name: Probe the pause
+        if: runner.os == 'macOS'
+        timeout-minutes: 12
+        continue-on-error: true
+        run: uv run --directory test-app/e2e python "$PWD/trials/pause_probe.py" "$PWD/${{ matrix.program }}"
       - name: Run the scenarios
         run: |
           for i in $(seq 1); do

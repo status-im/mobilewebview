@@ -1,7 +1,7 @@
 """The zoom factor."""
 
 import pytest
-from testapp import App, is_magenta, wait_until
+from testapp import TIMEOUT, App, is_magenta, wait_until
 
 
 def width_of_square(app: App) -> int:
@@ -10,7 +10,7 @@ def width_of_square(app: App) -> int:
     return sum(is_magenta(picture.getpixel((x, 5))) for x in range(picture.width))
 
 
-def wait_for_width(app: App, width: int, timeout: float = 30) -> None:
+def wait_for_width(app: App, width: int, timeout: float = TIMEOUT) -> None:
     wait_until(lambda: abs(width_of_square(app) - width) <= 1, f"a square {width} wide", timeout)
 
 

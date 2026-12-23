@@ -30,15 +30,16 @@ def test_dialog_of_the_app_lies_over_the_page(app: App, desktop: Desktop) -> Non
     app.open("rendering")
     app.go("/colour/ff00ff")
     app.invoke("open_dialog")
-    wait_until(lambda: app.screen["dialogOpen"], "the dialog")
+    # With the snapshot it has its final size.
+    wait_until(lambda: app.screen["snapshotReady"], "the dialog")
+
+    def page_is_seen(at: dict[str, float]) -> bool:
+        return is_magenta(desktop.colours(at, [(0.1, 0.5)])[0])
+
+    wait_until(lambda: not page_is_seen(app.call("find_item", text="Close")), "the button of the dialog on the screen")
     button = app.call("find_item", text="Close")
-
-    def page_is_seen() -> bool:
-        return is_magenta(desktop.colours(button, [(0.1, 0.5)])[0])
-
-    wait_until(lambda: not page_is_seen(), "the button of the dialog on the screen")
     app.invoke("close_dialog")
-    wait_until(page_is_seen, "the page in its place")
+    wait_until(lambda: page_is_seen(button), "the page in its place")
 
 
 def test_person_types_into_the_page_and_into_the_app(app: App, desktop: Desktop) -> None:
@@ -64,9 +65,14 @@ def test_person_types_into_the_page_and_into_the_app(app: App, desktop: Desktop)
     wait_until(lambda: text_in_page() == "page2", "more text in the page")
 
 
-def wait_for_dialog(app: App) -> None:
-    """A dialog of the engine takes the keyboard from the window. The page may stand still behind it."""
-    wait_until(lambda: not app.state()["window"]["active"], "a dialog", timeout=10)
+def click_for_dialog(app: App, desktop: Desktop, element: str, x: float) -> None:
+    """Clicks an element of /form.html that asks something, and waits for the question on the screen.
+    The page itself cannot be asked: it may stand still behind the dialog."""
+    view = app.view["place"]
+    empty = view | {"x": view["x"] + view["width"] * 0.35, "width": view["width"] * 0.6}
+    before = desktop.picture(empty)
+    desktop.click(app.place_of(element), x)
+    wait_until(lambda: desktop.picture(empty) != before, "a dialog", timeout=10)
     # It shows before it takes keys.
     time.sleep(1)
 
@@ -74,8 +80,7 @@ def wait_for_dialog(app: App) -> None:
 def test_person_answers_a_question_of_the_page(app: App, desktop: Desktop) -> None:
     app.open("navigation")
     app.go("/form.html")
-    desktop.click(app.place_of("confirm"))
-    wait_for_dialog(app)
+    click_for_dialog(app, desktop, "confirm", x=0.5)
     desktop.type("\r")
     wait_until(lambda: app.js(ANSWER) == "true", "the answer in the page", timeout=10)
 
@@ -85,7 +90,6 @@ def test_person_chooses_a_file(app: App, desktop: Desktop, tmp_path: Path) -> No
     file.write_text("chosen")
     app.open("navigation")
     app.go("/form.html")
-    desktop.click(app.place_of("file"), x=0.1)
-    wait_for_dialog(app)
+    click_for_dialog(app, desktop, "file", x=0.1)
     desktop.type(f"{file}\r")
     wait_until(lambda: app.js(ANSWER) == "chosen.txt", "the name of the file in the page", timeout=10)

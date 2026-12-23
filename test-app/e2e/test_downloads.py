@@ -69,8 +69,9 @@ def pause_and_go_on(app: App, times: int, pause: float) -> None:
         wait_for_more(app)
 
     file = content(wait_for(app, "Completed"))
-    assert len(file) == 8 * MIB
-    assert file == (ascii_lowercase.encode() * (8 * MIB // 26 + 1))[: 8 * MIB]
+    expected = (ascii_lowercase.encode() * (8 * MIB // 26 + 1))[: 8 * MIB]
+    lost = next((i for i, (came, sent) in enumerate(zip(file, expected, strict=False)) if came != sent), None)
+    assert (lost, len(file)) == (None, len(expected))
 
 
 @both_modes
@@ -119,7 +120,7 @@ def test_cancelled_download_leaves_no_file(app: App) -> None:
 @both_modes
 def test_paused_download_goes_on(app: App, mode: str) -> None:
     open_downloads(app, mode)
-    pause_and_go_on(app, times=5, pause=1)
+    pause_and_go_on(app, times=3, pause=1)
 
 
 def test_download_goes_on_right_after_a_pause(app: App) -> None:

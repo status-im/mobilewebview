@@ -194,6 +194,9 @@ void TestSite::send(QTcpSocket *socket, const Answer &answer, const QString &ran
 
     auto *step = new QTimer(socket);
     connect(step, &QTimer::timeout, socket, [socket, step, body, sent = qsizetype(0)]() mutable {
+        // A client that has paused takes nothing.
+        if (socket->bytesToWrite() > 0)
+            return;
         socket->write(body.mid(sent, kPart));
         sent += kPart;
         if (sent >= body.size()) {
