@@ -8,7 +8,7 @@ import time
 from typing import Any
 
 from PIL import Image, ImageGrab
-from testapp import Colour, pixel
+from testapp import Colour
 
 # Between two actions of a person.
 PAUSE = 0.05
@@ -68,6 +68,14 @@ elif sys.platform == "win32":
         for key in reversed(keys):
             _os.keybd_event(key, 0, 2, 0)
         time.sleep(PAUSE)
+
+
+def pixel(place: dict[str, Any], x: float, y: float, scale: float) -> tuple[int, int]:
+    """The pixel at this part of the width and height of a place."""
+    return (
+        int((place["x"] + place["width"] * x) * scale),
+        int((place["y"] + place["height"] * y) * scale),
+    )
 
 
 class Desktop:

@@ -348,6 +348,7 @@ QJsonObject AgentControl::rpcState()
     if (const QQuickWindow *window = quickWindow()) {
         QJsonObject place = placeOf(window->contentItem());
         place.insert(QStringLiteral("scale"), window->effectiveDevicePixelRatio());
+        place.insert(QStringLiteral("active"), window->isActive());
         state.insert(QStringLiteral("window"), place);
     }
     if (const auto *wv = qobject_cast<MobileWebViewBackend *>(webViewObject())) {

@@ -31,12 +31,12 @@ def test_dialog_of_the_app_lies_over_the_page(app: App, desktop: Desktop) -> Non
     app.go("/colour/ff00ff")
     app.invoke("open_dialog")
     wait_until(lambda: app.screen["dialogOpen"], "the dialog")
-    title = app.call("find_item", text="Freeze test")
+    button = app.call("find_item", text="Close")
 
     def page_is_seen() -> bool:
-        return is_magenta(desktop.colours(title, [(0.9, 0.5)])[0])
+        return is_magenta(desktop.colours(button, [(0.1, 0.5)])[0])
 
-    wait_until(lambda: not page_is_seen(), "the title of the dialog on the screen")
+    wait_until(lambda: not page_is_seen(), "the button of the dialog on the screen")
     app.invoke("close_dialog")
     wait_until(page_is_seen, "the page in its place")
 
@@ -64,11 +64,18 @@ def test_person_types_into_the_page_and_into_the_app(app: App, desktop: Desktop)
     wait_until(lambda: text_in_page() == "page2", "more text in the page")
 
 
+def wait_for_dialog(app: App) -> None:
+    """A dialog of the engine takes the keyboard from the window. The page may stand still behind it."""
+    wait_until(lambda: not app.state()["window"]["active"], "a dialog", timeout=10)
+    # It shows before it takes keys.
+    time.sleep(1)
+
+
 def test_person_answers_a_question_of_the_page(app: App, desktop: Desktop) -> None:
     app.open("navigation")
     app.go("/form.html")
     desktop.click(app.place_of("confirm"))
-    wait_until(lambda: not app.answers_scripts(), "the question", timeout=10)
+    wait_for_dialog(app)
     desktop.type("\r")
     wait_until(lambda: app.js(ANSWER) == "true", "the answer in the page", timeout=10)
 
@@ -79,8 +86,6 @@ def test_person_chooses_a_file(app: App, desktop: Desktop, tmp_path: Path) -> No
     app.open("navigation")
     app.go("/form.html")
     desktop.click(app.place_of("file"), x=0.1)
-    wait_until(lambda: not app.js("document.hasFocus()"), "the file chooser", timeout=10)
-    # The chooser is up before it takes keys.
-    time.sleep(1)
+    wait_for_dialog(app)
     desktop.type(f"{file}\r")
     wait_until(lambda: app.js(ANSWER) == "chosen.txt", "the name of the file in the page", timeout=10)

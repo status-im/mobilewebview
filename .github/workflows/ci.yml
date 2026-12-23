@@ -63,6 +63,7 @@ jobs:
           - os: macos-latest
             arch: clang_64
             has-engine: 1
+            test-app: MobileWebViewTest.app/Contents/MacOS/MobileWebViewTest
             # The oldest macOS this Qt runs on.
             options: -G Ninja -DCMAKE_OSX_DEPLOYMENT_TARGET=14.4
           - os: ubuntu-24.04
@@ -72,10 +73,12 @@ jobs:
           - os: windows-latest
             arch: win64_msvc2022_64
             has-engine: 1
+            test-app: bin/Release/MobileWebViewTest.exe
           # The static build is checked here, the shared one everywhere else.
           - os: windows-2022
             arch: win64_msvc2022_64
             has-engine: 1
+            test-app: bin/Release/MobileWebViewTest.exe
             options: -DMOBILEWEBVIEW_STATIC_LIB=ON
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
@@ -105,3 +108,19 @@ jobs:
           QT_QPA_PLATFORM: ${{ matrix.qpa }}
           MOBILEWEBVIEW_ENGINE_REQUIRED: ${{ matrix.has-engine }}
         run: ctest --test-dir build/mobilewebview -C Release --output-on-failure --no-tests=error --timeout 300
+
+      - name: Install uv
+        if: matrix.test-app
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
+      - name: Run the scenarios of the test-app
+        if: matrix.test-app
+        run: uv run --directory test-app/e2e pytest --desktop --app="$PWD/build/${{ matrix.test-app }}" --results="$PWD/e2e-results"
+
+      - name: Keep what the failed scenarios left
+        if: failure() && matrix.test-app
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-${{ matrix.os }}
+          path: e2e-results
+          if-no-files-found: ignore

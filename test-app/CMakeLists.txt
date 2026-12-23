@@ -113,6 +113,7 @@ qt_add_qml_module(MobileWebViewTest
         web/site/notes.txt
         web/site/page.pdf
         web/site/site.css
+        web/site/square.html
         web/site/windows.html
         js/test_script.js
         js/qwebchannel.js

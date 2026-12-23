@@ -8,7 +8,11 @@ macos | test_cleared_history_has_only_the_page_on_show | clearHistory() loads ab
 macos | test_page_granted_alone_reads_nothing_beside_it | a grant for one file opens the files beside it as well
 macos | test_file_does_not_open_by_its_address | loadUrl() shows a local file without a grant
 macos | test_cancelled_download_leaves_no_file | the part that had arrived stays on disk
+macos | test_download_goes_on_right_after_a_pause | half a second after a pause its end stops the transfer that goes on already
+macos | test_view_goes_on_after_its_page_has_crashed | the app does not hear of it
 macos | test_person_answers_a_question_of_the_page | confirm() answers false and asks nobody
 macos | test_person_chooses_a_file | the file chooser is cancelled at once
-macos | test_other_site_is_not_heard_after_the_app_opens_it | loadUrl() puts the site it opens in place of those given to installMessageBridge()
-windows | test_other_site_is_not_heard_after_the_app_opens_it | loadUrl() puts the site it opens in place of those given to installMessageBridge()
+macos | test_other_site_is_not_heard_after_the_app_opens_it | every site that the view shows is added to those given to installMessageBridge()
+macos | test_other_site_is_not_heard_after_a_link | every site that the view shows is added to those given to installMessageBridge()
+windows | test_other_site_is_not_heard_after_the_app_opens_it | every site that the view shows is added to those given to installMessageBridge()
+windows | test_other_site_is_not_heard_after_a_link | every site that the view shows is added to those given to installMessageBridge()

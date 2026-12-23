@@ -9,6 +9,7 @@ The repository contains:
 
 - `mobilewebview/` — reusable Qt library (`MobileWebView`)
 - `test-app/` — standalone test application that exercises the library
+- `test-app/e2e/` — scenarios that drive the test-app on a desktop, see [its README](test-app/e2e/README.md)
 - `test-app/mcp/` — MCP server so a Cursor agent can drive the test-app
 - `Makefile` — single entry point for building and running on Apple platforms and Android; Windows
   and Linux are built with CMake, see [BUILD.md](BUILD.md)
@@ -89,12 +90,12 @@ Changing either property on a live webview recreates the native view and reloads
 
 ## Agent control (test-app MCP)
 
-On macOS the test-app listens on `http://127.0.0.1:17321` (status bar shows `agent :17321`).
+The test-app listens on `http://127.0.0.1:17321` (status bar shows `agent :17321`).
 A Cursor agent can open screens, navigate, run JS, invoke harness actions, and screenshot
 via the MCP server in `test-app/mcp/`.
 
 ```bash
-./run_macos.sh          # starts app + control API
+make run TARGET_OS=macos   # starts app + control API
 # enable MCP server "mobilewebview-test-app" (see test-app/mcp/mcp.json)
 ```
 

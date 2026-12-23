@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ctypes
 import json
 import os
 import signal
@@ -37,16 +38,15 @@ def wait_until(check: Callable[[], Any], what: str, timeout: float = TIMEOUT) ->
         time.sleep(0.05)
 
 
-def pixel(place: dict[str, Any], x: float, y: float, scale: float) -> tuple[int, int]:
-    """The pixel at this part of the width and height of a place."""
-    return (
-        int((place["x"] + place["width"] * x) * scale),
-        int((place["y"] + place["height"] * y) * scale),
-    )
+def free_port() -> int:
+    """A port where nothing listens."""
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
 
 
 def is_magenta(colour: Colour) -> bool:
-    """Whether this is the page /colour/ff00ff, as a screen shows it."""
+    """Whether this is #ff00ff, as a screen shows it."""
     red, green, blue = colour
     return red > 180 and green < 90 and blue > 180
 
@@ -55,9 +55,8 @@ class App:
     """A running test-app. In the foreground it takes the keyboard from whoever uses the machine."""
 
     def __init__(self, program: Path, log: Path, in_foreground: bool) -> None:
-        with socket.socket() as probe:
-            probe.bind(("127.0.0.1", 0))
-            port = probe.getsockname()[1]
+        self.log = log
+        port = free_port()
         self._address = f"http://127.0.0.1:{port}"
         settings = {"MWV_AGENT_PORT": str(port), "QT_FORCE_STDERR_LOGGING": "1"}
         command = [str(program)]
@@ -161,14 +160,21 @@ class App:
         """The signals of all views, see viewjournal.h."""
         return self.call("events", **{"from": since})["events"]
 
-    def colour(self, place: dict[str, Any], x: float = 0.5, y: float = 0.5) -> Colour:
-        """What the window shows in a place. The app makes the picture, not the screen."""
+    def picture(self, place: dict[str, Any]) -> Image.Image:
+        """What the window shows in a place, in its own size. The app makes it, not the screen."""
         window = self.state()["window"]
         path = self.log.with_name("window.png")
         self.call("screenshot", path=str(path))
-        inside = place | {"x": place["x"] - window["x"], "y": place["y"] - window["y"]}
-        with Image.open(path) as picture:
-            return picture.convert("RGB").getpixel(pixel(inside, x, y, window["scale"]))
+        left, top = place["x"] - window["x"], place["y"] - window["y"]
+        box = [left, top, left + place["width"], top + place["height"]]
+        with Image.open(path) as whole:
+            part = whole.convert("RGB").crop([round(edge * window["scale"]) for edge in box])
+        return part.resize((round(place["width"]), round(place["height"])), Image.Resampling.NEAREST)
+
+    def colour(self, place: dict[str, Any]) -> Colour:
+        """What the window shows in the middle of a place."""
+        picture = self.picture(place)
+        return picture.getpixel((picture.width // 2, picture.height // 2))
 
     # Pages
 
@@ -181,9 +187,26 @@ class App:
         """Opens an address, a path is one of the test site."""
         self.load("navigate", url=address if "://" in address else self.site + address)
 
-    def answers_scripts(self) -> bool:
-        """False while the page stands still, as it does behind a dialog of its own."""
-        return self._request("/rpc", {"method": "eval_js", "params": {"script": "1", "timeoutMs": 500}})["ok"]
+    def end_renderers(self) -> None:
+        """Ends the processes that run the pages of this app, as a crash does."""
+        if sys.platform == "darwin":
+            # They are children of launchd, which knows who they work for.
+            owner_of = ctypes.CDLL(None).responsibility_get_pid_responsible_for_pid
+            found = subprocess.run(
+                ["pgrep", "-f", "com.apple.WebKit.WebContent"], capture_output=True, text=True, check=False
+            )
+            for pid in map(int, found.stdout.split()):
+                if owner_of(pid) == self._pid:
+                    os.kill(pid, signal.SIGKILL)
+        else:
+            script = f"""
+                $all = Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'"
+                $engine = $all | Where-Object ParentProcessId -eq {self._pid}
+                $all | Where-Object {{ $_.ParentProcessId -in $engine.ProcessId -and
+                    $_.CommandLine -match '--type=renderer' }} |
+                    ForEach-Object {{ Stop-Process -Force -Id $_.ProcessId }}
+            """
+            subprocess.run(["powershell", "-NoProfile", "-Command", script], check=True)
 
     def js(self, expression: str) -> Any:
         """The value of an expression in the page."""

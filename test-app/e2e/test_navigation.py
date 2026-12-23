@@ -1,10 +1,7 @@
 """Loads, the address, the title, the icon, the history."""
 
 import pytest
-from testapp import App, wait_until
-
-# Nothing listens there.
-CLOSED_PORT = "http://127.0.0.1:1/"
+from testapp import App, free_port, wait_until
 
 
 def test_page_opens(app: App) -> None:
@@ -24,7 +21,9 @@ def test_load_reports_its_progress(app: App) -> None:
     before = len(app.events())
     app.go("/page/One")
 
-    progress = [int(line.rpartition(" = ")[2]) for line in app.events(before) if " loadProgress = " in line]
+    events = app.events(before)
+    start = next(i for i, event in enumerate(events) if event.endswith(" loading = true"))
+    progress = [int(event.rpartition(" = ")[2]) for event in events[start:] if " loadProgress = " in event]
     assert progress == sorted(progress)
     assert progress[-1] == 100
 
@@ -45,11 +44,26 @@ def test_address_is_where_a_redirect_led(app: App) -> None:
 def test_view_goes_on_after_a_page_that_does_not_open(app: App) -> None:
     app.open("navigation")
     with pytest.raises(AssertionError, match="the page did not load"):
-        app.go(CLOSED_PORT)
+        app.go(f"http://127.0.0.1:{free_port()}/")
     assert not app.view["loaded"] and not app.view["loading"]
 
     app.go("/page/One")
     assert app.view["title"] == "One"
+
+
+def test_view_goes_on_after_its_page_has_crashed(app: App) -> None:
+    app.open("navigation")
+    app.go("/page/One")
+    before = len(app.events())
+    app.end_renderers()
+    wait_until(
+        lambda: any(" renderProcessGone(true" in event for event in app.events(before)),
+        "the app to hear of it",
+        timeout=10,
+    )
+
+    app.load("reload")
+    assert app.js("document.title") == "One"
 
 
 def test_load_can_be_stopped(app: App) -> None:
