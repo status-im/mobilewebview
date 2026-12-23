@@ -2,7 +2,6 @@
 #include "MobileWebView/mobilewebviewcapabilities.h"
 #include "../common/mobilewebviewbackend_p.h"
 #include "../common/inlinedownloadcodec.h"
-#include "../common/inlinedownloadmessage.h"
 #include "../common/origin_utils.h"
 #include "../common/focus_policy.h"
 #include "../common/userscript_utils.h"
@@ -17,6 +16,8 @@
 #include <QFile>
 #include <QGuiApplication>
 #include <QHash>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QJniObject>
 #include <QJniEnvironment>
 #include <QtMath>
@@ -859,6 +860,10 @@ bool AndroidWebViewPrivate::installBridgeImpl(const QString &ns, const QStringLi
     if (bootstrapBridgeFile.open(QIODevice::ReadOnly | QIODevice::Text)) {
         bootstrapBridgeScript = QString::fromUtf8(bootstrapBridgeFile.readAll());
         bootstrapBridgeScript.replace(QStringLiteral("%INVOKE_KEY%"), invokeKey);
+        const QJsonArray listed = QJsonArray::fromStringList(m_allowedOrigins);
+        bootstrapBridgeScript.replace(QStringLiteral("%ORIGINS%"), keepsPagesOut()
+            ? QString::fromUtf8(QJsonDocument(listed).toJson(QJsonDocument::Compact))
+            : QStringLiteral("null"));
         bootstrapBridgeFile.close();
     } else {
         qWarning() << "AndroidWebViewPrivate: Failed to load bootstrap_bridge_android.js";
@@ -981,14 +986,16 @@ void AndroidWebViewPrivate::postMessageToJavaScript(const QString &json)
     }
 
     jstring jJson = env->NewStringUTF(json.toUtf8().constData());
+    jstring jRecipient = env->NewStringUTF(messageRecipient().toUtf8().constData());
     jmethodID method = env->GetMethodID(m_webViewClass, "postMessageToJavaScript",
-        "(Ljava/lang/String;)V");
+        "(Ljava/lang/String;Ljava/lang/String;)V");
     
     if (method) {
-        env->CallVoidMethod(m_webViewObject, method, jJson);
+        env->CallVoidMethod(m_webViewObject, method, jJson, jRecipient);
     }
 
     env->DeleteLocalRef(jJson);
+    env->DeleteLocalRef(jRecipient);
 
     clearJniExceptionIfAny(env);
 }
@@ -1322,9 +1329,7 @@ void AndroidWebViewPrivate::onClearCompleted(quint64 requestId)
 // Callback handlers
 void AndroidWebViewPrivate::onWebMessageReceived(const QString &message, const QString &origin, bool isMainFrame)
 {
-    if (MobileWebView::tryHandleInlineDownloadMessage(q_ptr, message))
-        return;
-    emit q_ptr->webMessageReceived(message, origin, isMainFrame);
+    onPageMessage(message, origin, isMainFrame);
 }
 
 void AndroidWebViewPrivate::onLinkLongPressedPx(const QUrl &linkUrl, const QUrl &imageUrl,

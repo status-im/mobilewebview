@@ -1,5 +1,6 @@
 #include <QtTest/QtTest>
 
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QVariant>
 
@@ -13,6 +14,8 @@ class UserScriptsManagerTest : public QObject
 
 private slots:
     void installBridgeAndEvaluateAndPost();
+    void messageReachesOnlyItsRecipient_data();
+    void messageReachesOnlyItsRecipient();
     void nullWebViewBranches();
 };
 
@@ -74,6 +77,46 @@ void UserScriptsManagerTest::installBridgeAndEvaluateAndPost()
 
     [webView release];
     [cfg release];
+}
+
+void UserScriptsManagerTest::messageReachesOnlyItsRecipient_data()
+{
+    QTest::addColumn<QString>("recipient");
+    QTest::addColumn<QString>("got");
+
+    QTest::newRow("any page") << QString() << QStringLiteral("hello");
+    QTest::newRow("this page") << QStringLiteral("https://listed.example") << QStringLiteral("hello");
+    QTest::newRow("another page") << QStringLiteral("https://other.example") << QStringLiteral("nothing");
+    QTest::newRow("a file") << QStringLiteral("file://") << QStringLiteral("nothing");
+}
+
+void UserScriptsManagerTest::messageReachesOnlyItsRecipient()
+{
+    QFETCH(QString, recipient);
+    QFETCH(QString, got);
+
+    WKWebView *webView = [[WKWebView alloc] initWithFrame:CGRectZero];
+    const auto release = qScopeGuard([webView]() { [webView release]; });
+    UserScriptsManager manager(webView, nullptr);
+    QVERIFY(manager.installMessageBridge(QStringLiteral("qt"), {QStringLiteral("*")}, QStringLiteral("key")));
+    const auto shown = [&manager]() {
+        QString value;
+        bool answered = false;
+        manager.evaluateJavaScript(QStringLiteral("document.documentElement.dataset.got"),
+                                   [&](id result, NSError *) {
+            value = QString::fromNSString((NSString *)result);
+            answered = true;
+        });
+        return QTest::qWaitFor([&answered]() { return answered; }) ? value : QString();
+    };
+
+    [webView loadHTMLString:@"<script>const shown = document.documentElement.dataset; shown.got = 'nothing';"
+                             "qt.webChannelTransport.onmessage = event => shown.got = event.data;</script>"
+                    baseURL:[NSURL URLWithString:@"https://listed.example/"]];
+    QTRY_COMPARE_WITH_TIMEOUT(shown(), QStringLiteral("nothing"), 10000);
+
+    manager.postMessageToJavaScript(QStringLiteral("hello"), recipient);
+    QCOMPARE(shown(), got);
 }
 
 void UserScriptsManagerTest::nullWebViewBranches()
