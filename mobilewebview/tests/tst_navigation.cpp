@@ -37,6 +37,7 @@ private slots:
     void stepsOfTheOldPageDoNotEndALoad();
     void addressOnShowIsLoadedAgain_data();
     void addressOnShowIsLoadedAgain();
+    void addressMayBeLoadedAgainWhileItLoads();
     void urlFollowsTheNavigationsOfThePage();
     void urlIsWhereARedirectLed();
     void urlFollowsPushState();
@@ -253,6 +254,27 @@ void NavigationTest::addressOnShowIsLoadedAgain()
     QVERIFY(loadUrl(backend, server.url(path)));
     QCOMPARE(server.requestCount("/"), 2);
     QCOMPARE(backend.url(), server.url(path));
+}
+
+void NavigationTest::addressMayBeLoadedAgainWhileItLoads()
+{
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    attachToWindow(backend, window);
+    PageServer server;
+    server.setPage("/", "page");
+    server.hold("/next");
+    QVERIFY(loadUrl(backend, server.url("/")));
+
+    backend.loadUrl(server.url("/next"));
+    QTRY_COMPARE_WITH_TIMEOUT(server.requestCount("/next"), 1, kTimeoutMs);
+    backend.loadUrl(server.url("/next"));
+    QTest::qWait(300);
+    server.setPage("/next", "<title>Next</title>");
+    QTRY_VERIFY_WITH_TIMEOUT(!backend.loading(), kTimeoutMs);
+    QVERIFY(backend.loaded());
+    QCOMPARE(backend.url(), server.url("/next"));
+    QCOMPARE(backend.title(), QStringLiteral("Next"));
 }
 
 void NavigationTest::urlIsWhereARedirectLed()

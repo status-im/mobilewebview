@@ -53,7 +53,7 @@ public:
     int transfers = 0; // running now
     QHash<int, QPointer<QTcpSocket>> stopped; // by number, the first one is 1
     int stopOf(int transfer) const { return (size / (transfer + 1) / kPart + 1) * kPart; }
-    bool held = false; // what goes on after a break sends a part and waits
+    bool held = false; // a transfer sends a part and waits
 
 private:
     static constexpr int kPart = 32 * 1024;
@@ -93,7 +93,7 @@ private:
         const bool willBreak = breaks == Always || (breaks == Once && first == 0);
         const bool willStop = breaks == WhenTold && first == 0;
         connect(step, &QTimer::timeout, socket, [this, socket, step, first, sent, transfer, willBreak, willStop, bytes = content(transfer)]() {
-            if (held && first > 0 && *sent > first)
+            if (held && *sent > first)
                 return;
             if (willStop && *sent == stopOf(transfer)) {
                 step->stop();
@@ -202,7 +202,6 @@ private slots:
     void brokenTransfersOfOneAddressStayApart();
     void runningDownloadEndsWithTheView();
     void everyDownloadOfAScriptIsAsked();
-    void everyNewDownloadEnds();
 };
 
 void DownloadsTest::attachmentIsSavedWhereTheHostSays()
@@ -390,6 +389,7 @@ void DownloadsTest::pausedDownloadGoesOn()
     QFETCH(bool, serverLeaves);
     Browser browser;
     SlowFile slow(2 * 1024 * 1024);
+    slow.held = true;
     QVERIFY(browser.showPage());
     browser.startDownload(slow.url(), byPage);
     QTRY_VERIFY_WITH_TIMEOUT(browser.download, kTimeoutMs);
@@ -400,6 +400,7 @@ void DownloadsTest::pausedDownloadGoesOn()
 
     browser.download->pause();
     QVERIFY(browser.download->isPaused());
+    slow.held = false;
     QTest::qWait(3000); // the server is done long before
     QCOMPARE(browser.end, State::Requested);
     QVERIFY(browser.download->isPaused());
@@ -500,7 +501,6 @@ void DownloadsTest::brokenTransfersOfOneAddressStayApart()
     Browser browser;
     SlowFile slow(1024 * 1024);
     slow.breaks = SlowFile::WhenTold;
-    slow.held = true;
     QVERIFY(browser.showPage());
     const QStringList paths{browser.path(QStringLiteral("first.bin")), browser.path(QStringLiteral("second.bin"))};
     QList<QPointer<MobileWebViewDownload>> downloads;
@@ -512,6 +512,7 @@ void DownloadsTest::brokenTransfersOfOneAddressStayApart()
     }
     QTRY_COMPARE_WITH_TIMEOUT(slow.stopped.size(), 2, kTimeoutMs);
 
+    slow.held = true;
     const auto endedOrGoesOn = [&](int transfer) {
         const MobileWebViewDownload *download = downloads.at(transfer - 1);
         return !download || download->state() == State::Interrupted
@@ -527,8 +528,6 @@ void DownloadsTest::brokenTransfersOfOneAddressStayApart()
 
     QTRY_COMPARE_WITH_TIMEOUT(browser.ends.size(), 2, kTimeoutMs);
     const State end = slow.requests > 2 ? State::Completed : State::Interrupted;
-    qWarning("ENDS %s: completed %d, requests %d%s", oneGoesOn ? "apart" : "at once", int(browser.ends.count(State::Completed)), int(slow.requests),
-             slow.requests > 2 && !browser.ends.contains(State::Completed) ? " WEIRD" : "");
     if (oneGoesOn)
         QCOMPARE(browser.ends.count(end), 2);
     if (end == State::Completed) {
@@ -585,61 +584,6 @@ void DownloadsTest::everyDownloadOfAScriptIsAsked()
         ++asked;
         QTRY_COMPARE_WITH_TIMEOUT(browser.requests, asked, kTimeoutMs);
     }
-}
-
-// Only for the trials: a file starts within milliseconds of the break of another one.
-void DownloadsTest::everyNewDownloadEnds()
-{
-    if (!qEnvironmentVariableIsSet("MWV_TRACE"))
-        QSKIP("Only for the repeats");
-    Browser browser;
-    QVERIFY(browser.showPage());
-    int mixed = 0, silent = 0, lost = 0, forgotten = 0;
-    for (int round = 0; round < 24; ++round) {
-        SlowFile slow(256 * 1024);
-        slow.breaks = SlowFile::WhenTold;
-        const int before = browser.requests;
-        browser.startDownload(slow.url(), true);
-        QTRY_COMPARE_WITH_TIMEOUT(browser.requests, before + 1, kTimeoutMs);
-        QPointer<MobileWebViewDownload> first = browser.download;
-        State firstEnd = State::Requested;
-        connect(first, &MobileWebViewDownload::finished, this, [&firstEnd, first]() { firstEnd = first->state(); });
-        first->accept(browser.path(QStringLiteral("%1 first").arg(round)));
-        QTRY_COMPARE_WITH_TIMEOUT(slow.stopped.size(), 1, kTimeoutMs);
-        slow.breaks = SlowFile::Never;
-
-        browser.startDownload(slow.url(), true);
-        QElapsedTimer asked;
-        asked.start();
-        while (slow.requests < 2 && asked.elapsed() < 5000)
-            QCoreApplication::processEvents(QEventLoop::AllEvents, 1);
-        QTimer::singleShot(round % 12 * 3, Qt::PreciseTimer, &slow, [&slow]() { slow.breakOff(1); });
-        QTRY_COMPARE_WITH_TIMEOUT(browser.requests, before + 2, kTimeoutMs);
-        QPointer<MobileWebViewDownload> second = browser.download;
-        State end = second ? State::Requested : State::Interrupted; // it may be over already
-        if (second)
-            connect(second, &MobileWebViewDownload::finished, this, [&end, second]() { end = second->state(); });
-        if (second && second->state() == State::Requested)
-            second->accept(browser.path(QStringLiteral("%1 second").arg(round)));
-        QElapsedTimer waited;
-        waited.start();
-        while (end == State::Requested && waited.elapsed() < 4000)
-            QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
-        mixed += end != State::Completed;
-        silent += end == State::Requested;
-        while (firstEnd == State::Requested && waited.elapsed() < 45000)
-            QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
-        lost += waited.elapsed() > 10000;
-        forgotten += firstEnd == State::Requested;
-        if (first)
-            first->cancel();
-        if (second)
-            second->cancel();
-        QTest::qWait(50);
-    }
-    qWarning("MIXED %d of 24 rounds, silent %d; the other one was lost %d times, and without an end %d", mixed, silent, lost, forgotten);
-    QCOMPARE(silent, 0);
-    QCOMPARE(forgotten, 0);
 }
 
 QTEST_MAIN(DownloadsTest)

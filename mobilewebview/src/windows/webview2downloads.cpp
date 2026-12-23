@@ -283,8 +283,7 @@ void WebView2Downloads::follow(quint64 id, ICoreWebView2DownloadOperation *opera
     on(operation, &ICoreWebView2DownloadOperation::add_StateChanged, m_guard, [this, id](IUnknown *) {
         m_guard.post([this, id]() { onStateChanged(id); });
     });
-    if (qEnvironmentVariable("MWV_VARIANT") != QLatin1String("deaf"))
-        m_guard.post([this, id]() { onStateChanged(id); }); // it may have ended meanwhile
+    m_guard.post([this, id]() { onStateChanged(id); }); // it may have ended meanwhile
     if (!m_look.isActive())
         m_look.start(kLookMs);
 }

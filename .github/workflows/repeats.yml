@@ -45,7 +45,7 @@ jobs:
           cmake -S test-app -B build -DMOBILEWEBVIEW_STATIC_LIB=ON -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
           cmake --build build --config Release --parallel
           mkdir bin
-          for test in tst_view tst_downloads tst_windows_data tst_windows_processes; do
+          for test in tst_view tst_navigation tst_downloads tst_storage_profiles tst_windows_data tst_windows_processes; do
             cp "$(find build -name $test.exe | head -1)" bin/
           done
       - uses: actions/upload-artifact@v4
@@ -60,22 +60,22 @@ jobs:
       max-parallel: 8
       matrix:
         include:
-          - { name: "html", variant: "", os: windows-2022, show: 1, run: "1 tst_view reloadShowsTheHtmlAgain" }
-          - { name: "html, https is another address", variant: "httpsisother", os: windows-2022, show: 1, run: "1 tst_view reloadShowsTheHtmlAgain" }
-          - { name: "mixed", variant: "", os: windows-2022, show: 0, run: "4 tst_downloads everyNewDownloadEnds" }
-          - { name: "mixed and deaf", variant: "deaf", os: windows-2022, show: 0, run: "3 tst_downloads everyNewDownloadEnds" }
-          - { name: "mixed on latest", variant: "", os: windows-latest, show: 0, run: "4 tst_downloads everyNewDownloadEnds" }
-          - { name: "at once", variant: "", os: windows-2022, show: 0, run: "60 tst_downloads 'brokenTransfersOfOneAddressStayApart:at once'" }
-          - { name: "at once on latest 1", variant: "", os: windows-latest, show: 0, run: "60 tst_downloads 'brokenTransfersOfOneAddressStayApart:at once'" }
-          - { name: "at once on latest 2", variant: "", os: windows-latest, show: 0, run: "60 tst_downloads 'brokenTransfersOfOneAddressStayApart:at once'" }
-          - { name: "at once on latest 3", variant: "", os: windows-latest, show: 0, run: "60 tst_downloads 'brokenTransfersOfOneAddressStayApart:at once'" }
-          - { name: "downloads", variant: "", os: windows-2022, show: 0, run: "15 tst_downloads brokenTransferIsInterrupted transferThatBreaksOnceEnds transferMayBreakBeforeTheHostAnswers brokenTransfersOfOneAddressStayApart pausedDownloadGoesOn runningDownloadEndsWithTheView everyDownloadOfAScriptIsAsked" }
-          - { name: "downloads on latest", variant: "", os: windows-latest, show: 0, run: "15 tst_downloads brokenTransferIsInterrupted transferThatBreaksOnceEnds transferMayBreakBeforeTheHostAnswers brokenTransfersOfOneAddressStayApart pausedDownloadGoesOn runningDownloadEndsWithTheView everyDownloadOfAScriptIsAsked" }
-          - { name: "data", variant: "", os: windows-2022, show: 0, run: "20 tst_windows_data" }
-          - { name: "data on latest", variant: "", os: windows-latest, show: 0, run: "20 tst_windows_data" }
-          - { name: "processes", variant: "", os: windows-2022, show: 0, run: "15 tst_windows_processes" }
-          - { name: "processes on latest", variant: "", os: windows-latest, show: 0, run: "15 tst_windows_processes" }
-          - { name: "view", variant: "", os: windows-2022, show: 0, run: "10 tst_view" }
+          - { name: "taken, closes at once", variant: "takenclosesatonce", os: windows-2022, show: 0, run: "12 tst_windows_processes 'viewsMayCloseAsSoonAsTheyComeUp:before its first page'" }
+          - { name: "taken", variant: "", os: windows-2022, show: 0, run: "20 tst_windows_processes 'viewsMayCloseAsSoonAsTheyComeUp:before its first page'" }
+          - { name: "free, closes at once", variant: "now", os: windows-2022, show: 0, run: "6 tst_windows_processes 'viewsMayCloseAsSoonAsTheyComeUp:before the host has it'" }
+          - { name: "free", variant: "", os: windows-2022, show: 0, run: "20 tst_windows_processes 'viewsMayCloseAsSoonAsTheyComeUp:before the host has it'" }
+          - { name: "html once", variant: "htmlonce", os: windows-2022, show: 1, run: "2 tst_view htmlWinsOverTheLoadBefore" }
+          - { name: "html once on latest", variant: "htmlonce", os: windows-latest, show: 1, run: "2 tst_view htmlWinsOverTheLoadBefore" }
+          - { name: "html wins", variant: "", os: windows-2022, show: 0, run: "10 tst_view htmlWinsOverTheLoadBefore" }
+          - { name: "html wins on latest", variant: "", os: windows-latest, show: 0, run: "10 tst_view htmlWinsOverTheLoadBefore" }
+          - { name: "again while it loads", variant: "", os: windows-2022, show: 1, run: "2 tst_navigation addressMayBeLoadedAgainWhileItLoads" }
+          - { name: "again while it loads on latest", variant: "", os: windows-latest, show: 1, run: "2 tst_navigation addressMayBeLoadedAgainWhileItLoads" }
+          - { name: "pause", variant: "", os: windows-2022, show: 0, run: "20 tst_downloads pausedDownloadGoesOn" }
+          - { name: "pause on latest", variant: "", os: windows-latest, show: 0, run: "20 tst_downloads pausedDownloadGoesOn" }
+          - { name: "store", variant: "", os: windows-2022, show: 0, run: "30 tst_storage_profiles" }
+          - { name: "processes", variant: "", os: windows-2022, show: 0, run: "8 tst_windows_processes" }
+          - { name: "processes on latest", variant: "", os: windows-latest, show: 0, run: "8 tst_windows_processes" }
+          - { name: "data", variant: "", os: windows-2022, show: 0, run: "12 tst_windows_data" }
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 28

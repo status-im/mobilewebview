@@ -53,6 +53,7 @@ struct Page
     WebView2Navigation navigation;
     WebView2Downloads downloads;
     std::unique_ptr<WebView2Find> find;
+    bool empty = true; // until the first load
     int snapshots = 0; // being taken
 };
 
@@ -235,6 +236,8 @@ void WindowsWebViewPrivate::destroyNativeView()
     m_guard.end();
     if (m_page && m_host)
         m_host->takeKeyboard();
+    if (m_page && m_page->empty && qEnvironmentVariable("MWV_VARIANT") != QLatin1String("takenclosesatonce"))
+        closeLater(m_page->view);
     m_page.reset();
     m_viewExists = false;
     m_waiting.clear();
@@ -455,6 +458,7 @@ void WindowsWebViewPrivate::startWaitingLoad()
     if (!m_page || !m_scriptsInstalled || !m_load)
         return;
     const Load load = std::exchange(m_load, nullptr);
+    m_page->empty = false;
     if (!load(*m_page))
         m_page->navigation.failLoad();
 }

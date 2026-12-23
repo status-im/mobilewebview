@@ -62,20 +62,6 @@ HRESULT fill(WebView2View &view, ICoreWebView2Controller *controller)
     return code;
 }
 
-// A view that closes right after it came up can end the engine, and every other
-// view with it: seen on Runtime 131.
-void closeLater(const std::shared_ptr<WebView2View> &view)
-{
-    static std::deque<std::shared_ptr<WebView2View>> views;
-    static const bool closedAtExit = [] {
-        qAddPostRoutine([] { views.clear(); });
-        return true;
-    }();
-    Q_UNUSED(closedAtExit)
-    views.push_back(view);
-    QTimer::singleShot(kUnusedViewLifeMs, QCoreApplication::instance(), [] { views.pop_front(); });
-}
-
 // Answers from the event loop: a host may not run in a callback of WebView2.
 Ready onEventLoop(Ready ready)
 {
@@ -83,7 +69,7 @@ Ready onEventLoop(Ready ready)
         if (QObject *loop = QCoreApplication::instance()) {
             QMetaObject::invokeMethod(loop, [ready, code, view]() {
                 ready(code, SUCCEEDED(code) ? view : nullptr);
-                if (view.use_count() == 1)
+                if (view.use_count() == 1 && view->controller)
                     closeLater(view); // nobody took it
             }, Qt::QueuedConnection);
         }
@@ -163,6 +149,20 @@ WebView2View::~WebView2View()
         profile->Delete();
     }
     controller->Close();
+}
+
+void closeLater(const std::shared_ptr<WebView2View> &view)
+{
+    static std::deque<std::shared_ptr<WebView2View>> views;
+    static const bool closedAtExit = [] {
+        qAddPostRoutine([] { views.clear(); });
+        return true;
+    }();
+    Q_UNUSED(closedAtExit)
+    view->controller->put_IsVisible(FALSE);
+    view->controller->put_ParentWindow(parkingWindow());
+    views.push_back(view);
+    QTimer::singleShot(kUnusedViewLifeMs, QCoreApplication::instance(), [] { views.pop_front(); });
 }
 
 void createWebView2(const WebView2Profile &profile, Ready ready)

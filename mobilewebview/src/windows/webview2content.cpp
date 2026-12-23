@@ -118,18 +118,17 @@ bool WebView2Content::isHtmlAddress(const QString &address) const
 
 bool WebView2Content::mayGoTo(const QString &address, COREWEBVIEW2_NAVIGATION_KIND kind, bool redirected)
 {
-    if (redirected && m_htmlIsNext && qEnvironmentVariable("MWV_VARIANT") != QLatin1String("httpsisother")) {
-        // In a private view older Runtimes make https of http before they ask.
+    // In a private view older Runtimes make https of http before they ask.
+    const bool htmlGoesOn = redirected && m_htmlIsNext;
+    if (htmlGoesOn)
         m_htmlUrl.setScheme(QStringLiteral("https"));
-        m_htmlIsNext = isHtmlAddress(address);
-        return true;
-    }
     m_htmlIsNext = false;
     if (isHtmlAddress(address)) {
         // A reload and a step in the history lead to the HTML again, a link to
         // the same address leads to the server.
-        m_htmlIsNext = m_htmlStarts || kind != COREWEBVIEW2_NAVIGATION_KIND_NEW_DOCUMENT;
-        m_htmlStarts = false;
+        m_htmlIsNext = htmlGoesOn || m_htmlStarts || kind != COREWEBVIEW2_NAVIGATION_KIND_NEW_DOCUMENT;
+        if (qEnvironmentVariable("MWV_VARIANT") == QLatin1String("htmlonce"))
+            m_htmlStarts = false;
         if (!m_htmlIsNext)
             m_htmlUrl.clear();
     }

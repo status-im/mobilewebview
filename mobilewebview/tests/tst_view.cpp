@@ -30,6 +30,8 @@ private slots:
     void htmlTakesThePlaceOfThePageAtItsAddress();
     void addressOfHtmlStillLeadsToTheServer();
     void htmlComesBeforeAServiceWorker();
+    void htmlWinsOverTheLoadBefore_data();
+    void htmlWinsOverTheLoadBefore();
     void reloadShowsTheHtmlAgain_data();
     void reloadShowsTheHtmlAgain();
     void errorPageOfTheServerIsShown();
@@ -346,6 +348,40 @@ void ViewTest::htmlComesBeforeAServiceWorker()
     QTRY_COMPARE_WITH_TIMEOUT(backend.title(), QStringLiteral("ready"), kTimeoutMs);
 
     QVERIFY(loadHtml(backend, QStringLiteral("from the host"), server.url("/page")));
+    QCOMPARE(shownText(backend), QStringLiteral("from the host"));
+}
+
+void ViewTest::htmlWinsOverTheLoadBefore_data()
+{
+    QTest::addColumn<bool>("html");
+    QTest::addColumn<bool>("onItsWay");
+    QTest::newRow("of its address") << false << false;
+    QTest::newRow("of its address, on its way") << false << true;
+    QTest::newRow("of other HTML") << true << false;
+}
+
+void ViewTest::htmlWinsOverTheLoadBefore()
+{
+    QFETCH(bool, html);
+    QFETCH(bool, onItsWay);
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    attachToWindow(backend, window);
+    PageServer server;
+    server.setPage("/", "first");
+    server.hold("/page");
+    QVERIFY(loadUrl(backend, server.url("/")));
+
+    if (html)
+        backend.loadHtml(QStringLiteral("other"), server.url("/page"));
+    else
+        backend.loadUrl(server.url("/page"));
+    if (onItsWay)
+        QTRY_COMPARE_WITH_TIMEOUT(server.requestCount("/page"), 1, kTimeoutMs);
+    backend.loadHtml(QStringLiteral("from the host"), server.url("/page"));
+    QTest::qWait(300);
+    server.setPage("/page", "from the server");
+    QTRY_VERIFY_WITH_TIMEOUT(!backend.loading(), kTimeoutMs);
     QCOMPARE(shownText(backend), QStringLiteral("from the host"));
 }
 

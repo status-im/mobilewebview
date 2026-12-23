@@ -1,3 +1,8 @@
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+
 #include "enginetest.h"
 
 #include "MobileWebView/mobilewebviewdownload.h"
@@ -23,6 +28,7 @@ private slots:
     void lostEngineClearsNothing();
     void nothingBreaksWhileTheEngineEnds();
     void lostPrivateViewTakesOnlyItsFolder();
+    void viewsMayCloseAsSoonAsTheyComeUp_data();
     void viewsMayCloseAsSoonAsTheyComeUp();
 };
 
@@ -219,16 +225,26 @@ void WindowsProcessesTest::lostPrivateViewTakesOnlyItsFolder()
     QVERIFY(kept.exists());
 }
 
+void WindowsProcessesTest::viewsMayCloseAsSoonAsTheyComeUp_data()
+{
+    QTest::addColumn<bool>("inTheWindow");
+    QTest::newRow("before the host has it") << false;
+    QTest::newRow("before its first page") << true;
+}
+
 void WindowsProcessesTest::viewsMayCloseAsSoonAsTheyComeUp()
 {
+    QFETCH(bool, inTheWindow);
     Shown other;
     QVERIFY(other.ready);
     QQuickWindow window;
     for (int i = 0; i < 20; ++i) {
         {
             MobileWebViewBackend dropped;
-            dropped.setStorageName(QStringLiteral("dropped %1").arg(i));
+            dropped.setStorageName(QStringLiteral("dropped"));
             attachToWindow(dropped, window);
+            if (inTheWindow)
+                QTRY_VERIFY_WITH_TIMEOUT(GetWindow(HWND(window.winId()), GW_CHILD), kTimeoutMs);
         }
         MobileWebViewBackend next;
         next.setOffTheRecord(true);

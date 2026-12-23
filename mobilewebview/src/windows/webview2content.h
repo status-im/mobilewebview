@@ -23,6 +23,8 @@ public:
     /// Asked about every navigation of the page before it starts, and again when
     /// it is redirected.
     bool mayGoTo(const QString &address, COREWEBVIEW2_NAVIGATION_KIND kind, bool redirected);
+    /// The last load of the host has brought its page or ended without one.
+    void loadIsOver() { m_htmlStarts = false; }
 
 private:
     void answer(ICoreWebView2WebResourceRequestedEventArgs *request);

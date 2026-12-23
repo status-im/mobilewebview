@@ -7,7 +7,7 @@
 
 using namespace EngineTesting;
 
-/// The page as a window inside the window of Qt, with QT_SCALE_FACTOR=2.
+/// The page as a window inside the window of Qt, with QT_SCALE_FACTOR=1.5.
 class WindowsWindowTest : public EngineTest
 {
     Q_OBJECT
@@ -85,8 +85,8 @@ void WindowsWindowTest::pageFollowsQtScaleFactor()
     };
     const qreal ratio = view.window.devicePixelRatio();
     QTRY_COMPARE(place(), QRectF(10 * ratio, 20 * ratio, 200 * ratio, 100 * ratio).toRect());
-    // One logical pixel of Qt spans two of the page.
-    QTRY_COMPARE(runJs(view.backend, QStringLiteral("innerWidth + 'x' + innerHeight")), QStringLiteral("400x200"));
+    // One logical pixel of Qt spans one and a half of the page.
+    QTRY_COMPARE(runJs(view.backend, QStringLiteral("innerWidth + 'x' + innerHeight")), QStringLiteral("300x150"));
 }
 
 void WindowsWindowTest::programStaysActiveWhilePageHasTheKeyboard()
@@ -238,7 +238,7 @@ void WindowsWindowTest::pageShutMeanwhileGetsNoKeyboardBack()
 
 int main(int argc, char *argv[])
 {
-    qputenv("QT_SCALE_FACTOR", "2");
+    qputenv("QT_SCALE_FACTOR", "1.5");
     QGuiApplication app(argc, argv);
     WindowsWindowTest test;
     return QTest::qExec(&test, argc, argv);

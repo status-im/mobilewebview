@@ -139,6 +139,7 @@ void WebView2Navigation::onContentLoading(ICoreWebView2ContentLoadingEventArgs *
     m_bridge->connectDocument();
     if (m_document != m_navigation)
         return; // the host has left it meanwhile
+    m_content->loadIsOver();
     reportAddress();
     report({[this]() { m_backend->setLoadProgress(kContentArrives); }});
 }
@@ -154,8 +155,10 @@ void WebView2Navigation::onCompleted(ICoreWebView2NavigationCompletedEventArgs *
         m_documentLoaded = valueOf(args, &ICoreWebView2NavigationCompletedEventArgs::get_IsSuccess)
             || valueOf(more.Get(), &ICoreWebView2NavigationCompletedEventArgs2::get_HttpStatusCode) >= 400;
     }
-    if (navigation == m_navigation)
+    if (navigation == m_navigation) {
+        m_content->loadIsOver();
         showDocument();
+    }
 }
 
 // The end of a navigation. After one that led to no page, like a download, the
