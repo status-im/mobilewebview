@@ -155,6 +155,8 @@ private:
             return slow(socket, text, count(path) == 1);
         if (path == "/twin.bin") // each transfer has its own tag and breaks once
             return slow(socket, text, !text.toLower().contains("range: bytes="), tagOf(text));
+        if (path == "/quick.bin" || path == "/quick-breaks.bin")
+            return quick(socket, text, path == "/quick-breaks.bin" && !text.toLower().contains("range: bytes="));
         if (path == "/goes-on-late.bin") { // the first one breaks, and what goes on with it gets its answer late
             if (!text.toLower().contains("range: bytes="))
                 return slow(socket, text, count(path) == 1);
@@ -178,8 +180,48 @@ private:
 
 public:
     int broken = 0;
+    int breaksAfter = 0; // ms from the answer
+    int beforeBreak = 0; // ms
+    std::function<void()> breaksSoon;
 
 private:
+    // 1 MB, 32 KB every 20 ms; breaks off at a time of its own.
+    void quick(QTcpSocket *socket, const QByteArray &text, bool breaks)
+    {
+        constexpr qint64 size = 1024 * 1024;
+        const qsizetype range = text.toLower().indexOf("range: bytes=");
+        const qint64 first = range < 0 ? 0 : text.mid(range + 13).split('-').value(0).toLongLong();
+        socket->write((range < 0 ? QByteArray("HTTP/1.1 200 OK\r\n")
+                                 : "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes " + QByteArray::number(first) + '-'
+                                       + QByteArray::number(size - 1) + '/' + QByteArray::number(size) + "\r\n")
+                      + "Content-Type: application/octet-stream\r\nAccept-Ranges: bytes\r\nETag: " + tagOf(text)
+                      + "\r\nLast-Modified: Wed, 21 Oct 2015 07:28:00 GMT\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Length: "
+                      + QByteArray::number(size - first) + "\r\n\r\n");
+        auto *timer = new QTimer(socket);
+        const auto left = std::make_shared<qint64>(size - first);
+        connect(timer, &QTimer::timeout, socket, [socket, timer, left] {
+            const qint64 part = qMin<qint64>(*left, 32 * 1024);
+            socket->write(QByteArray(int(part), 'x'));
+            *left -= part;
+            if (*left == 0) {
+                timer->stop();
+                socket->disconnectFromHost();
+            }
+        });
+        timer->start(20);
+        if (!breaks)
+            return;
+        if (breaksSoon) {
+            QTimer::singleShot(breaksAfter - beforeBreak, Qt::PreciseTimer, socket, [this] {
+                if (breaksSoon)
+                    std::function<void()>(breaksSoon)();
+            });
+        }
+        QTimer::singleShot(breaksAfter, Qt::PreciseTimer, socket, [this, socket] {
+            ++broken;
+            socket->abort();
+        });
+    }
 
     // 64 KB every 40 ms, any range. Breaks off in the second half.
     void slow(QTcpSocket *socket, const QByteArray &text, bool breaks = false, const QByteArray &tag = "\"one\"")

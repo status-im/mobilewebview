@@ -1204,53 +1204,57 @@ void waiting(const QString &folder)
         const char *second;
         bool byPage;
         int hold;
-        bool afterBreak; // or while the first one runs
+        int before; // ms before the first one breaks
     };
     std::vector<Case> cases;
-    for (int i = 0; i < 2; ++i) {
-        for (bool byPage : {false, true}) {
-            for (int wait : {0, 30, 3000}) {
-                cases.push_back({"/goes-on-late.bin", "/slow.bin", byPage, wait, true});
-                cases.push_back({"/goes-on-late.bin", "/goes-on-late.bin", byPage, wait, true});
-            }
-        }
-        cases.push_back({"/goes-on-late.bin", "/slow.bin", true, 30, false});
+    for (int before = 100; before >= 0; before -= 5) {
+        cases.push_back({"/quick-breaks.bin", "/quick-breaks.bin", true, 30, before});
+        cases.push_back({"/quick-breaks.bin", "/quick.bin", true, 30, before});
+        cases.push_back({"/quick-breaks.bin", "/quick-breaks.bin", false, 0, before});
     }
     const auto start = [&](const char *path, bool byPage) {
         const QString address = site->url(QLatin1String(path));
         if (byPage)
-            page(*helper, QStringLiteral("location.href = '%1'; 1").arg(address));
+            helper->web->ExecuteScript(wide(QStringLiteral("location.href = '%1'; 1").arg(address)), nullptr);
         else
             helper->web->Navigate(wide(address));
     };
+    int bad = 0;
     for (const Case &c : cases) {
         ++*round;
-        scene(qPrintable(QStringLiteral("waiting, round %1: %2 then %3 %4, held %5 ms, by the %6").arg(*round)
-                             .arg(QLatin1String(c.first), QLatin1String(c.second), c.afterBreak ? QStringLiteral("after the break") : QStringLiteral("before the break"))
+        scene(qPrintable(QStringLiteral("waiting, round %1: %2 then %3 started %4 ms before the break, held %5 ms, by the %6").arg(*round)
+                             .arg(QLatin1String(c.first), QLatin1String(c.second)).arg(c.before)
                              .arg(c.hold).arg(c.byPage ? QStringLiteral("page") : QStringLiteral("host"))));
         quietly(*helper, site->url(QStringLiteral("/1")));
         all->clear();
         site->requests.clear();
         site->broken = 0;
         *hold = c.hold;
+        bool started = false;
+        site->breaksAfter = 400;
+        site->beforeBreak = c.before;
+        site->breaksSoon = [&] {
+            site->breaksSoon = nullptr;
+            started = true;
+            start(c.second, c.byPage);
+        };
         start(c.first, c.byPage);
-        waitFor([&] { return all->size() == 1; }, 5000);
-        if (c.afterBreak)
-            waitFor([&] { return site->broken == 1; }, 5000);
-        settle(300);
-        start(c.second, c.byPage);
+        waitFor([&] { return started; }, 5000);
         const auto over = [&] {
             int ended = 0;
             for (const Known &known : *all)
                 ended += known.answered && stateOf(known) != COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS;
             return ended >= 2;
         };
-        const bool ended = waitFor(over, 9000);
-        say(QStringLiteral("%1, %2 requests; ").arg(ended ? QStringLiteral("both ended") : QStringLiteral("NOT BOTH ENDED")).arg(site->requests.size()) + tell());
+        const bool ended = waitFor(over, 4000);
+        const bool whole = ended && !tell().contains(QStringLiteral("state 1"));
+        bad += !whole;
+        say(QStringLiteral("%1, %2 requests; ").arg(whole ? QStringLiteral("both ended") : QStringLiteral("NOT BOTH ENDED WELL")).arg(site->requests.size()) + tell());
         for (const Known &known : *all)
             known.operation->Cancel();
-        settle(100);
+        settle(60);
     }
+    say(QStringLiteral("bad rounds: %1 of %2").arg(bad).arg(cases.size()));
     ++*round;
     say(listing(folder + QStringLiteral("/waiting")));
     helper->receivers.clear();
