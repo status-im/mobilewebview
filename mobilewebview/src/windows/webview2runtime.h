@@ -13,8 +13,8 @@ namespace WebView2Runtime {
 /// Version of the Runtime; empty when there is none or only a too old one.
 QString version();
 
-/// Holds the profiles of the views, unless the environment variable
-/// WEBVIEW2_USER_DATA_FOLDER names another folder.
+/// Holds the profiles of the views. The environment variable
+/// WEBVIEW2_USER_DATA_FOLDER names another one.
 QString dataFolder();
 
 /// Holds what arrives of a download until the host says where it goes.
@@ -23,7 +23,7 @@ QString waitingDownloadsFolder();
 /// A name for the profile of one private view.
 QString newPrivateProfile();
 
-/// Removes the folder of a closed profile as soon as the engine has let it go.
+/// Removes the folder of a private profile as soon as the engine has let it go.
 void removeAfterEngine(const QString &folder);
 
 /// Gives the environment, now or when it is created, or null and the reason.

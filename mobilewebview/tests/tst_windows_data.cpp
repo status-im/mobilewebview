@@ -14,6 +14,7 @@ class WindowsDataTest : public EngineTest
     Q_OBJECT
 
 private slots:
+    void initTestCase();
     void whatACrashLeftGoes();
     void privateViewLeavesNothing();
     void engineStartsAgainAfterTheLastView();
@@ -63,6 +64,12 @@ bool waitForTheEnd()
 }
 
 } // namespace
+
+void WindowsDataTest::initTestCase()
+{
+    // Gives the engine sites with the names that a test needs.
+    qputenv("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--host-resolver-rules=\"MAP *.example.com 127.0.0.1\"");
+}
 
 void WindowsDataTest::whatACrashLeftGoes()
 {
@@ -118,8 +125,8 @@ void WindowsDataTest::engineStartsAgainAfterTheLastView()
 void WindowsDataTest::clearSiteDataTakesTheCookiesOfTheDomain_data()
 {
     QTest::addColumn<QByteArray>("domain");
-    QTest::newRow("plain") << QByteArray("site.localhost");
-    QTest::newRow("in another script") << QByteArray("xn--bcher-kva.localhost");
+    QTest::newRow("plain") << QByteArray("site.example.com");
+    QTest::newRow("in another script") << QByteArray("xn--bcher-kva.example.com");
 }
 
 void WindowsDataTest::clearSiteDataTakesTheCookiesOfTheDomain()

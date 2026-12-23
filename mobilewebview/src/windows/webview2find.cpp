@@ -44,7 +44,8 @@ void WebView2Find::find(const QString &text, bool backwards, bool caseSensitive)
     m_text = text;
     m_caseSensitive = caseSensitive;
     ComPtr<ICoreWebView2FindOptions> options;
-    m_environment->CreateFindOptions(&options);
+    if (FAILED(m_environment->CreateFindOptions(&options)))
+        return; // the engine has ended
     options->put_FindTerm(wide(text));
     options->put_IsCaseSensitive(caseSensitive);
     options->put_ShouldHighlightAllMatches(TRUE);
@@ -64,7 +65,7 @@ void WebView2Find::stop()
 {
     m_text.clear();
     m_find->Stop();
-    m_guard.post([this]() { onResult(-1, 0); });
+    m_guard.post([result = onResult]() { result(-1, 0); });
 }
 
 void WebView2Find::report()
@@ -73,6 +74,7 @@ void WebView2Find::report()
         if (m_text.isEmpty())
             return;
         const int active = valueOf(m_find.Get(), &ICoreWebView2Find::get_ActiveMatchIndex); // the first one is 1
-        onResult(active > 0 ? active - 1 : -1, valueOf(m_find.Get(), &ICoreWebView2Find::get_MatchCount));
+        const auto result = onResult; // the host may drop the view in it
+        result(active > 0 ? active - 1 : -1, valueOf(m_find.Get(), &ICoreWebView2Find::get_MatchCount));
     });
 }

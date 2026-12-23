@@ -29,7 +29,7 @@ public:
     Microsoft::WRL::ComPtr<ICoreWebView2_27> web;
     Microsoft::WRL::ComPtr<ICoreWebView2Settings9> settings;
     Microsoft::WRL::ComPtr<ICoreWebView2Profile8> profile;
-    bool profileEndsHere = false;
+    QString endingFolder; // of a profile that goes with the view
 };
 
 /// Creates a hidden view outside of every window of the host, with what the

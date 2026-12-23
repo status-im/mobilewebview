@@ -14,5 +14,6 @@ macos | ViewTest::booleanResultIsABoolean | true comes as the number 1
 macos | ViewTest::htmlTakesThePlaceOfThePageAtItsAddress | loadHtml() with the address of a part of the page on show changes nothing
 macos | ViewTest::reloadShowsTheHtmlAgain | the page of loadHtml() is gone after a reload, which asks the server for its address
 macos | NavigationTest::navigationWithoutAPageKeepsTheLastOne | after a navigation that ends without a page, like a download, loaded is false though the last page is on show
+macos | NavigationTest::stopAtOnceKeepsThePage | url stays at the address that was stopped before it started to load
 macos | StorageProfilesE2ETest::storeMayChangeWhenALoadEnds | the page of the view that is gone still reports its end
 macos | NavigationTest::pageGoesOnLoadingAfterADownload | a link that becomes a download stops the load of its page

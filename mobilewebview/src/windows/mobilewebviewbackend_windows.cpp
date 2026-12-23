@@ -20,7 +20,6 @@
 
 #include <QDebug>
 #include <QImage>
-#include <QPointer>
 #include <QQuickWindow>
 #include <QTimer>
 
@@ -40,7 +39,7 @@ struct Page
         : view(std::move(created))
         , devTools(view->web.Get())
         , bridge(view->web.Get(), &devTools, guard)
-        , content(view->environment.Get(), view->web.Get(), guard)
+        , content(view->environment.Get(), view->web.Get(), &devTools, guard)
         , navigation(backend, view->web.Get(), &devTools, &bridge, &content, guard)
         , downloads(backend, view->web.Get(), guard)
         , find(WebView2Find::create(*view, guard))
@@ -144,7 +143,8 @@ private:
     std::shared_ptr<void> atEndOnQtLoop(std::function<void()> completion);
     void failDownload(quint64 id, const QString &reason);
 
-    ViewGuard m_guard;
+    ViewGuard m_life; // of the backend
+    ViewGuard m_guard; // of the view
     std::unique_ptr<Page> m_page;
     bool m_viewExists = false; // or is being created
     WebView2Profile m_profile;
@@ -165,6 +165,7 @@ private:
 
 WindowsWebViewPrivate::WindowsWebViewPrivate(MobileWebViewBackend *q)
     : MobileWebViewBackendPrivate(q)
+    , m_life(q)
 {
     m_defaultHttpUserAgent = knownDefaultUserAgent();
     if (!m_defaultHttpUserAgent.isEmpty())
@@ -172,8 +173,8 @@ WindowsWebViewPrivate::WindowsWebViewPrivate(MobileWebViewBackend *q)
     QTimer::singleShot(kUserAgentDelayMs, q, [this, q]() {
         if (m_viewExists)
             return;
-        withDefaultUserAgent([this, guard = QPointer<MobileWebViewBackend>(q)](const QString &userAgent) {
-            if (guard)
+        withDefaultUserAgent([this, life = m_life](const QString &userAgent) {
+            if (life.alive())
                 setDefaultHttpUserAgent(userAgent);
         });
     });
@@ -182,6 +183,7 @@ WindowsWebViewPrivate::WindowsWebViewPrivate(MobileWebViewBackend *q)
 WindowsWebViewPrivate::~WindowsWebViewPrivate()
 {
     destroyNativeView();
+    m_life.end();
 }
 
 // ---------------------------------------------------------------------------
@@ -221,6 +223,7 @@ bool WindowsWebViewPrivate::initNativeView()
 
 void WindowsWebViewPrivate::destroyNativeView()
 {
+    trace(QStringLiteral("backend: destroy, page %1").arg(bool(m_page)));
     m_guard.end();
     if (m_page && m_host)
         m_host->takeKeyboard();
@@ -276,8 +279,16 @@ void WindowsWebViewPrivate::connectView()
         const bool playing = valueOf(web, &ICoreWebView2_8::get_IsDocumentPlayingAudio);
         m_guard.post([this, playing]() { setPlayingAudio(playing); });
     });
+    ICoreWebView2Controller *controller = m_page->view->controller.Get();
+    on(controller, &ICoreWebView2Controller::add_GotFocus, m_guard, [this, controller](IUnknown *) {
+        if (m_host)
+            m_host->pageGotKeyboard();
+        if (!valueOf(controller, &ICoreWebView2Controller::get_IsVisible))
+            m_guard.post([this]() { place(); }); // hidden in between, so it gives the keyboard away
+    });
     on(web, &ICoreWebView2::add_ProcessFailed, m_guard, [this](ICoreWebView2ProcessFailedEventArgs *args) {
         const auto kind = valueOf(args, &ICoreWebView2ProcessFailedEventArgs::get_ProcessFailedKind);
+        trace(QStringLiteral("process failed, kind %1").arg(int(kind)));
         m_guard.post([this, kind]() { onProcessFailed(kind); });
     });
 }
@@ -286,8 +297,8 @@ void WindowsWebViewPrivate::onProcessFailed(COREWEBVIEW2_PROCESS_FAILED_KIND kin
 {
     switch (kind) {
     case COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED:
-        m_page->bridge.rendererGone();
         m_page->navigation.rendererGone();
+        m_page->bridge.rendererGone();
         break;
     case COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED:
         // Nothing works in this view any more: the next load makes a new one.
@@ -409,6 +420,7 @@ void WindowsWebViewPrivate::updateInteractionEnabled(bool enabled)
 
 void WindowsWebViewPrivate::startLoad(Load load)
 {
+    trace(QStringLiteral("backend: load, exists %1, page %2, set up %3").arg(m_viewExists).arg(bool(m_page)).arg(m_nativeViewSetup));
     if (!m_viewExists) {
         if (!m_nativeViewSetup)
             return; // setupNativeViewImpl() loads the last content
@@ -458,7 +470,13 @@ void WindowsWebViewPrivate::reload(bool pastCache)
         loadInitialContent();
         return;
     }
-    whenReady([pastCache](Page &page) { page.navigation.reload(pastCache); });
+    if (!m_page)
+        return; // nothing was loaded yet
+    m_load = [pastCache](Page &page) {
+        page.navigation.reload(pastCache);
+        return true;
+    };
+    startWaitingLoad();
 }
 
 void WindowsWebViewPrivate::reloadImpl()
@@ -473,13 +491,16 @@ void WindowsWebViewPrivate::reloadAndBypassCacheImpl()
 
 void WindowsWebViewPrivate::stopImpl()
 {
-    if (std::exchange(m_load, nullptr)) {
+    const bool waited = bool(std::exchange(m_load, nullptr));
+    if (m_page) {
+        if (waited)
+            m_page->navigation.failLoad();
+        m_page->view->web->Stop();
+    } else if (waited) {
         setLoading(false);
         setLoaded(false);
         setLoadProgress(0);
     }
-    if (m_page)
-        m_page->view->web->Stop();
 }
 
 void WindowsWebViewPrivate::goBackImpl()
@@ -555,9 +576,9 @@ void WindowsWebViewPrivate::postMessageToJavaScript(const QString &json)
 void WindowsWebViewPrivate::evaluateJavaScript(const QString &script)
 {
     const auto answer = std::make_shared<Answer<QVariant, QString>>(
-        [q = q_ptr](HRESULT code, const QVariant &value, const QString &error) {
+        [q = q_ptr, life = m_life](HRESULT code, const QVariant &value, const QString &error) {
             const QString reason = FAILED(code) ? QStringLiteral("There is no page") : error;
-            QMetaObject::invokeMethod(q, [q, value, reason]() { emit q->javaScriptResult(value, reason); }, Qt::QueuedConnection);
+            life.post([q, value, reason]() { emit q->javaScriptResult(value, reason); });
         });
     whenReady([script, answer](Page &page) {
         page.bridge.evaluate(script, WebView2Bridge::Gesture::User, [answer](const QVariant &value, const QString &error) {
@@ -572,9 +593,7 @@ void WindowsWebViewPrivate::evaluateJavaScript(const QString &script)
 
 std::shared_ptr<void> WindowsWebViewPrivate::atEndOnQtLoop(std::function<void()> completion)
 {
-    return atEnd([q = q_ptr, completion = std::move(completion)]() {
-        QMetaObject::invokeMethod(q, completion, Qt::QueuedConnection);
-    });
+    return atEnd([life = m_life, completion = std::move(completion)]() { life.post(completion); });
 }
 
 void WindowsWebViewPrivate::clear(Clear work, std::function<void()> completion)
@@ -627,15 +646,15 @@ void WindowsWebViewPrivate::clearSiteDataImpl(const QString &origin, std::functi
 
 void WindowsWebViewPrivate::failDownload(quint64 id, const QString &reason)
 {
-    QMetaObject::invokeMethod(q_ptr, [this, id, reason]() { onDownloadFinished(id, false, reason); }, Qt::QueuedConnection);
+    m_life.post([this, id, reason]() { onDownloadFinished(id, false, reason); });
 }
 
 void WindowsWebViewPrivate::startDownloadImpl(quint64 id, const QUrl &url, const QString &path)
 {
     if (m_page && m_page->downloads.accept(id, path))
         return;
-    const auto started = std::make_shared<Answer<>>([this, id](HRESULT code) {
-        if (FAILED(code))
+    const auto started = std::make_shared<Answer<>>([this, life = m_life, id](HRESULT code) {
+        if (FAILED(code) && life.alive())
             failDownload(id, QStringLiteral("There is no page"));
     });
     whenReady([this, id, url, path, started](Page &page) {
@@ -648,20 +667,17 @@ void WindowsWebViewPrivate::startDownloadImpl(quint64 id, const QUrl &url, const
 
 void WindowsWebViewPrivate::cancelDownloadImpl(quint64 id)
 {
-    if (m_page)
-        m_page->downloads.cancel(id);
+    whenReady([id](Page &page) { page.downloads.cancel(id); });
 }
 
 void WindowsWebViewPrivate::pauseDownloadImpl(quint64 id)
 {
-    if (m_page)
-        m_page->downloads.pause(id);
+    whenReady([id](Page &page) { page.downloads.pause(id); });
 }
 
 void WindowsWebViewPrivate::resumeDownloadImpl(quint64 id)
 {
-    if (m_page)
-        m_page->downloads.resume(id);
+    whenReady([id](Page &page) { page.downloads.resume(id); });
 }
 
 // ---------------------------------------------------------------------------
@@ -670,8 +686,8 @@ void WindowsWebViewPrivate::resumeDownloadImpl(quint64 id)
 
 void WindowsWebViewPrivate::captureSnapshotImpl(quint64 requestId)
 {
-    const auto ready = [this, q = q_ptr, requestId](const QImage &image) {
-        QMetaObject::invokeMethod(q, [this, requestId, image]() { notifySnapshotReady(requestId, image); }, Qt::QueuedConnection);
+    const auto ready = [this, life = m_life, requestId](const QImage &image) {
+        life.post([this, requestId, image]() { notifySnapshotReady(requestId, image); });
     };
     if (!m_page) {
         ready({});

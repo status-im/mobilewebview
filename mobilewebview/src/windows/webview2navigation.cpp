@@ -48,7 +48,7 @@ WebView2Navigation::WebView2Navigation(MobileWebViewBackendPrivate *backend, ICo
        [this](ICoreWebView2ContentLoadingEventArgs *args) { onContentLoading(args); });
     on(web, &ICoreWebView2_2::add_DOMContentLoaded, guard, [this](ICoreWebView2DOMContentLoadedEventArgs *args) {
         if (valueOf(args, &ICoreWebView2DOMContentLoadedEventArgs::get_NavigationId) == m_navigation)
-            report([this]() { m_backend->setLoadProgress(kDocumentRead); });
+            report({[this]() { m_backend->setLoadProgress(kDocumentRead); }});
     });
     on(web, &ICoreWebView2::add_NavigationCompleted, guard,
        [this](ICoreWebView2NavigationCompletedEventArgs *args) { onCompleted(args); });
@@ -56,28 +56,33 @@ WebView2Navigation::WebView2Navigation(MobileWebViewBackendPrivate *backend, ICo
     on(web, &ICoreWebView2::add_DocumentTitleChanged, guard, [this](IUnknown *) { refreshHistoryLater(); });
 }
 
-void WebView2Navigation::report(std::function<void()> work)
+// In each step the host may start another load or drop the view. Then the rest
+// is not true any more.
+void WebView2Navigation::report(const Steps &steps)
 {
-    m_guard.post([this, load = m_load, work = std::move(work)]() {
-        if (load == m_load)
-            work();
+    m_guard.post([this, guard = m_guard, load = m_load, steps]() {
+        for (const auto &step : steps) {
+            if (!guard.alive() || load != m_load)
+                return;
+            step();
+        }
     });
 }
 
 void WebView2Navigation::beginLoad()
 {
+    trace(QStringLiteral("nav: begin"));
     ++m_load;
     m_navigation = 0;
 }
 
 void WebView2Navigation::failLoad()
 {
-    report([this]() {
-        m_backend->setLoading(true);
-        m_backend->setLoaded(false);
-        m_backend->setLoadProgress(0);
-        m_backend->setLoading(false);
-    });
+    trace(QStringLiteral("nav: fail"));
+    report({[this]() { m_backend->setLoading(true); },
+            [this]() { m_backend->setLoaded(false); },
+            [this]() { m_backend->setLoadProgress(0); }});
+    showDocument();
 }
 
 void WebView2Navigation::onStarting(ICoreWebView2NavigationStartingEventArgs *args)
@@ -93,14 +98,13 @@ void WebView2Navigation::onStarting(ICoreWebView2NavigationStartingEventArgs *ar
         return;
     }
 
+    trace(QStringLiteral("nav: starting %1 %2").arg(navigation).arg(address));
     m_navigation = navigation;
     m_address = address;
-    report([this]() {
-        m_backend->setLoading(true);
-        m_backend->setLoaded(false);
-        m_backend->setLoadProgress(kStarted);
-        m_backend->setFavicon(QString());
-    });
+    report({[this]() { m_backend->setLoading(true); },
+            [this]() { m_backend->setLoaded(false); },
+            [this]() { m_backend->setLoadProgress(kStarted); },
+            [this]() { m_backend->setFavicon(QString()); }});
 }
 
 void WebView2Navigation::readAddress()
@@ -112,17 +116,18 @@ void WebView2Navigation::readAddress()
 
 void WebView2Navigation::reportAddress()
 {
-    report([this, url = m_documentUrl]() { m_backend->updateUrlState(url); });
+    report({[this, url = m_documentUrl]() { m_backend->updateUrlState(url); }});
 }
 
 void WebView2Navigation::onSourceChanged(ICoreWebView2SourceChangedEventArgs *args)
 {
     if (valueOf(args, &ICoreWebView2SourceChangedEventArgs::get_IsNewDocument))
         return; // onContentLoading() comes next, also when the address is the same
+    const QUrl before = m_documentUrl;
     readAddress();
-    if (m_navigation)
+    if (m_navigation == m_document)
         reportAddress();
-    else
+    else if (!m_navigation && before.matches(m_documentUrl, QUrl::RemoveFragment))
         showDocument(); // the host went to another part of the page
 }
 
@@ -132,17 +137,21 @@ void WebView2Navigation::onContentLoading(ICoreWebView2ContentLoadingEventArgs *
     m_document = valueOf(args, &ICoreWebView2ContentLoadingEventArgs::get_NavigationId);
     m_documentLoads = true;
     m_documentLoaded = false;
+    trace(QStringLiteral("nav: content %1, error page %2").arg(m_document).arg(valueOf(args, &ICoreWebView2ContentLoadingEventArgs::get_IsErrorPage)));
     readAddress();
     m_bridge->connectDocument();
     if (m_document != m_navigation)
         return; // the host has left it meanwhile
     reportAddress();
-    report([this]() { m_backend->setLoadProgress(kContentArrives); });
+    report({[this]() { m_backend->setLoadProgress(kContentArrives); }});
 }
 
 void WebView2Navigation::onCompleted(ICoreWebView2NavigationCompletedEventArgs *args)
 {
     const UINT64 navigation = valueOf(args, &ICoreWebView2NavigationCompletedEventArgs::get_NavigationId);
+    trace(QStringLiteral("nav: completed %1, success %2, error %3, document %4, expected %5").arg(navigation)
+              .arg(valueOf(args, &ICoreWebView2NavigationCompletedEventArgs::get_IsSuccess))
+              .arg(int(valueOf(args, &ICoreWebView2NavigationCompletedEventArgs::get_WebErrorStatus))).arg(m_document).arg(m_navigation));
     if (navigation == m_document) {
         ComPtr<ICoreWebView2NavigationCompletedEventArgs2> more;
         args->QueryInterface(IID_PPV_ARGS(&more));
@@ -164,16 +173,7 @@ void WebView2Navigation::showDocument()
         reportAddress();
     if (m_documentLoads)
         return;
-    // The title and the history are known when the host hears of the end.
-    refreshHistory([this, navigation = m_navigation]() {
-        if (navigation != m_navigation)
-            return;
-        m_backend->setLoading(false);
-        m_backend->setLoaded(m_documentLoaded);
-        m_backend->setLoadProgress(m_documentLoaded ? kFinished : 0);
-        if (m_documentLoaded)
-            findIcon();
-    });
+    refreshHistory(m_navigation);
 }
 
 void WebView2Navigation::findIcon()
@@ -182,7 +182,7 @@ void WebView2Navigation::findIcon()
                        [this, guard = m_guard, navigation = m_navigation](const QVariant &value, const QString &) {
         if (!guard.alive())
             return;
-        report([this, navigation, icon = value.toString()]() {
+        report({[this, navigation, icon = value.toString()]() {
             if (navigation != m_navigation)
                 return;
             const QUrl page = m_backend->m_url;
@@ -191,7 +191,7 @@ void WebView2Navigation::findIcon()
                 m_backend->setFavicon(icon);
             else if (web)
                 m_backend->setFavicon(page.resolved(QUrl(QStringLiteral("/favicon.ico"))).toString());
-        });
+        }});
     });
 }
 
@@ -206,22 +206,23 @@ void WebView2Navigation::refreshHistoryLater()
     });
 }
 
-void WebView2Navigation::refreshHistory(std::function<void()> then)
+// The host hears of the end when it knows the title and the history.
+void WebView2Navigation::refreshHistory(std::optional<UINT64> ended)
 {
     m_devTools->call("Page.getNavigationHistory", {},
-                     [this, guard = m_guard, load = m_load, then = std::move(then)](HRESULT code, const QJsonObject &history) {
-        guard.post([this, load, then, code, history]() {
-            if (load != m_load)
-                return;
-            if (SUCCEEDED(code))
-                showHistory(history);
-            if (then)
-                then();
-        });
+                     [this, guard = m_guard, load = m_load, ended](HRESULT code, const QJsonObject &history) {
+        if (!guard.alive() || load != m_load)
+            return;
+        Steps steps;
+        if (SUCCEEDED(code))
+            steps = historySteps(history);
+        if (ended == m_navigation)
+            steps += endSteps();
+        report(steps);
     });
 }
 
-void WebView2Navigation::showHistory(const QJsonObject &history)
+WebView2Navigation::Steps WebView2Navigation::historySteps(const QJsonObject &history)
 {
     const QJsonArray entries = history.value(QLatin1String("entries")).toArray();
     const int current = history.value(QLatin1String("currentIndex")).toInt(-1);
@@ -229,11 +230,23 @@ void WebView2Navigation::showHistory(const QJsonObject &history)
     for (const QJsonValue &entry : entries)
         items.append(historyItem(entry.toObject()));
 
-    if (current >= 0 && current < items.size())
-        m_backend->setTitle(items.at(current).toMap().value(QStringLiteral("title")).toString());
-    m_backend->setCanGoBack(current > 0);
-    m_backend->setCanGoForward(current + 1 < items.size());
-    m_backend->setHistoryState(items, current);
+    const QString title = items.value(current).toMap().value(QStringLiteral("title")).toString();
+    return {[this, title]() { m_backend->setTitle(title); },
+            [this, back = current > 0]() { m_backend->setCanGoBack(back); },
+            [this, forward = current + 1 < items.size()]() { m_backend->setCanGoForward(forward); },
+            [this, items, current]() { m_backend->setHistoryState(items, current); }};
+}
+
+WebView2Navigation::Steps WebView2Navigation::endSteps()
+{
+    const bool loaded = m_documentLoaded;
+    return {[this]() { m_backend->setLoading(false); },
+            [this, loaded]() { m_backend->setLoaded(loaded); },
+            [this, loaded]() { m_backend->setLoadProgress(loaded ? kFinished : 0); },
+            [this, loaded]() {
+                if (loaded)
+                    findIcon();
+            }};
 }
 
 void WebView2Navigation::goBackOrForward(int offset)

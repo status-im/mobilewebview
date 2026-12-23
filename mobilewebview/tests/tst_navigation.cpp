@@ -28,6 +28,7 @@ private slots:
     void loadReportsItsStates();
     void failedLoadIsNotLoaded();
     void stopEndsALoad();
+    void stopAtOnceKeepsThePage();
     void navigationWithoutAPageKeepsTheLastOne_data();
     void navigationWithoutAPageKeepsTheLastOne();
     void pageGoesOnLoadingAfterADownload();
@@ -98,6 +99,28 @@ void NavigationTest::stopEndsALoad()
     backend.stop();
     QTRY_VERIFY_WITH_TIMEOUT(!backend.loading(), kTimeoutMs);
     QVERIFY(!backend.loaded());
+}
+
+void NavigationTest::stopAtOnceKeepsThePage()
+{
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    attachToWindow(backend, window);
+    PageServer server;
+    server.setPage("/", "<title>First</title>");
+    server.setPage("/next", "<title>Next</title>");
+    QVERIFY(loadUrl(backend, server.url("/")));
+
+    // The load has to wait for the bridge.
+    QVERIFY(backend.installMessageBridge(QStringLiteral("qt"), {QStringLiteral("*")}, QStringLiteral("key")));
+    backend.loadUrl(server.url("/next"));
+    backend.stop();
+    QTRY_VERIFY_WITH_TIMEOUT(!backend.loading(), kTimeoutMs);
+    QTest::qWait(300);
+    QVERIFY(!backend.loading());
+    QVERIFY(backend.loaded());
+    QCOMPARE(backend.url(), server.url("/"));
+    QCOMPARE(backend.title(), QStringLiteral("First"));
 }
 
 void NavigationTest::navigationWithoutAPageKeepsTheLastOne_data()

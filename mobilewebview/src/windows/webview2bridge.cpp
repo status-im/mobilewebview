@@ -77,9 +77,9 @@ WebView2Bridge::WebView2Bridge(ICoreWebView2 *web, WebView2DevTools *devTools, c
     // Calls made while a renderer gets its first binding are lost.
     connectDocument();
     m_devTools->listen("Runtime.bindingCalled", [this, guard](const QJsonObject &event) {
-        guard.post([this, message = event.value(QLatin1String("payload")).toString()]() {
-            if (onMessage)
-                onMessage(message);
+        guard.post([handler = onMessage, message = event.value(QLatin1String("payload")).toString()]() {
+            if (handler)
+                handler(message);
         });
     });
 }
@@ -99,17 +99,18 @@ void WebView2Bridge::rendererGone()
     m_devTools->failPending();
 }
 
-void WebView2Bridge::removeScripts()
+void WebView2Bridge::remove(const Installed &script)
 {
-    for (const QString &id : std::exchange(m_pageWorldScripts, {}))
-        m_web->RemoveScriptToExecuteOnDocumentCreated(wide(id));
-    for (const QString &id : std::exchange(m_bridgeWorldScripts, {}))
-        m_devTools->call("Page.removeScriptToEvaluateOnNewDocument", {{QStringLiteral("identifier"), id}});
+    if (script.bridgeWorld)
+        m_devTools->call("Page.removeScriptToEvaluateOnNewDocument", {{QStringLiteral("identifier"), script.id}});
+    else
+        m_web->RemoveScriptToExecuteOnDocumentCreated(wide(script.id));
 }
 
 void WebView2Bridge::install(const QList<PageScript> &scripts, std::function<void()> installed)
 {
-    removeScripts();
+    for (const Installed &script : std::exchange(m_installed, {}))
+        remove(script);
     const int installation = ++m_installation;
     const auto end = atEnd([this, guard = m_guard, installation, installed = std::move(installed)]() {
         guard.post([this, installation, installed]() {
@@ -117,12 +118,13 @@ void WebView2Bridge::install(const QList<PageScript> &scripts, std::function<voi
                 installed();
         });
     });
-    const auto keep = [this, guard = m_guard, installation, end](QStringList WebView2Bridge::*scripts, const QString &id) {
-        if (!guard.alive() || id.isEmpty())
+    const auto keep = [this, guard = m_guard, installation, end](const Installed &script) {
+        if (!guard.alive() || script.id.isEmpty())
             return;
-        (this->*scripts).append(id);
-        if (installation != m_installation)
-            removeScripts();
+        if (installation == m_installation)
+            m_installed.append(script);
+        else
+            remove(script); // others are there meanwhile
     };
 
     for (const PageScript &script : scripts) {
@@ -131,13 +133,13 @@ void WebView2Bridge::install(const QList<PageScript> &scripts, std::function<voi
             m_devTools->call("Page.addScriptToEvaluateOnNewDocument",
                              {{QStringLiteral("source"), source}, {QStringLiteral("worldName"), kWorld}},
                              [keep](HRESULT, const QJsonObject &reply) {
-                keep(&WebView2Bridge::m_bridgeWorldScripts, reply.value(QLatin1String("identifier")).toString());
+                keep({true, reply.value(QLatin1String("identifier")).toString()});
             });
         } else {
             m_web->AddScriptToExecuteOnDocumentCreated(
                 wide(source), Callback<ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler>(
                     [keep](HRESULT, LPCWSTR id) -> HRESULT {
-                        keep(&WebView2Bridge::m_pageWorldScripts, id ? QString::fromWCharArray(id) : QString());
+                        keep({false, id ? QString::fromWCharArray(id) : QString()});
                         return S_OK;
                     }).Get());
         }

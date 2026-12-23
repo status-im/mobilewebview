@@ -5,12 +5,15 @@
 #include <QByteArray>
 #include <QUrl>
 
+class WebView2DevTools;
+
 /// Starts the loads of the host, and answers the requests of the page that only
 /// the host can: its own HTML under its address, and local files.
 class WebView2Content
 {
 public:
-    WebView2Content(ICoreWebView2Environment *environment, ICoreWebView2_22 *web, const ViewGuard &guard);
+    WebView2Content(ICoreWebView2Environment *environment, ICoreWebView2_22 *web, WebView2DevTools *devTools,
+                    const ViewGuard &guard);
 
     /// False when there is nothing to load.
     bool showUrl(const QUrl &url);
@@ -23,15 +26,18 @@ public:
 private:
     void answer(ICoreWebView2WebResourceRequestedEventArgs *request);
     void watchSite(const QString &site);
+    void passServiceWorkers(bool pass);
     bool isHtmlAddress(const QString &address) const;
 
     Microsoft::WRL::ComPtr<ICoreWebView2Environment> m_environment;
     Microsoft::WRL::ComPtr<ICoreWebView2_22> m_web;
+    WebView2DevTools *m_devTools;
     ViewGuard m_guard;
     QByteArray m_html;
     QUrl m_htmlUrl;
     QString m_htmlFilter;
     bool m_htmlStarts = false;
     bool m_htmlIsNext = false;
+    bool m_passesServiceWorkers = false;
     QString m_readGrant;
 };

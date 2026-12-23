@@ -17,6 +17,7 @@ private slots:
     void programStaysActiveWhilePageHasTheKeyboard();
     void pageGetsTheKeyboardBackWithTheProgram();
     void clickInTheSceneTakesTheKeyboard();
+    void clickThatBringsTheProgramBackTakesTheKeyboard();
     void hiddenPageGivesTheKeyboardAway();
     void closedViewGivesTheKeyboardAway();
     void otherViewsLeaveTheKeyboardWithThePage();
@@ -52,6 +53,18 @@ public:
     HWND host = nullptr;
     HWND page = nullptr;
     bool ready = false;
+};
+
+// The user goes there; SetActiveWindow() brings them back.
+class OtherWindow
+{
+public:
+    OtherWindow() { SetActiveWindow(m_window); }
+    ~OtherWindow() { DestroyWindow(m_window); }
+
+private:
+    const HWND m_window = CreateWindowExW(0, L"STATIC", L"other", WS_POPUP | WS_VISIBLE, 0, 0, 50, 50,
+                                          nullptr, nullptr, nullptr, nullptr);
 };
 
 } // namespace
@@ -92,16 +105,13 @@ void WindowsWindowTest::pageGetsTheKeyboardBackWithTheProgram()
     QVERIFY(view.ready);
     QVERIFY(view.giveKeyboardToPage());
 
-    const HWND other = CreateWindowExW(0, L"STATIC", L"other", WS_POPUP | WS_VISIBLE, 0, 0, 50, 50,
-                                       nullptr, nullptr, nullptr, nullptr);
-    SetActiveWindow(other);
+    OtherWindow other;
     QTRY_VERIFY(!view.window.isActive());
     QTRY_COMPARE(view.pageIsFocused(), QStringLiteral("false"));
 
     SetActiveWindow(view.host);
     QTRY_VERIFY(view.window.isActive());
     QTRY_VERIFY(view.pageHasKeyboard());
-    DestroyWindow(other);
 }
 
 void WindowsWindowTest::clickInTheSceneTakesTheKeyboard()
@@ -114,6 +124,20 @@ void WindowsWindowTest::clickInTheSceneTakesTheKeyboard()
     QTRY_COMPARE(GetFocus(), view.host);
     QTRY_COMPARE(view.pageIsFocused(), QStringLiteral("false"));
     QVERIFY(view.window.isActive());
+}
+
+void WindowsWindowTest::clickThatBringsTheProgramBackTakesTheKeyboard()
+{
+    Shown view;
+    QVERIFY(view.ready);
+    QVERIFY(view.giveKeyboardToPage());
+    OtherWindow other;
+    QTRY_COMPARE(view.pageIsFocused(), QStringLiteral("false"));
+
+    SetActiveWindow(view.host);
+    QTest::mouseClick(&view.window, Qt::LeftButton, {}, QPoint(400, 300));
+    QTest::qWait(300);
+    QCOMPARE(GetFocus(), view.host);
 }
 
 void WindowsWindowTest::hiddenPageGivesTheKeyboardAway()
@@ -179,9 +203,7 @@ void WindowsWindowTest::pageShutMeanwhileGetsNoKeyboardBack()
     QVERIFY(view.ready);
     QVERIFY(view.giveKeyboardToPage());
 
-    const HWND other = CreateWindowExW(0, L"STATIC", L"other", WS_POPUP | WS_VISIBLE, 0, 0, 50, 50,
-                                       nullptr, nullptr, nullptr, nullptr);
-    SetActiveWindow(other);
+    OtherWindow other;
     QTRY_COMPARE(view.pageIsFocused(), QStringLiteral("false"));
     view.backend.setInteractionEnabled(false);
 
@@ -189,7 +211,6 @@ void WindowsWindowTest::pageShutMeanwhileGetsNoKeyboardBack()
     QTRY_VERIFY(view.window.isActive());
     QTest::qWait(300);
     QCOMPARE(GetFocus(), view.host);
-    DestroyWindow(other);
 }
 
 int main(int argc, char *argv[])

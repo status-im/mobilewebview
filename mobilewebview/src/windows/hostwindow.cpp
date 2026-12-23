@@ -5,6 +5,8 @@
 #include <QHash>
 #include <QPlatformSurfaceEvent>
 
+#include <utility>
+
 namespace {
 
 // A page is a window of another process inside of ours. Qt would take a move of
@@ -26,13 +28,35 @@ public:
         ++m_windows[window].views;
     }
 
-    void remove(HWND window)
+    void remove(HWND window, const HostWindow *view)
     {
         const auto it = m_windows.find(window);
-        if (it != m_windows.end() && --it->views == 0)
-            m_windows.erase(it);
+        if (it != m_windows.end()) {
+            if (it->owner == view)
+                it->owner = nullptr;
+            if (--it->views == 0)
+                m_windows.erase(it);
+        }
         if (m_windows.isEmpty() && QCoreApplication::instance())
             QCoreApplication::instance()->removeNativeEventFilter(this);
+    }
+
+    void setOwner(HWND window, const HostWindow *view)
+    {
+        const auto it = m_windows.find(window);
+        if (it != m_windows.end())
+            it->owner = view;
+    }
+
+    // From the page of the view, or from any page.
+    void take(HWND window, const HostWindow *view = nullptr)
+    {
+        const auto it = m_windows.find(window);
+        if (it == m_windows.end() || (view && it->owner != view))
+            return;
+        it->page = nullptr;
+        if (IsChild(window, GetFocus()))
+            SetFocus(window);
     }
 
     bool nativeEventFilter(const QByteArray &, void *message, qintptr *) override
@@ -57,13 +81,11 @@ public:
             return false;
         case WM_SETFOCUS:
             if (it->left) {
-                // Back in the program: the page goes on with the keyboard.
-                QMetaObject::invokeMethod(QCoreApplication::instance(), [host = event->hwnd, page = it->page]() {
-                    if (IsChild(host, page) && IsWindowVisible(page))
-                        SetFocus(page);
-                }, Qt::QueuedConnection);
+                QMetaObject::invokeMethod(QCoreApplication::instance(), [this, host = event->hwnd]() { giveBack(host); },
+                                          Qt::QueuedConnection);
+            } else {
+                it->page = nullptr;
             }
-            it->page = nullptr;
             it->left = false;
             return false;
         default:
@@ -75,9 +97,21 @@ private:
     struct Window
     {
         int views = 0;
+        const HostWindow *owner = nullptr; // whose page got the keyboard last
         HWND page = nullptr; // has the keyboard, or had it when the user left
         bool left = false;
     };
+
+    // Back in the program: the page goes on with the keyboard, unless it was
+    // taken meanwhile.
+    void giveBack(HWND window)
+    {
+        const auto it = m_windows.find(window);
+        const HWND page = it == m_windows.end() ? nullptr : std::exchange(it->page, nullptr);
+        if (IsChild(window, page) && IsWindowVisible(page))
+            SetFocus(page);
+    }
+
     QHash<HWND, Window> m_windows;
 };
 
@@ -108,7 +142,7 @@ void HostWindow::setHandle(HWND handle)
     if (m_handle == handle)
         return;
     if (m_handle)
-        KeyboardFilter::instance().remove(m_handle);
+        KeyboardFilter::instance().remove(m_handle, this);
     m_handle = handle;
     if (m_handle)
         KeyboardFilter::instance().add(m_handle);
@@ -120,10 +154,14 @@ bool HostWindow::isShown() const
         && m_window->visibility() != QWindow::Minimized;
 }
 
+void HostWindow::pageGotKeyboard()
+{
+    KeyboardFilter::instance().setOwner(m_handle, this);
+}
+
 void HostWindow::takeKeyboard()
 {
-    if (m_handle && IsChild(m_handle, GetFocus()))
-        SetFocus(m_handle);
+    KeyboardFilter::instance().take(m_handle, this);
 }
 
 bool HostWindow::eventFilter(QObject *watched, QEvent *event)
@@ -140,7 +178,7 @@ bool HostWindow::eventFilter(QObject *watched, QEvent *event)
     case QEvent::TouchBegin:
     case QEvent::TabletPress:
         // Windows leaves the keyboard with the page when the scene is clicked.
-        takeKeyboard();
+        KeyboardFilter::instance().take(m_handle);
         break;
     default:
         break;

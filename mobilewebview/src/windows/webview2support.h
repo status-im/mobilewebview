@@ -6,9 +6,19 @@
 #include <QObject>
 #include <QString>
 
+#include <cstdio>
 #include <functional>
 #include <memory>
 #include <utility>
+
+inline void trace(const QString &text)
+{
+    static const bool on = qEnvironmentVariableIsSet("MWV_TRACE");
+    if (on) {
+        fprintf(stderr, "TRACE %llu %s\n", GetTickCount64() % 1000000, qPrintable(text));
+        fflush(stderr);
+    }
+}
 
 /// The text in the form that Windows calls take. Lives as long as the string.
 inline LPCWSTR wide(const QString &text)
@@ -46,8 +56,9 @@ inline QString errorText(HRESULT code)
     return QStringLiteral("0x%1").arg(quint32(code), 8, 16, QLatin1Char('0'));
 }
 
-/// Tells the callbacks of WebView2 whether the view they belong to still lives,
-/// and takes their work to the event loop: a host may not run in a callback.
+/// Tells the callbacks of WebView2 whether the view, or the backend, that they
+/// belong to still lives, and takes their work to the event loop: a host may not
+/// run in a callback.
 class ViewGuard
 {
 public:

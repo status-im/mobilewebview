@@ -5,7 +5,7 @@
 
 #include "common/pagescripts.h"
 
-#include <QStringList>
+#include <QList>
 #include <QVariant>
 
 /// The scripts of a view: those that run in every new document, and those the
@@ -46,7 +46,13 @@ private:
         bool again = true;
     };
 
-    void removeScripts();
+    struct Installed
+    {
+        bool bridgeWorld;
+        QString id;
+    };
+
+    void remove(const Installed &script);
     void evaluate(Call call);
     void evaluateInFrame(Call call);
 
@@ -56,6 +62,5 @@ private:
     QString m_mainFrame;
     bool m_rendererGone = false;
     int m_installation = 0;
-    QStringList m_pageWorldScripts;
-    QStringList m_bridgeWorldScripts;
+    QList<Installed> m_installed;
 };

@@ -3,7 +3,10 @@
 #include "webview2support.h"
 
 #include <QJsonObject>
+#include <QList>
 #include <QUrl>
+
+#include <optional>
 
 class MobileWebViewBackendPrivate;
 class WebView2Bridge;
@@ -20,6 +23,7 @@ public:
 
     /// The host starts a load: nothing more is reported about the ones before.
     void beginLoad();
+    /// It led nowhere: the page on show stays.
     void failLoad();
 
     void goBackOrForward(int offset);
@@ -28,6 +32,8 @@ public:
     void rendererGone();
 
 private:
+    using Steps = QList<std::function<void()>>;
+
     void onStarting(ICoreWebView2NavigationStartingEventArgs *args);
     void onSourceChanged(ICoreWebView2SourceChangedEventArgs *args);
     void onContentLoading(ICoreWebView2ContentLoadingEventArgs *args);
@@ -35,10 +41,11 @@ private:
     void showDocument();
     void readAddress();
     void reportAddress();
-    void report(std::function<void()> work);
+    void report(const Steps &steps);
     void refreshHistoryLater();
-    void refreshHistory(std::function<void()> then = {});
-    void showHistory(const QJsonObject &history);
+    void refreshHistory(std::optional<UINT64> ended = {});
+    Steps historySteps(const QJsonObject &history);
+    Steps endSteps();
     void findIcon();
 
     MobileWebViewBackendPrivate *m_backend;

@@ -8,6 +8,7 @@
 #include <QUrl>
 
 #include <optional>
+#include <vector>
 
 class MobileWebViewBackendPrivate;
 
@@ -37,15 +38,18 @@ private:
     void offer(const std::shared_ptr<Transfer> &transfer);
     void load(quint64 id, const QUrl &url);
     void answerAsFile(quint64 id, const QJsonObject &response);
-    std::optional<quint64> brokenTransfer(const QString &address) const;
+    std::optional<quint64> brokenTransfer(ICoreWebView2DownloadOperation *next) const;
     void start(quint64 id, ICoreWebView2DownloadStartingEventArgs *args);
     void setPath(quint64 id, ICoreWebView2DownloadStartingEventArgs *args);
     void follow(quint64 id, ICoreWebView2DownloadOperation *operation);
     void reportProgress(quint64 id);
     void onStateChanged(quint64 id);
     void finish(quint64 id, const QString &error);
+    std::shared_ptr<Transfer> take(quint64 id);
 
     MobileWebViewBackendPrivate *m_backend;
     ViewGuard m_guard;
     QHash<quint64, std::shared_ptr<Transfer>> m_transfers;
+    // Broken ones. Without them WebView2 is silent about those that go on.
+    std::vector<Microsoft::WRL::ComPtr<ICoreWebView2DownloadOperation>> m_replaced;
 };

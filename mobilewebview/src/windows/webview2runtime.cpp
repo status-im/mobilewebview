@@ -18,6 +18,7 @@ namespace {
 // The oldest one that the engine was tested on.
 constexpr auto kOldestVersion = L"131.0.2903.0";
 const QString kPrivatePrefix = QStringLiteral("otr-");
+const QString kPrivateFolder = QStringLiteral("WV2Profile_") + kPrivatePrefix; // the engine names it so
 
 using Ready = std::function<void(HRESULT, ICoreWebView2Environment10 *)>;
 
@@ -47,10 +48,15 @@ void removeLeftovers()
     QDir folder(WebView2Runtime::dataFolder() + QStringLiteral("/EBWebView"));
     if (folder.exists(QStringLiteral("lockfile")))
         return; // another process of the program uses it
-    const QStringList left = folder.entryList({QStringLiteral("WV2Profile_") + kPrivatePrefix + QLatin1Char('*')}, QDir::Dirs);
+    const QStringList left = folder.entryList({kPrivateFolder + QLatin1Char('*')}, QDir::Dirs);
     for (const QString &name : left)
         QDir(folder.filePath(name)).removeRecursively();
     QDir(WebView2Runtime::waitingDownloadsFolder()).removeRecursively();
+}
+
+QString ownFolder()
+{
+    return QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + QStringLiteral("/WebView2");
 }
 
 void removeFolders()
@@ -68,7 +74,9 @@ void useEnvironment(ICoreWebView2Environment10 *environment)
     // The engine ends a while after its last view.
     EventRegistrationToken token = {};
     environment->add_BrowserProcessExited(Callback<ICoreWebView2BrowserProcessExitedEventHandler>(
-        [](ICoreWebView2Environment *, ICoreWebView2BrowserProcessExitedEventArgs *) -> HRESULT {
+        [](ICoreWebView2Environment *, ICoreWebView2BrowserProcessExitedEventArgs *args) -> HRESULT {
+            trace(QStringLiteral("engine %1 ended, kind %2").arg(valueOf(args, &ICoreWebView2BrowserProcessExitedEventArgs::get_BrowserProcessId))
+                      .arg(int(valueOf(args, &ICoreWebView2BrowserProcessExitedEventArgs::get_BrowserProcessExitKind))));
             removeFolders();
             return S_OK;
         }).Get(), &token);
@@ -94,6 +102,7 @@ void createEnvironment()
                 ComPtr<ICoreWebView2Environment10> environment;
                 if (created)
                     code = created->QueryInterface(IID_PPV_ARGS(&environment));
+                trace(QStringLiteral("env created %1 %2").arg(errorText(code)).arg(quintptr(environment.Get()), 0, 16));
                 if (environment)
                     useEnvironment(environment.Get());
                 giveEnvironment(code);
@@ -125,13 +134,13 @@ QString version()
 
 QString dataFolder()
 {
-    return QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)
-        + QStringLiteral("/WebView2");
+    const QString named = qEnvironmentVariable("WEBVIEW2_USER_DATA_FOLDER");
+    return named.isEmpty() ? ownFolder() : named;
 }
 
 QString waitingDownloadsFolder()
 {
-    return dataFolder() + QStringLiteral("/Downloads");
+    return ownFolder() + QStringLiteral("/Downloads");
 }
 
 QString newPrivateProfile()
@@ -141,7 +150,9 @@ QString newPrivateProfile()
 
 void removeAfterEngine(const QString &folder)
 {
-    shared().foldersToRemove.append(folder);
+    // Nothing else goes this way, whatever path comes: an empty one is the current folder.
+    if (QDir(folder).dirName().startsWith(kPrivateFolder))
+        shared().foldersToRemove.append(folder);
 }
 
 void withEnvironment(std::function<void(HRESULT, ICoreWebView2Environment10 *)> ready)
@@ -164,6 +175,7 @@ void withEnvironment(std::function<void(HRESULT, ICoreWebView2Environment10 *)> 
 
 void dropEnvironment(ICoreWebView2Environment10 *ended)
 {
+    trace(QStringLiteral("env %1 dropped, shared %2").arg(quintptr(ended), 0, 16).arg(quintptr(shared().environment.Get()), 0, 16));
     if (shared().environment.Get() == ended)
         shared().environment.Reset();
 }

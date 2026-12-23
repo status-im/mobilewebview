@@ -21,7 +21,10 @@ public:
     HWND handle() const { return m_handle; }
     bool isShown() const;
 
-    /// Gives the keyboard back to the Qt scene when a page in the window has it.
+    /// The page of this view got the keyboard.
+    void pageGotKeyboard();
+    /// Gives the keyboard back to the Qt scene when the page of this view has it,
+    /// or would get it back with the program.
     void takeKeyboard();
 
 protected:

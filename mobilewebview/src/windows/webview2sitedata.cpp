@@ -3,6 +3,8 @@
 #include "webview2devtools.h"
 #include "webview2view.h"
 
+#include <QDebug>
+
 using Microsoft::WRL::Callback;
 using Microsoft::WRL::ComPtr;
 
@@ -27,14 +29,23 @@ QStringList originsOf(const QUrl &origin)
     return origins;
 }
 
+// One of several calls that clear: tells the log when it fails.
+std::shared_ptr<Answer<>> partOf(const std::shared_ptr<void> &done)
+{
+    return std::make_shared<Answer<>>([done](HRESULT code) {
+        if (FAILED(code))
+            qWarning() << "MobileWebViewBackend: some data was not cleared:" << errorText(code);
+    });
+}
+
 } // namespace
 
 void clearWebView2Data(ICoreWebView2Profile2 *profile, COREWEBVIEW2_BROWSING_DATA_KINDS kinds,
                        const std::shared_ptr<void> &done)
 {
     profile->ClearBrowsingData(kinds, Callback<ICoreWebView2ClearBrowsingDataCompletedHandler>(
-        [end = done](HRESULT) mutable -> HRESULT {
-            end.reset();
+        [part = partOf(done)](HRESULT code) -> HRESULT {
+            part->give(code);
             return S_OK;
         }).Get());
 }
@@ -45,14 +56,16 @@ void clearWebView2SiteData(const WebView2View &view, WebView2DevTools *devTools,
     for (const QString &each : originsOf(origin)) {
         devTools->call("Storage.clearDataForOrigin",
                        {{QStringLiteral("origin"), each}, {QStringLiteral("storageTypes"), QStringLiteral("all")}},
-                       [done](HRESULT, const QJsonObject &) {});
+                       [part = partOf(done)](HRESULT code, const QJsonObject &) { part->give(code); });
     }
 
     // The call above leaves the cookies that the site set for a domain above it.
+    const auto part = partOf(done);
     ComPtr<ICoreWebView2CookieManager> cookies;
-    view.web->get_CookieManager(&cookies);
+    if (FAILED(view.web->get_CookieManager(&cookies)))
+        return; // the engine has ended
     cookies->GetCookies(L"", Callback<ICoreWebView2GetCookiesCompletedHandler>(
-        [cookies, host = origin.host(), end = done](HRESULT, ICoreWebView2CookieList *all) mutable -> HRESULT {
+        [cookies, host = origin.host(QUrl::FullyEncoded), part](HRESULT code, ICoreWebView2CookieList *all) -> HRESULT {
             const UINT32 count = valueOf(all, &ICoreWebView2CookieList::get_Count);
             for (UINT32 i = 0; i < count; ++i) {
                 ComPtr<ICoreWebView2Cookie> cookie;
@@ -60,7 +73,7 @@ void clearWebView2SiteData(const WebView2View &view, WebView2DevTools *devTools,
                 if (cookie && isCookieOf(host, textOf(cookie.Get(), &ICoreWebView2Cookie::get_Domain)))
                     cookies->DeleteCookie(cookie.Get());
             }
-            end.reset();
+            part->give(code);
             return S_OK;
         }).Get());
 

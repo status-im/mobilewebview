@@ -1,5 +1,7 @@
 #include "webview2content.h"
 
+#include "webview2devtools.h"
+
 #include "common/readgrant.h"
 
 #include <QDebug>
@@ -16,9 +18,10 @@ bool isFileAddress(const QString &address)
 } // namespace
 
 WebView2Content::WebView2Content(ICoreWebView2Environment *environment, ICoreWebView2_22 *web,
-                                 const ViewGuard &guard)
+                                 WebView2DevTools *devTools, const ViewGuard &guard)
     : m_environment(environment)
     , m_web(web)
+    , m_devTools(devTools)
     , m_guard(guard)
 {
     m_web->AddWebResourceRequestedFilterWithRequestSourceKinds(
@@ -35,25 +38,31 @@ bool WebView2Content::showUrl(const QUrl &url)
         return false;
     }
     const QString address = url.toString(QUrl::FullyEncoded);
+    passServiceWorkers(false);
     m_htmlStarts = false;
     if (isHtmlAddress(address))
         m_htmlUrl.clear(); // the page of the server is there again
     // Newer Runtimes do not load the part of a page again that is on show.
     if (url.hasFragment() && address == textOf(m_web.Get(), &ICoreWebView2::get_Source))
         return SUCCEEDED(m_web->Reload());
-    return SUCCEEDED(m_web->Navigate(wide(address)));
+    const HRESULT code = m_web->Navigate(wide(address));
+    trace(QStringLiteral("navigate %1 %2").arg(address, errorText(code)));
+    return SUCCEEDED(code);
 }
 
 bool WebView2Content::showFile(const QString &fileUrl, const QString &readGrant)
 {
     m_readGrant = readGrant;
+    passServiceWorkers(false);
     return SUCCEEDED(m_web->Navigate(wide(fileUrl)));
 }
 
 bool WebView2Content::showHtml(const QString &html, const QUrl &baseUrl)
 {
-    const bool web = baseUrl.scheme() == QLatin1String("http") || baseUrl.scheme() == QLatin1String("https");
-    if (!web || baseUrl.host().isEmpty()) {
+    const bool web = (baseUrl.scheme() == QLatin1String("http") || baseUrl.scheme() == QLatin1String("https"))
+        && !baseUrl.host().isEmpty();
+    passServiceWorkers(web);
+    if (!web) {
         const HRESULT code = m_web->NavigateToString(wide(html));
         if (FAILED(code))
             qWarning() << "MobileWebViewBackend: WebView2 takes up to 2 MB of HTML without a base URL:" << errorText(code);
@@ -74,6 +83,17 @@ bool WebView2Content::showHtml(const QString &html, const QUrl &baseUrl)
     const QString address = baseUrl.toString(onShow ? QUrl::FullyEncoded | QUrl::RemoveFragment : QUrl::FullyEncoded);
     m_htmlStarts = SUCCEEDED(m_web->Navigate(wide(address)));
     return m_htmlStarts;
+}
+
+// The one of a site would answer in place of answer().
+void WebView2Content::passServiceWorkers(bool pass)
+{
+    if (pass == m_passesServiceWorkers)
+        return;
+    m_passesServiceWorkers = pass;
+    m_devTools->call(pass ? "Network.enable" : "Network.disable");
+    if (pass)
+        m_devTools->call("Network.setBypassServiceWorker", {{QStringLiteral("bypass"), true}});
 }
 
 void WebView2Content::watchSite(const QString &site)
@@ -124,6 +144,7 @@ void WebView2Content::answer(ICoreWebView2WebResourceRequestedEventArgs *args)
     } else if (m_htmlIsNext && isHtmlAddress(address)) {
         // Only the page: a frame in it may have the same address.
         m_htmlIsNext = false;
+        passServiceWorkers(false);
         ComPtr<IStream> body;
         body.Attach(SHCreateMemStream(reinterpret_cast<const BYTE *>(m_html.constData()), UINT(m_html.size())));
         m_environment->CreateWebResourceResponse(

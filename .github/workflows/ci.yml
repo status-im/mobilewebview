@@ -105,3 +105,35 @@ jobs:
           QT_QPA_PLATFORM: ${{ matrix.qpa }}
           MOBILEWEBVIEW_ENGINE_REQUIRED: ${{ matrix.has-engine }}
         run: ctest --test-dir build/mobilewebview -C Release --output-on-failure --no-tests=error --timeout 300
+
+
+      - name: Repeat what is suspicious
+        if: always() && startsWith(matrix.os, 'windows')
+        timeout-minutes: 12
+        env:
+          MOBILEWEBVIEW_ENGINE_REQUIRED: 1
+          QT_FORCE_STDERR_LOGGING: 1
+          MWV_TRACE: 1
+        run: |
+          dll=$(find build -name MobileWebView.dll | head -1)
+          if [ -n "$dll" ]; then export PATH="$PWD/$(dirname "$dll"):$PATH"; fi
+          bash trials/repeat.sh 12 tst_storage_profiles "storeMayChangeOutsideOfAWindow:after a page"
+          bash trials/repeat.sh 3 tst_storage_profiles
+          MWV_TRACE= bash trials/repeat.sh 5 tst_downloads brokenTransfersOfOneAddressStayApart
+
+      - name: Break it on purpose
+        if: always() && matrix.os == 'windows-latest'
+        timeout-minutes: 12
+        env:
+          MOBILEWEBVIEW_ENGINE_REQUIRED: 1
+          QT_FORCE_STDERR_LOGGING: 1
+        run: |
+          python trials/mutate.py
+          cmake --build build --config Release --parallel > mutated.log 2>&1 || { tail -40 mutated.log; exit 1; }
+          export PATH="$PWD/$(dirname "$(find build -name MobileWebView.dll | head -1)"):$PATH"
+          run() { local exe; exe=$(find build -name $1.exe | head -1); shift; echo "MUTATED $exe $*"; "$exe" "$@" 2>&1 | grep -E "^(PASS|FAIL|SKIP|QWARN|Totals|   Actual|   Expected|A crash)" || true; }
+          run tst_windows_window clickThatBringsTheProgramBackTakesTheKeyboard
+          run tst_navigation stopAtOnceKeepsThePage
+          run tst_windows_data clearSiteDataTakesTheCookiesOfTheDomain
+          run tst_bridge bridgeStaysWhenHostScriptsChangeTwice
+          run tst_windows_processes lostPrivateViewTakesOnlyItsFolder

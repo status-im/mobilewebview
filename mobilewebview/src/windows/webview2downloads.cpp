@@ -9,7 +9,7 @@
 #include <QFileInfo>
 #include <QJsonArray>
 
-#include <vector>
+#include <tuple>
 
 using Microsoft::WRL::ComPtr;
 
@@ -33,8 +33,7 @@ struct WebView2Downloads::Transfer
 
     QString path; // of the host, once it is known
     ComPtr<ICoreWebView2DownloadOperation> operation;
-    // Without these WebView2 is silent about the one that goes on after them.
-    std::vector<ComPtr<ICoreWebView2DownloadOperation>> earlier;
+    int continued = 0; // times it broke off and went on
     bool paused = false;
 
     // Loads an address that the host named.
@@ -70,7 +69,7 @@ WebView2Downloads::WebView2Downloads(MobileWebViewBackendPrivate *backend, ICore
         ComPtr<ICoreWebView2DownloadOperation> operation;
         args->get_DownloadOperation(&operation);
         if (isBroken(operation.Get())) {
-            if (const auto id = brokenTransfer(addressOf(operation.Get())))
+            if (const auto id = brokenTransfer(operation.Get()))
                 start(*id, args);
             else
                 args->put_Cancel(TRUE);
@@ -159,6 +158,9 @@ void WebView2Downloads::load(quint64 id, const QUrl &url)
     });
     const QJsonObject responses{{QStringLiteral("requestStage"), QStringLiteral("Response")}};
     transfer->devTools->call("Fetch.enable", {{QStringLiteral("patterns"), QJsonArray{responses}}});
+    // The answers of a service worker do not come there.
+    transfer->devTools->call("Network.enable");
+    transfer->devTools->call("Network.setBypassServiceWorker", {{QStringLiteral("bypass"), true}});
 
     on(web, &ICoreWebView2_4::add_DownloadStarting, m_guard, [this, id](ICoreWebView2DownloadStartingEventArgs *args) {
         args->put_Handled(TRUE);
@@ -171,9 +173,9 @@ void WebView2Downloads::load(quint64 id, const QUrl &url)
             args->put_Cancel(TRUE);
     });
     on(web, &ICoreWebView2::add_NavigationCompleted, m_guard, [this, id](ICoreWebView2NavigationCompletedEventArgs *args) {
-        // The end of the load of a file, which then starts to download.
+        // A file ends the load without a page, and starts to download.
         const auto transfer = m_transfers.value(id);
-        if (!transfer || transfer->isFile)
+        if (!transfer || (transfer->isFile && !valueOf(args, &ICoreWebView2NavigationCompletedEventArgs::get_IsSuccess)))
             return;
         const int error = valueOf(args, &ICoreWebView2NavigationCompletedEventArgs::get_WebErrorStatus);
         m_guard.post([this, id, error]() { finish(id, QStringLiteral("Cannot load the address (%1)").arg(error)); });
@@ -198,25 +200,35 @@ void WebView2Downloads::answerAsFile(quint64 id, const QJsonObject &response)
     }
     if (status >= 200 && status < 300) {
         transfer->isFile = true;
-        QJsonArray headers = response.value(QLatin1String("responseHeaders")).toArray();
-        headers.append(QJsonObject{{QStringLiteral("name"), QStringLiteral("Content-Disposition")},
-                                   {QStringLiteral("value"), QStringLiteral("attachment")}});
+        const QString disposition = QStringLiteral("Content-Disposition");
+        QJsonArray headers{QJsonObject{{QStringLiteral("name"), disposition},
+                                       {QStringLiteral("value"), QStringLiteral("attachment")}}};
+        const QJsonArray given = response.value(QLatin1String("responseHeaders")).toArray();
+        for (const QJsonValue &header : given) {
+            if (header[QLatin1String("name")].toString().compare(disposition, Qt::CaseInsensitive) != 0)
+                headers.append(header);
+        }
         answer.insert(QStringLiteral("responseCode"), status);
         answer.insert(QStringLiteral("responseHeaders"), headers);
     }
     transfer->devTools->call("Fetch.continueResponse", answer);
 }
 
-// Several may have one address: then it is the one that broke off now.
-std::optional<quint64> WebView2Downloads::brokenTransfer(const QString &address) const
+// WebView2 does not tell which one of an address goes on: it is the one that
+// broke off where the next operation starts.
+std::optional<quint64> WebView2Downloads::brokenTransfer(ICoreWebView2DownloadOperation *next) const
 {
-    std::optional<quint64> found;
-    const auto rank = [this](quint64 id) {
-        const auto transfer = m_transfers.value(id);
-        return std::pair(!isBroken(transfer->operation.Get()), transfer->earlier.size());
+    const auto received = [](ICoreWebView2DownloadOperation *operation) {
+        return valueOf(operation, &ICoreWebView2DownloadOperation::get_BytesReceived);
     };
+    const auto rank = [&](quint64 id) {
+        const auto transfer = m_transfers.value(id);
+        ICoreWebView2DownloadOperation *operation = transfer->operation.Get();
+        return std::tuple(received(operation) != received(next), !isBroken(operation), transfer->continued, id);
+    };
+    std::optional<quint64> found;
     for (auto it = m_transfers.cbegin(); it != m_transfers.cend(); ++it) {
-        if (it.value()->helper || addressOf(it.value()->operation.Get()) != address)
+        if (it.value()->helper || addressOf(it.value()->operation.Get()) != addressOf(next))
             continue;
         if (!found || rank(it.key()) < rank(*found))
             found = it.key();
@@ -235,8 +247,10 @@ void WebView2Downloads::start(quint64 id, ICoreWebView2DownloadStartingEventArgs
 void WebView2Downloads::follow(quint64 id, ICoreWebView2DownloadOperation *operation)
 {
     const auto transfer = m_transfers.value(id);
-    if (transfer->operation && transfer->operation.Get() != operation)
-        transfer->earlier.push_back(transfer->operation);
+    if (transfer->operation && transfer->operation.Get() != operation) {
+        m_replaced.push_back(transfer->operation);
+        ++transfer->continued;
+    }
     transfer->operation = operation;
     if (transfer->paused)
         operation->Pause();
@@ -280,9 +294,17 @@ void WebView2Downloads::onStateChanged(quint64 id)
     }
 }
 
-void WebView2Downloads::finish(quint64 id, const QString &error)
+std::shared_ptr<WebView2Downloads::Transfer> WebView2Downloads::take(quint64 id)
 {
     const auto transfer = m_transfers.take(id);
+    if (m_transfers.isEmpty())
+        m_replaced.clear();
+    return transfer;
+}
+
+void WebView2Downloads::finish(quint64 id, const QString &error)
+{
+    const auto transfer = take(id);
     if (transfer)
         m_backend->onDownloadFinished(id, error.isEmpty(), error);
 }
@@ -299,7 +321,7 @@ QList<quint64> WebView2Downloads::accepted() const
 
 void WebView2Downloads::cancel(quint64 id)
 {
-    m_transfers.remove(id);
+    take(id);
 }
 
 void WebView2Downloads::pause(quint64 id)

@@ -35,7 +35,8 @@ oldest one it was tested on. Without it `MobileWebViewCapabilities.available` is
 false and a `MobileWebViewBackend` stays blank, so a host asks before it makes a
 view. The loader is linked in, so a program ships no DLL for it.
 
-**Storage Profiles** (ADR 0001). All data lies in `<local data of the app>/WebView2`.
+**Storage Profiles** (ADR 0001). All data lies in `<local data of the app>/WebView2`,
+or where `WEBVIEW2_USER_DATA_FOLDER`, a variable of WebView2 itself, says.
 A partition is a WebView2 profile named by the UUIDv5 of `storageName`, the one
 that Apple platforms use too. An incognito view is an InPrivate view with a random
 profile name of its own, since InPrivate views of one name share their data. The
@@ -60,15 +61,17 @@ refuses such an address.
 **Downloads** (ADR 0005). A file of the page is held until the host accepts the
 Download Request. An address that the host names is loaded in a hidden view of the
 same Storage Profile that makes a file of the answer, so the request carries the
-cookies and the HTTP User Agent of a page. An HTTP error ends the Download as
-Interrupted, as on Android. The engine goes on with a broken transfer by itself, up
-to five times and each time as a new download: the library puts them together, so
-the host sees one Download all the while.
+cookies and the HTTP User Agent of a page; it goes past service workers. An HTTP
+error ends the Download as Interrupted, as on Android. The engine goes on with a
+broken transfer by itself, up to five times and each time as a new download: the
+library puts them together, so the host sees one Download all the while. Of several
+with one address the one goes on that broke off at the byte where the new one starts.
 
 **Window.** The view is a child window of the Quick window. Without one it waits in a
 window that is never shown. A hidden view goes there for its Snapshot too, since
 WebView2 draws only visible views. A native event filter keeps the Qt window active
-while the page has the keyboard.
+while the page has the keyboard, and gives it back to the page when the user returns
+to the program.
 
 **Lost processes.** A lost renderer leaves the view: `renderProcessGone(true, false)`
 is emitted, and a reload brings the page back. The end of the browser process takes
@@ -92,7 +95,7 @@ the view and the running Downloads with it, and the next load makes a new view.
 - HTML without an http(s) base URL is limited to 2 MB.
 - User scripts may run before `document.documentElement` exists. One that is only for
   the main frame runs inside a block: `let`, `const` and `class` at its top level
-  stay in it.
+  stay in it, and a `"use strict"` at its start does nothing.
 - A page can tell that it is in a WebView2: `chrome.webview` is there even with web
   messages shut.
 - QML shortcuts do not fire while the page has the keyboard, as on macOS.
