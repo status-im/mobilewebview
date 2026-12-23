@@ -60,8 +60,8 @@ jobs:
       max-parallel: 8
       matrix:
         include:
-          - { name: "hosts", variant: "", os: windows-2022, show: 0, run: "" }
-          - { name: "hosts on latest", variant: "", os: windows-latest, show: 0, run: "" }
+          - { name: "hosts again", variant: "", os: windows-2022, show: 0, run: "" }
+          - { name: "hosts again on latest", variant: "", os: windows-latest, show: 0, run: "" }
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 28
