@@ -20,25 +20,44 @@ private slots:
     void hostKnowsAndNothingBreaks();
 };
 
+namespace {
+
+// A Runtime is found in the registry, and this program sees a key of its own there.
+HKEY registry = nullptr;
+
+// As the real one is installed: in a folder named by its version.
+void installRuntime(const QString &folder)
+{
+    const QString engine = folder + QStringLiteral("/EBWebView/x64");
+    QVERIFY(QDir().mkpath(engine));
+    QVERIFY(QFile::copy(qEnvironmentVariable("SystemRoot") + QStringLiteral("/System32/version.dll"),
+                        engine + QStringLiteral("/EmbeddedBrowserWebView.dll")));
+
+    HKEY key = nullptr;
+    RegCreateKeyExW(registry, L"SOFTWARE\\Microsoft\\EdgeUpdate\\ClientState\\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}", 0,
+                    nullptr, REG_OPTION_VOLATILE, KEY_ALL_ACCESS, nullptr, &key, nullptr);
+    const std::wstring path = QDir::toNativeSeparators(folder).toStdWString();
+    RegSetValueExW(key, L"EBWebView", 0, REG_SZ, reinterpret_cast<const BYTE *>(path.c_str()),
+                   DWORD((path.size() + 1) * sizeof(wchar_t)));
+    RegCloseKey(key);
+}
+
+} // namespace
+
 void WindowsNoRuntimeTest::hostKnowsAndNothingBreaks_data()
 {
-    QTest::addColumn<bool>("old");
-    QTest::newRow("no Runtime") << false;
-    QTest::newRow("an old one") << true;
+    QTest::addColumn<QString>("installed");
+    QTest::newRow("none") << QString();
+    QTest::newRow("an old one") << QStringLiteral("100.0.1000.0");
 }
 
 void WindowsNoRuntimeTest::hostKnowsAndNothingBreaks()
 {
-    QFETCH(bool, old);
+    QFETCH(QString, installed);
     QTemporaryDir folder;
-    const auto forget = qScopeGuard([]() { qunsetenv("WEBVIEW2_BROWSER_EXECUTABLE_FOLDER"); });
-    if (old) {
-        // A Runtime is as old as this file, and the files of Windows have version 10.
-        QVERIFY(QDir(folder.path()).mkpath(QStringLiteral("EBWebView/x64")));
-        QVERIFY(QFile::copy(qEnvironmentVariable("SystemRoot") + QStringLiteral("/System32/version.dll"),
-                            folder.filePath(QStringLiteral("EBWebView/x64/EmbeddedBrowserWebView.dll"))));
-        qputenv("WEBVIEW2_BROWSER_EXECUTABLE_FOLDER", QDir::toNativeSeparators(folder.path()).toLocal8Bit());
-    }
+    const auto uninstall = qScopeGuard([]() { RegDeleteTreeW(registry, nullptr); });
+    if (!installed.isEmpty())
+        installRuntime(folder.filePath(installed));
 
     QVERIFY(!MobileWebViewCapabilities::isAvailable());
     QVERIFY(!MobileWebViewCapabilities::isFindSupported());
@@ -61,12 +80,10 @@ void WindowsNoRuntimeTest::hostKnowsAndNothingBreaks()
 int main(int argc, char *argv[])
 {
     QGuiApplication app(argc, argv);
-    // A Runtime is found in the registry, so this program sees an empty one.
-    HKEY empty = nullptr;
     RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\tst_windows_no_runtime", 0, nullptr, REG_OPTION_VOLATILE,
-                    KEY_ALL_ACCESS, nullptr, &empty, nullptr);
-    RegOverridePredefKey(HKEY_LOCAL_MACHINE, empty);
-    RegOverridePredefKey(HKEY_CURRENT_USER, empty);
+                    KEY_ALL_ACCESS, nullptr, &registry, nullptr);
+    RegOverridePredefKey(HKEY_LOCAL_MACHINE, registry);
+    RegOverridePredefKey(HKEY_CURRENT_USER, registry);
     WindowsNoRuntimeTest test;
     return QTest::qExec(&test, argc, argv);
 }
