@@ -327,6 +327,7 @@ ScreenScaffold {
 
     ColumnLayout {
         width: parent.width
+        height: parent.height
         spacing: Theme.spacingSm
 
         Label {
@@ -345,7 +346,7 @@ ScreenScaffold {
             font.pixelSize: Theme.fontMd
         }
 
-        RowLayout {
+        Flow {
             Layout.fillWidth: true
             spacing: Theme.spacingMd
 
@@ -369,7 +370,7 @@ ScreenScaffold {
             }
         }
 
-        RowLayout {
+        Flow {
             Layout.fillWidth: true
             spacing: Theme.spacingSm
 
@@ -410,7 +411,7 @@ ScreenScaffold {
             font.pixelSize: Theme.fontMd
         }
 
-        RowLayout {
+        Flow {
             Layout.fillWidth: true
             spacing: Theme.spacingSm
 
@@ -453,6 +454,8 @@ ScreenScaffold {
                 spacing: Theme.spacingXs
 
                 Label {
+                    Layout.fillWidth: true
+                    elide: Text.ElideRight
                     text: "Pane A — " + root.urlA
                     font.bold: true
                     color: Theme.textPrimary
@@ -479,6 +482,8 @@ ScreenScaffold {
                 spacing: Theme.spacingXs
 
                 Label {
+                    Layout.fillWidth: true
+                    elide: Text.ElideRight
                     text: "Pane B — " + root.urlB
                     font.bold: true
                     color: Theme.textPrimary
