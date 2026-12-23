@@ -1,58 +1,67 @@
-"""Turns the test-app of a checkout into an app that runs the live tests: prepare.py <checkout>"""
+"""Turns the test-app of a checkout into an app that runs the live tests: prepare.py <checkout> <api>"""
 import pathlib, shutil, sys
 
 here = pathlib.Path(__file__).parent
-app = pathlib.Path(sys.argv[1]) / 'test-app'
+sys.path.insert(0, str(here.parent))
+from neutral import functions as functions_of, neutral, swap
+
+root, api = pathlib.Path(sys.argv[1]), int(sys.argv[2])
+app = root / 'test-app'
 tests = here.parent.parent / 'mobilewebview/tests'
+old = root.name == 'before'
 
-
-def swap(text, *pairs):
-    for old, new in pairs:
-        assert text.count(old) == 1, (text.count(old), old)
-        text = text.replace(old, new)
-    return text
-
-
+# The file the Apple tests are, but for the platform it names.
 live = swap((tests / 'tst_mobilewebview_e2e.mm').read_text(),
             ('#if defined(Q_OS_MACOS) || defined(Q_OS_IOS)', '#if 1'),
-            ('QFINDTESTDATA("e2e_bridge_probe.js")', 'QStringLiteral(":/e2e_bridge_probe.js")'),
-            # A page off the list has no bridge here, so it calls the native one with a guessed key.
-            ('"let calls = 0; const shown = document.documentElement.dataset;"',
-             '"let calls = 0; const shown = document.documentElement.dataset;"\n'
-             '                        "const send = text => window.qt ? qt.webChannelTransport.send(text)"\n'
-             '                        "    : NativeBridge.postMessage(JSON.stringify({invokeKey: \'guess\', data: text}));"'),
-            ('qt.webChannelTransport.send(String(++calls))', 'send(String(++calls))'),
-            # Android cannot tell a frame from the page, and gives a file page no bridge at all.
-            ('    QVERIFY(readyPayload.isMainFrame);\n', ''),
-            ('    QVERIFY(ackPayload.isMainFrame);\n', ''),
-            ('QStringLiteral("file://") << false << true;', 'QStringLiteral("file://") << false << false;'),
-            ('"qt.webChannelTransport.onmessage = event => shown.got = event.data;"',
-             '"if (window.qt) qt.webChannelTransport.onmessage = event => shown.got = event.data;"'))
-live = live[:live.index('#else') if '\n#else' in live else live.index('\nQTEST_')]
-auto = (here / 'auto.cpp').read_text()
-(app / 'main.cpp').write_text(live + '\n' + auto + (here / 'extra.cpp').read_text() + '''
+            ('QFINDTESTDATA("e2e_bridge_probe.js")', 'QStringLiteral(":/e2e_bridge_probe.js")'))
+live = live[:live.index('\nQTEST_')]
+functions = functions_of(live)
+if old:
+    live, functions = neutral(live)
+elif api < 31:
+    # No scripts at document start in this WebView: they come late, and never to a frame.
+    functions.remove('framesGetTheirScriptsButNoBridge')
+    live = swap(live,
+                ('"let calls = 0; const shown = document.documentElement.dataset;"',
+                 '"let calls = 0; const shown = document.documentElement.dataset;"\n'
+                 '            "const send = text => window.qt ? qt.webChannelTransport.send(text)"\n'
+                 '            "    : NativeBridge.postMessage(JSON.stringify({invokeKey: \'guess\', data: text}));"'),
+                ('qt.webChannelTransport.send(String(++calls))', 'send(String(++calls))'),
+                ('"qt.webChannelTransport.onmessage = event => shown.got = event.data;"',
+                 '"if (window.qt) qt.webChannelTransport.onmessage = event => shown.got = event.data;"'))
+if api < 30:
+    # Nothing tells the page from a frame here.
+    live = swap(live, ('    QVERIFY(readyPayload.isMainFrame);\n', ''), ('    QVERIFY(ackPayload.isMainFrame);\n', ''))
+
+(app / 'main.cpp').write_text(live + (here / 'auto.cpp').read_text() + (here / 'extra.cpp').read_text() + '''
 #endif
 
 #include <QDir>
 #include <QGuiApplication>
 #include <android/log.h>
 
+static int run(QObject &test, const QStringList &functions = {})
+{
+    const QString path = QDir(QDir::tempPath()).filePath(QStringLiteral("live.txt"));
+    const int failed = QTest::qExec(&test, QStringList{QStringLiteral("live"), QStringLiteral("-o"),
+                                                       path + QStringLiteral(",txt")} + functions);
+    QFile log(path);
+    if (log.open(QIODevice::ReadOnly))
+        for (const QByteArray &line : log.readAll().split('\\n'))
+            __android_log_write(ANDROID_LOG_INFO, "LIVE", line.constData());
+    return failed;
+}
+
 int main(int argc, char **argv)
 {
     QGuiApplication app(argc, argv);
-    const QString path = QDir(QDir::tempPath()).filePath(QStringLiteral("live.txt"));
-    int failed = 0;
     MobileWebViewE2ETest live;
+    int failed = run(live, {''' + ', '.join('QStringLiteral("%s")' % name for name in functions) + '''});
+#ifndef LIVE_TESTS_ONLY
     AutoBridge autoBridge;
-    PastTheScript pastTheScript;
-    for (QObject *test : {static_cast<QObject *>(&live), static_cast<QObject *>(&autoBridge),
-                          static_cast<QObject *>(&pastTheScript)}) {
-        failed += QTest::qExec(test, {QStringLiteral("live"), QStringLiteral("-o"), path + QStringLiteral(",txt")});
-        QFile log(path);
-        if (log.open(QIODevice::ReadOnly))
-            for (const QByteArray &line : log.readAll().split('\\n'))
-                __android_log_write(ANDROID_LOG_INFO, "LIVE", line.constData());
-    }
+    Extra extra;
+    failed += run(autoBridge) + run(extra);
+#endif
     __android_log_print(ANDROID_LOG_INFO, "LIVE", "DONE, failed: %d", failed);
     return 0;
 }
@@ -67,11 +76,3 @@ manifest = app / 'android/AndroidManifest.xml'
 manifest.write_text(swap(manifest.read_text(),
                          ('<application\n', '<application\n        android:usesCleartextTraffic="true"\n'),
                          ('org.mobilewebview.testapp.TestAppActivity', 'org.qtproject.qt.android.bindings.QtActivity')))
-# What if the WebView accepted the rule for scripts at document start?
-if len(sys.argv) > 2:
-    java = pathlib.Path(sys.argv[1]) / 'mobilewebview/android/src/org/mobilewebview/BridgeScriptInjector.java'
-    java.write_text(swap(java.read_text(),
-                         ('allowedOriginRules.add("https://*");', 'allowedOriginRules.add("*");'),
-                         ('        allowedOriginRules.add("http://*");\n', ''),
-                         ('            if (origin != null && !origin.isEmpty()) {\n                allowedOriginRules.add(origin);',
-                          '            if (false) {\n                allowedOriginRules.add(origin);')))

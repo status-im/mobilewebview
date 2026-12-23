@@ -1,12 +1,9 @@
 package org.mobilewebview;
 
-import java.util.Arrays;
-import java.util.Collections;
-
 public final class OriginUtilsTest {
     public static void main(String[] args) {
         shouldExtractOrigin();
-        shouldMatchAllowedOrigins();
+        shouldCompleteTheOriginOfASender();
         System.out.println("OriginUtilsTest passed");
     }
 
@@ -25,36 +22,19 @@ public final class OriginUtilsTest {
             OriginUtils.extractOrigin(null));
     }
 
-    private static void shouldMatchAllowedOrigins() {
-        assertTrue(OriginUtils.isOriginAllowed("https://example.com",
-            Arrays.asList("https://example.com")));
-        assertTrue(OriginUtils.isOriginAllowed("https://api.example.com",
-            Arrays.asList("https://*.example.com")));
-        assertTrue(OriginUtils.isOriginAllowed("https://anything.com",
-            Arrays.asList("*")));
-        assertFalse(OriginUtils.isOriginAllowed("https://example.org",
-            Arrays.asList("https://*.example.com")));
-        assertFalse(OriginUtils.isOriginAllowed("",
-            Arrays.asList("*")));
-        assertFalse(OriginUtils.isOriginAllowed("https://example.com",
-            Collections.emptyList()));
+    private static void shouldCompleteTheOriginOfASender() {
+        assertEquals("myapp://ui", OriginUtils.ofSender("myapp://", "myapp://ui"));
+
+        // Nothing else depends on the page on show: the sender may have left it already.
+        assertEquals("https://sender.example", OriginUtils.ofSender("https://sender.example", "https://page.example"));
+        assertEquals("myapp://", OriginUtils.ofSender("myapp://", "https://page.example"));
+        assertEquals("myapp://", OriginUtils.ofSender("myapp://", ""));
+        assertEquals("null", OriginUtils.ofSender("null", "https://page.example"));
     }
 
     private static void assertEquals(String expected, String actual) {
         if (!expected.equals(actual)) {
             throw new AssertionError("Expected [" + expected + "], got [" + actual + "]");
-        }
-    }
-
-    private static void assertTrue(boolean value) {
-        if (!value) {
-            throw new AssertionError("Expected true");
-        }
-    }
-
-    private static void assertFalse(boolean value) {
-        if (value) {
-            throw new AssertionError("Expected false");
         }
     }
 }

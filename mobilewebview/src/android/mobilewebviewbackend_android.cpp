@@ -64,7 +64,6 @@ public:
                           const QString &invokeKey, const QString &webChannelScriptPath) override;
     void postMessageToJavaScript(const QString &json) override;
     void setupNativeViewImpl() override;
-    void updateAllowedOriginsImpl(const QStringList &origins) override;
     void updateInteractionEnabled(bool enabled) override;
     void setZoomFactorImpl(qreal factor) override;
     void setHttpUserAgentImpl(const QString &userAgent) override;
@@ -134,7 +133,6 @@ private:
     jmethodID m_setGeometryMethod = nullptr;
     jmethodID m_setVisibleMethod = nullptr;
     jmethodID m_destroyMethod = nullptr;
-    jmethodID m_updateAllowedOriginsMethod = nullptr;
     jmethodID m_setInteractionEnabledMethod = nullptr;
     jmethodID m_clearHistoryMethod = nullptr;
     jmethodID m_clearHttpCacheMethod = nullptr;
@@ -159,6 +157,8 @@ private:
     QMutex m_jniMutex;  // Protect JNI calls
 
     std::optional<QRect> m_lastGeometry;
+    // The page on show, as WebView named it when it began.
+    QUrl m_startedPage;
     quint64 m_nextClearRequestId = 0;
     QHash<quint64, std::function<void()>> m_pendingClearCompletions;
 };
@@ -293,7 +293,6 @@ bool AndroidWebViewPrivate::initNativeView()
     m_setGeometryMethod = env->GetMethodID(m_webViewClass, "setGeometry", "(IIII)V");
     m_setVisibleMethod = env->GetMethodID(m_webViewClass, "setVisible", "(ZZ)V");
     m_destroyMethod = env->GetMethodID(m_webViewClass, "destroy", "()V");
-    m_updateAllowedOriginsMethod = env->GetMethodID(m_webViewClass, "updateAllowedOrigins", "([Ljava/lang/String;)V");
     m_setInteractionEnabledMethod = env->GetMethodID(m_webViewClass, "setInteractionEnabled", "(Z)V");
     m_clearHistoryMethod = env->GetMethodID(m_webViewClass, "clearHistory", "()V");
     m_clearHttpCacheMethod = env->GetMethodID(m_webViewClass, "clearHttpCache", "(J)V");
@@ -836,7 +835,7 @@ void AndroidWebViewPrivate::detachNativeViewFromSceneImpl()
     m_lastGeometry.reset();
 }
 
-bool AndroidWebViewPrivate::installBridgeImpl(const QString &ns, const QStringList &origins, 
+bool AndroidWebViewPrivate::installBridgeImpl(const QString &ns, const QStringList &,
                                                const QString &invokeKey, const QString &)
 {
     if (!m_jniInitialized) {
@@ -892,6 +891,7 @@ bool AndroidWebViewPrivate::installBridgeImpl(const QString &ns, const QStringLi
 
     // Load user scripts content
     QStringList scriptContents;
+    QList<jboolean> runOnSubFrames;
     for (const QVariant &scriptVariant : m_userScripts) {
         const QString scriptPath = extractUserScriptPath(scriptVariant);
 
@@ -899,6 +899,7 @@ bool AndroidWebViewPrivate::installBridgeImpl(const QString &ns, const QStringLi
             QFile file(scriptPath);
             if (file.open(QIODevice::ReadOnly | QIODevice::Text)) {
                 scriptContents.append(QString::fromUtf8(file.readAll()));
+                runOnSubFrames.append(scriptVariant.toMap().value(QStringLiteral("runOnSubFrames")).toBool());
                 file.close();
             } else {
                 qWarning() << "AndroidWebViewPrivate: Failed to read user script"
@@ -910,7 +911,6 @@ bool AndroidWebViewPrivate::installBridgeImpl(const QString &ns, const QStringLi
 
     qInfo() << "AndroidWebViewPrivate: Installing bridge"
             << "namespace=" << ns
-            << "origins=" << origins
             << "userScriptsLoaded=" << scriptContents.size();
 
     // Call Java method to install bridge
@@ -920,23 +920,19 @@ bool AndroidWebViewPrivate::installBridgeImpl(const QString &ns, const QStringLi
         return false;
     }
 
-    if (origins.isEmpty()) {
-        qWarning() << "AndroidWebViewPrivate: allowed origins list is empty;"
-                   << "JS->native messages will be rejected";
-    }
-
-    jobjectArray jAllowedOrigins = createJavaStringArray(env, origins);
-    if (!jAllowedOrigins) {
-        qWarning() << "AndroidWebViewPrivate: Failed to convert allowed origins to Java array";
-        return false;
-    }
-
     jobjectArray jUserScripts = createJavaStringArray(env, scriptContents);
     if (!jUserScripts) {
         qWarning() << "AndroidWebViewPrivate: Failed to convert user scripts to Java array";
-        env->DeleteLocalRef(jAllowedOrigins);
         return false;
     }
+
+    jbooleanArray jRunOnSubFrames = env->NewBooleanArray(runOnSubFrames.size());
+    if (!jRunOnSubFrames) {
+        env->DeleteLocalRef(jUserScripts);
+        clearJniExceptionIfAny(env);
+        return false;
+    }
+    env->SetBooleanArrayRegion(jRunOnSubFrames, 0, runOnSubFrames.size(), runOnSubFrames.constData());
 
     jstring jNamespace = env->NewStringUTF(ns.toUtf8().constData());
     jstring jInvokeKey = env->NewStringUTF(invokeKey.toUtf8().constData());
@@ -946,13 +942,13 @@ bool AndroidWebViewPrivate::installBridgeImpl(const QString &ns, const QStringLi
     jstring jMediaPlayback = env->NewStringUTF(mediaPlaybackScript.toUtf8().constData());
 
     jmethodID installMethod = env->GetMethodID(m_webViewClass, "installMessageBridge",
-        "(Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;"
+        "(Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;[Z"
         "Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V");
     
     bool success = false;
     if (installMethod) {
-        env->CallVoidMethod(m_webViewObject, installMethod, jNamespace, 
-                           jAllowedOrigins, jInvokeKey, jUserScripts,
+        env->CallVoidMethod(m_webViewObject, installMethod, jNamespace,
+                           jInvokeKey, jUserScripts, jRunOnSubFrames,
                            jBootstrapPage, jBootstrapBridge, jInlineDownload, jMediaPlayback);
         success = true;
     }
@@ -963,8 +959,8 @@ bool AndroidWebViewPrivate::installBridgeImpl(const QString &ns, const QStringLi
     env->DeleteLocalRef(jBootstrapBridge);
     env->DeleteLocalRef(jInlineDownload);
     env->DeleteLocalRef(jMediaPlayback);
-    env->DeleteLocalRef(jAllowedOrigins);
     env->DeleteLocalRef(jUserScripts);
+    env->DeleteLocalRef(jRunOnSubFrames);
 
     if (clearJniExceptionIfAny(env)) {
         return false;
@@ -1022,29 +1018,6 @@ void AndroidWebViewPrivate::setupNativeViewImpl()
         ensureBridgeInstalled();
         loadInitialContent();
     }
-}
-
-void AndroidWebViewPrivate::updateAllowedOriginsImpl(const QStringList &origins)
-{
-    QMutexLocker locker(&m_jniMutex);
-
-    if (!m_jniInitialized) {
-        return;
-    }
-
-    QJniEnvironment env;
-    if (!env.isValid() || !m_webViewObject || !m_updateAllowedOriginsMethod) {
-        return;
-    }
-
-    jobjectArray jOrigins = createJavaStringArray(env, origins);
-    if (!jOrigins) {
-        return;
-    }
-
-    env->CallVoidMethod(m_webViewObject, m_updateAllowedOriginsMethod, jOrigins);
-    env->DeleteLocalRef(jOrigins);
-    clearJniExceptionIfAny(env);
 }
 
 void AndroidWebViewPrivate::updateInteractionEnabled(bool enabled)
@@ -1329,7 +1302,11 @@ void AndroidWebViewPrivate::onClearCompleted(quint64 requestId)
 // Callback handlers
 void AndroidWebViewPrivate::onWebMessageReceived(const QString &message, const QString &origin, bool isMainFrame)
 {
-    onPageMessage(message, origin, isMainFrame);
+    // Spelled as in url: WebView names the hosts of other alphabets in ASCII.
+    const QString sender = extractOrigin(QUrl(origin));
+    if (!sender.isEmpty()) {
+        onPageMessage(message, sender, isMainFrame);
+    }
 }
 
 void AndroidWebViewPrivate::onLinkLongPressedPx(const QUrl &linkUrl, const QUrl &imageUrl,
@@ -1348,7 +1325,8 @@ void AndroidWebViewPrivate::onNavigationStarted(const QString &url)
 {
     // Update origins before user scripts / QWebChannel handshake on the next pass.
     if (!url.isEmpty()) {
-        updateUrlState(QUrl(url));
+        m_startedPage = QUrl(url);
+        updateUrlState(m_startedPage);
     }
     setLoading(true);
     setLoaded(false);
@@ -1361,7 +1339,10 @@ void AndroidWebViewPrivate::onNavigationFinished(const QString &url)
     setLoading(false);
     setLoaded(true);
     setLoadProgress(100);
-    updateUrlState(QUrl(url));
+    // WebView also reports a load that was given up, and the page before it is still on show.
+    if (extractOrigin(QUrl(url)) == extractOrigin(m_startedPage)) {
+        updateUrlState(QUrl(url));
+    }
 }
 
 void AndroidWebViewPrivate::onNavigationFailed()

@@ -99,6 +99,19 @@ API_AVAILABLE(macos(11.3), ios(14.5))
     }
 }
 
+- (void)webView:(WKWebView *)webView didCommitNavigation:(WKNavigation *)navigation {
+    // The scripts of the new page run and send messages after this, long before the page finishes.
+    if (self.owner) {
+        runOnMainThread(^{
+            MobileWebViewBackend *backend = self.owner;
+            NSURL *currentURL = webView.URL;
+            if (backend && currentURL) {
+                backend->updateUrlState(QUrl::fromNSURL(currentURL));
+            }
+        });
+    }
+}
+
 - (void)webView:(WKWebView *)webView didFinishNavigation:(WKNavigation *)navigation {
     if (self.owner) {
         WKWebView *wv = webView;
@@ -108,7 +121,7 @@ API_AVAILABLE(macos(11.3), ios(14.5))
                 backend->setLoadingState(false);
                 backend->setLoadedState(true);
                 backend->setLoadProgress(100);
-                // Update URL from the webview (without triggering another load)
+                // The page may have changed its URL since the commit (history.pushState).
                 NSURL *currentURL = wv.URL;
                 if (currentURL) {
                     backend->updateUrlState(QUrl::fromNSURL(currentURL));

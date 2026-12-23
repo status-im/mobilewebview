@@ -13,10 +13,12 @@ interface NavigationHost {
      * Called off the UI thread.
      */
     WebResourceResponse interceptRequest(String url, boolean mainFrame);
+    /** A new page is on show. */
     void onNavigationStarted(String url);
+    /** A load is over; one that was given up leaves the page before it on show. */
     void onNavigationFinished(String url);
     void onMainFrameError();
-    void onNavigationLifecycle(WebView view, String url,
+    void onNavigationLifecycle(WebView view,
                                boolean warnIfBridgeMissing,
                                ScriptInjectionPhase phase);
     boolean handleCustomScheme(WebView view, Uri uri);

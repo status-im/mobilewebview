@@ -13,17 +13,95 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  script-mutations:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - run: npm ci
+        working-directory: mobilewebview/tests/js
+      - name: Mutate
+        run: python3 trials/mutate.py scripts
+
+  native-mutations:
+    strategy:
+      fail-fast: false
+      matrix:
+        index: [0, 1, 2]
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: "6.11.0"
+          arch: clang_64
+          modules: qtwebchannel
+      - name: Build
+        run: cmake -S mobilewebview -B build -G Ninja -DBUILD_TESTING=ON && cmake --build build --parallel
+      - name: Mutate
+        run: python3 trials/mutate.py native ${{ matrix.index }} 3
+
+  apple:
+    strategy:
+      fail-fast: false
+      matrix:
+        code: [before, after]
+    name: apple (${{ matrix.code }})
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        if: matrix.code == 'before'
+        with:
+          ref: f9c6b692c3b1e65e503703389f39af5d88dfabc5
+          path: before
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: "6.11.0"
+          arch: clang_64
+          modules: qtwebchannel
+      - name: The old library with the new live tests
+        if: matrix.code == 'before'
+        run: |
+          rm -rf before/mobilewebview/tests && cp -R mobilewebview/tests before/mobilewebview/tests
+          asked=$(python3 trials/neutral.py before/mobilewebview/tests/tst_mobilewebview_e2e.mm)
+          cmake -S before/mobilewebview -B build/before -G Ninja -DBUILD_TESTING=ON
+          cmake --build build/before --parallel --target tst_mobilewebview_e2e
+          build/before/tests/tst_mobilewebview_e2e $asked | grep -E '^(PASS|FAIL!|Totals)'
+      - name: The new one, again and again
+        if: matrix.code == 'after'
+        run: |
+          cmake -S mobilewebview -B build -G Ninja -DBUILD_TESTING=ON
+          cmake --build build --parallel
+          python3 trials/repeat.py 12
+
   android:
     strategy:
       fail-fast: false
       matrix:
-        api: [35, 36]
-        code: [after, accepted rule]
+        include:
+          - {api: 35, code: before}
+          - {api: 36, code: before}
+          - {api: 29, code: after}
+          - {api: 30, code: after}
+          - {api: 35, code: after}
+          - {api: 36, code: after}
+          - {api: 30, code: broken on purpose}
+          - {api: 35, code: broken on purpose}
     name: android ${{ matrix.api }} (${{ matrix.code }})
     env:
       ROOT: ${{ matrix.code == 'before' && 'before' || '.' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
@@ -42,11 +120,15 @@ jobs:
           "$RUNNER_TEMP/aqt/bin/aqt" install-qt linux android 6.11.0 android_x86_64 -m qtwebchannel -O "$RUNNER_TEMP/qt" --autodesktop
           ls "$RUNNER_TEMP/qt/6.11.0"
           chmod +x "$RUNNER_TEMP"/qt/6.11.0/android_x86_64/bin/* || true
+          echo "QTDIR=$RUNNER_TEMP/qt/6.11.0/android_x86_64" >> "$GITHUB_ENV"
+          echo "QT_HOST_PATH=$RUNNER_TEMP/qt/6.11.0/gcc_64" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/qt/6.11.0/gcc_64/bin" >> "$GITHUB_PATH"
       - name: Build the app
+        env:
+          LIVE_TESTS_ONLY: ${{ matrix.code == 'broken on purpose' && '1' || '' }}
         run: |
-          python3 trials/android/prepare.py "$ROOT" ${{ matrix.code == 'accepted rule' && 'accepted' || '' }}
-          export QTDIR="$RUNNER_TEMP/qt/6.11.0/android_x86_64" QT_HOST_PATH="$RUNNER_TEMP/qt/6.11.0/gcc_64"
-          export PATH="$QT_HOST_PATH/bin:$PATH"
+          [ -n "$LIVE_TESTS_ONLY" ] || unset LIVE_TESTS_ONLY
+          python3 trials/android/prepare.py "$ROOT" ${{ matrix.api }}
           make -C "$ROOT" build TARGET_OS=android-emulator
       - name: Let the emulator use KVM
         run: |
@@ -60,4 +142,4 @@ jobs:
           target: google_apis
           arch: x86_64
           disable-animations: true
-          script: trials/android/run.sh "$ROOT"
+          script: ${{ matrix.code == 'broken on purpose' && 'LIVE_TESTS_ONLY=1 python3 trials/android/mutate.py' || 'trials/android/run.sh "$ROOT"' }}

@@ -3,6 +3,11 @@
 (function(ns) {
   'use strict';
 
+  // The bridge belongs to the page, not to the frames inside it.
+  if (window !== window.top) {
+    return;
+  }
+
   var TAG = '[BootstrapPage]';
 
   window[ns] = window[ns] || {};

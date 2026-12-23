@@ -9,9 +9,12 @@
 #include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QVariantMap>
+#include <QWebChannel>
 
 #include "MobileWebView/mobilewebviewbackend.h"
 #include "MobileWebView/mobilewebviewdownload.h"
+
+#include <functional>
 
 #if defined(Q_OS_MACOS) || defined(Q_OS_IOS)
 
@@ -86,32 +89,26 @@ static bool waitForKind(QSignalSpy &spy, const QString &kind, ReceivedPayload &p
     return false;
 }
 
-// Serves one page on a free local port, so every server is an origin of its own.
-// The page keeps calling the bridge, numbers its calls, and shows what it was sent.
-// At /unfinished it waits for an image that never comes, so it never finishes loading;
-// at /unfinished/silent it does not call either.
+// Serves pages on a free local port, so every server is an origin of its own.
+// A page keeps calling the bridge and shows what it was sent. It counts its calls from 1, and
+// anew when the history brings it back. At .../silent it does not call. At /unfinished it waits
+// for an image that never comes, so it never finishes loading. At /channel it shows the name of
+// an object of the app. At /hop?<n>,<origin> it leaves for the other origin at once, and the page
+// there comes back, n times in all.
 class OriginServer : public QTcpServer
 {
 public:
-    OriginServer()
+    explicit OriginServer(const QString &host = QStringLiteral("127.0.0.1"))
+        : m_host(host)
     {
         connect(this, &QTcpServer::newConnection, this, [this]() {
             while (QTcpSocket *socket = nextPendingConnection()) {
-                connect(socket, &QTcpSocket::readyRead, socket, [socket]() {
-                    const QByteArray request = socket->readAll();
-                    if (request.startsWith("GET /never"))
+                connect(socket, &QTcpSocket::readyRead, socket, [this, socket]() {
+                    const QByteArray answer = response(socket->readAll().split(' ').value(1));
+                    ++requests;
+                    if (answer.isEmpty())
                         return;
-                    QByteArray page =
-                        "<!doctype html><body><script>"
-                        "let calls = 0; const shown = document.documentElement.dataset;"
-                        "const call = () => { qt.webChannelTransport.send(String(++calls)); shown.calls = calls; };"
-                        "qt.webChannelTransport.onmessage = event => shown.got = event.data;"
-                        "if (!location.pathname.endsWith('/silent')) { call(); setInterval(call, 20); }"
-                        "</script>";
-                    if (request.startsWith("GET /unfinished"))
-                        page += "<img src='/never'>";
-                    socket->write("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n"
-                                  "Content-Length: " + QByteArray::number(page.size()) + "\r\n\r\n" + page);
+                    socket->write(answer);
                     socket->disconnectFromHost();
                 });
             }
@@ -119,8 +116,69 @@ public:
         listen(QHostAddress::LocalHost);
     }
 
-    QString origin() const { return QStringLiteral("http://127.0.0.1:%1").arg(serverPort()); }
+    QString origin() const { return QStringLiteral("http://%1:%2").arg(m_host).arg(serverPort()); }
     QUrl url() const { return QUrl(origin() + QLatin1Char('/')); }
+
+    static QByteArray page(const QByteArray &target = "/")
+    {
+        QByteArray page =
+            "<!doctype html><body><script>"
+            "let calls = 0; const shown = document.documentElement.dataset;"
+            "const call = () => { qt.webChannelTransport.send(String(++calls)); shown.calls = calls; };"
+            "qt.webChannelTransport.onmessage = event => shown.got = event.data;"
+            "onpageshow = event => { if (event.persisted) calls = 0; };"
+            "if (!location.pathname.endsWith('/silent')) { call(); setInterval(call, 20); onpagehide = call; }"
+            "</script>";
+        if (target.startsWith("/unfinished"))
+            page += "<img src='/never'>";
+        if (target.startsWith("/channel"))
+            page += "<script>new QWebChannel(qt.webChannelTransport,"
+                    "channel => shown.seen = channel.objects.app.objectName);</script>";
+        if (target.startsWith("/hop"))
+            page += "<script>const [hops, next] = location.search.slice(1).split(',');"
+                    "if (hops > 0) setTimeout(() => location.href = `${next}/hop?${hops - 1},${origin}`, 10);"
+                    "</script>";
+        if (target.startsWith("/framing"))
+            page += "<script>shown.ran = window.ran; onmessage = event => shown.framed = event.data;</script>"
+                    "<iframe src='" + query(target) + "'></iframe>";
+        return page;
+    }
+
+    int requests = 0;
+
+private:
+    static QByteArray response(const QByteArray &target)
+    {
+        if (target.startsWith("/never"))
+            return {};
+        if (target.startsWith("/nothing"))
+            return "HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n";
+        if (target.startsWith("/to?"))
+            return "HTTP/1.1 302 Found\r\nLocation: " + query(target) + "\r\nContent-Length: 0\r\n"
+                   "Connection: close\r\n\r\n";
+        if (target.startsWith("/file"))
+            return ok("application/octet-stream\r\nContent-Disposition: attachment", "a file");
+        if (target.startsWith("/framed"))
+            return ok("text/html",
+                      "<!doctype html><script>"
+                      "for (const speak of ["
+                      "  () => document.dispatchEvent(new CustomEvent('__sq_req__', { detail: 'framed' })),"
+                      "  () => NativeBridge.postMessage(JSON.stringify({ invokeKey: 'key', data: 'framed' })),"
+                      "]) try { speak(); } catch (e) {}"
+                      "parent.postMessage(typeof qt + ', ' + window.ran, '*');"
+                      "</script>");
+        return ok("text/html", page(target));
+    }
+
+    static QByteArray ok(const QByteArray &type, const QByteArray &body)
+    {
+        return "HTTP/1.1 200 OK\r\nContent-Type: " + type + "\r\nConnection: close\r\n"
+               "Content-Length: " + QByteArray::number(body.size()) + "\r\n\r\n" + body;
+    }
+
+    static QByteArray query(const QByteArray &target) { return target.mid(target.indexOf('?') + 1); }
+
+    const QString m_host;
 };
 
 static void attachToWindow(MobileWebViewBackend &backend, QQuickWindow &window)
@@ -161,16 +219,70 @@ static QStringList heardFrom(const QSignalSpy &messages, const OriginServer &sit
     return calls;
 }
 
+static int callsMade(MobileWebViewBackend &backend)
+{
+    return runJs(backend, QStringLiteral("document.documentElement.dataset.calls")).toInt();
+}
+
 // Waits for more calls of the loaded page. Each one is answered for by the time this returns:
 // a script result comes after the messages the page sent before it.
-static bool pageKeepsCalling(MobileWebViewBackend &backend)
+static bool pageKeepsCalling(MobileWebViewBackend &backend, int more = 5)
 {
-    const auto calls = [&backend]() {
-        return runJs(backend, QStringLiteral("document.documentElement.dataset.calls")).toInt();
-    };
-    const int before = calls();
-    return QTest::qWaitFor([&]() { return calls() > before + 5; }, 5000);
+    const int before = callsMade(backend);
+    return QTest::qWaitFor([&]() { return callsMade(backend) > before + more; }, 5000);
 }
+
+// An app that answers every call, and checks that it hears each one once, from the page that url
+// names.
+class Host : public QObject
+{
+public:
+    explicit Host(MobileWebViewBackend &backend)
+        : m_backend(backend)
+    {
+        connect(&backend, &MobileWebViewBackend::webMessageReceived, this, &Host::hear);
+    }
+
+    // Whether the n-th page is on show, and all it has called so far was heard and answered.
+    bool servesPage(int n)
+    {
+        if (!QTest::qWaitFor([&]() { return m_pages == n; }, 10000) || !pageKeepsCalling(m_backend))
+            return false;
+        const int made = callsMade(m_backend);
+        return QTest::qWaitFor([&]() { return m_calls >= made; }, 5000) && m_pages == n && wrong.isEmpty()
+            && runJs(m_backend, QStringLiteral("document.documentElement.dataset.got")) == QStringLiteral("answer");
+    }
+
+    QString state() const
+    {
+        return QStringLiteral("%1 pages, the last one heard %2 times. %3")
+            .arg(m_pages).arg(m_calls).arg(wrong.join(QStringLiteral("; ")));
+    }
+
+    QStringList wrong;
+
+private:
+    void hear(const QString &message, const QString &origin)
+    {
+        const QJsonObject envelope = QJsonDocument::fromJson(message.toUtf8()).object();
+        const int call = envelope.value(QStringLiteral("data")).toString().toInt();
+        if (call == 1)
+            ++m_pages;
+        else if (call != m_calls + 1)
+            wrong.append(QStringLiteral("call %1 came after call %2").arg(call).arg(m_calls));
+        m_calls = call;
+        if (!m_backend.url().toString().startsWith(origin + QLatin1Char('/')))
+            wrong.append(QStringLiteral("%1 called at %2").arg(origin, m_backend.url().toString()));
+        m_backend.postMessageToJavaScript(QStringLiteral("answer"));
+    }
+
+    MobileWebViewBackend &m_backend;
+    int m_pages = 0;
+    int m_calls = 0;
+};
+
+// Puts a page on show: the view, the page before it, the address to open.
+using Opening = std::function<void(MobileWebViewBackend &, const OriginServer &, const QUrl &)>;
 
 class MobileWebViewE2ETest : public QObject
 {
@@ -185,7 +297,14 @@ private slots:
     void pageOffTheListCanStillSave();
     void listedLocalPagesHaveTheBridge_data();
     void listedLocalPagesHaveTheBridge();
-    void bridgeFollowsThePageWithoutAList();
+    void pageOpenedByALinkSeesTheObjectsOfTheApp();
+    void everyPageIsHeardFromItsFirstCall_data();
+    void everyPageIsHeardFromItsFirstCall();
+    void siteSeenBeforeIsHeardAgain();
+    void pagesInAHurryAreHeardAsWell();
+    void pageThatStaysIsStillHeard_data();
+    void pageThatStaysIsStillHeard();
+    void framesGetTheirScriptsButNoBridge();
     void defaultHttpUserAgentIsTheEngineDefault();
     void utf8PlainTextFileReadsAsUtf8();
 };
@@ -391,6 +510,8 @@ void MobileWebViewE2ETest::listedLocalPagesHaveTheBridge_data()
     const QString elsewhere = QStringLiteral("https://elsewhere.example");
     QTest::newRow("web address") << web << QStringLiteral("https://app.example") << true << true;
     QTest::newRow("web address, not listed") << web << elsewhere << false << false;
+    QTest::newRow("web address in another alphabet") << QStringLiteral("https://пример.com/page.html")
+                                                     << QStringLiteral("https://пример.com") << true << true;
     QTest::newRow("own scheme") << own << QStringLiteral("myapp://ui") << true << true;
     QTest::newRow("own scheme, not listed") << own << elsewhere << false << false;
     // A file has no origin, so no list makes the host hear it.
@@ -434,22 +555,185 @@ void MobileWebViewE2ETest::listedLocalPagesHaveTheBridge()
     QCOMPARE(messages.count(), heard ? 1 : 0);
 }
 
-void MobileWebViewE2ETest::bridgeFollowsThePageWithoutAList()
+void MobileWebViewE2ETest::pageOpenedByALinkSeesTheObjectsOfTheApp()
 {
+    OriginServer first;
+    OriginServer second;
+    QObject object;
+    object.setObjectName(QStringLiteral("an object of the app"));
+    QWebChannel channel;
+    channel.registerObject(QStringLiteral("app"), &object);
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    backend.setUserScripts({QStringLiteral("qrc:/qtwebchannel/qwebchannel.js")});
+    backend.setWebChannel(&channel);
+    attachToWindow(backend, window);
+    const auto seen = [&backend]() {
+        return runJs(backend, QStringLiteral("location.port + document.documentElement.dataset.seen"));
+    };
+    const auto expected = [&object](const OriginServer &site) {
+        return QString::number(site.serverPort()) + object.objectName();
+    };
+
+    backend.loadUrl(QUrl(first.origin() + QStringLiteral("/channel/silent")));
+    QTRY_COMPARE_WITH_TIMEOUT(seen(), expected(first), 10000);
+
+    runJs(backend, QStringLiteral("location.href = '%1/channel/silent'").arg(second.origin()));
+    QTRY_COMPARE_WITH_TIMEOUT(seen(), expected(second), 10000);
+}
+
+void MobileWebViewE2ETest::everyPageIsHeardFromItsFirstCall_data()
+{
+    QTest::addColumn<QString>("host");
+    QTest::addColumn<Opening>("open");
+
+    const auto byThePage = [](const QString &script) {
+        return Opening([script](MobileWebViewBackend &backend, const OriginServer &, const QUrl &address) {
+            backend.runJavaScript(script.arg(address.toString()));
+        });
+    };
+    const Opening asHtml = [](MobileWebViewBackend &backend, const OriginServer &, const QUrl &address) {
+        backend.loadHtml(QString::fromUtf8(OriginServer::page()), address);
+    };
+    const std::pair<const char *, Opening> openings[] = {
+        {"the app", [](MobileWebViewBackend &backend, const OriginServer &, const QUrl &address) {
+            backend.loadUrl(address);
+        }},
+        {"the app, redirected", [](MobileWebViewBackend &backend, const OriginServer &before, const QUrl &address) {
+            backend.loadUrl(QUrl(before.origin() + QStringLiteral("/to?") + address.toString()));
+        }},
+        {"the app, as html", asHtml},
+        {"a link", byThePage(QStringLiteral("Object.assign(document.createElement('a'), { href: '%1' }).click()"))},
+        {"a link, redirected", byThePage(QStringLiteral("location.href = '/to?%1'"))},
+        {"a page that replaces itself", byThePage(QStringLiteral("location.replace('%1')"))},
+    };
+    // Pages of one site share a process, another site may bring its own.
+    for (const char *host : {"127.0.0.1", "localhost"}) {
+        for (const auto &[how, open] : openings)
+            QTest::addRow("%s, %s", how, host) << QString::fromLatin1(host) << open;
+    }
+    QTest::newRow("the app, as html in another alphabet") << QStringLiteral("пример.com") << asHtml;
+}
+
+void MobileWebViewE2ETest::everyPageIsHeardFromItsFirstCall()
+{
+    QFETCH(QString, host);
+    QFETCH(Opening, open);
+
+    OriginServer before;
+    OriginServer opened(host);
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    attachToWindow(backend, window);
+    Host app(backend);
+    backend.loadUrl(before.url());
+    QVERIFY2(app.servesPage(1), qPrintable(app.state()));
+
+    open(backend, before, opened.url());
+
+    QVERIFY2(app.servesPage(2), qPrintable(app.state()));
+    QCOMPARE(backend.url(), opened.url());
+}
+
+void MobileWebViewE2ETest::siteSeenBeforeIsHeardAgain()
+{
+    OriginServer first;
+    OriginServer second(QStringLiteral("localhost"));
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    attachToWindow(backend, window);
+    Host app(backend);
+
+    backend.loadUrl(first.url());
+    QVERIFY2(app.servesPage(1), qPrintable(app.state()));
+    QVERIFY(leaveTo(backend, second));
+    QVERIFY2(app.servesPage(2), qPrintable(app.state()));
+    QVERIFY(leaveTo(backend, first));
+    QVERIFY2(app.servesPage(3), qPrintable(app.state()));
+    backend.goBack();
+    QVERIFY2(app.servesPage(4), qPrintable(app.state()));
+    QCOMPARE(backend.url(), second.url());
+    backend.reload();
+    QVERIFY2(app.servesPage(5), qPrintable(app.state()));
+}
+
+void MobileWebViewE2ETest::pagesInAHurryAreHeardAsWell()
+{
+    OriginServer first;
+    OriginServer second(QStringLiteral("localhost"));
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    attachToWindow(backend, window);
+    Host app(backend);
+
+    backend.loadUrl(QUrl(first.origin() + QStringLiteral("/hop?12,") + second.origin()));
+
+    QVERIFY2(app.servesPage(13), qPrintable(app.state()));
+}
+
+void MobileWebViewE2ETest::pageThatStaysIsStillHeard_data()
+{
+    QTest::addColumn<QString>("script");
+
+    QTest::newRow("no content") << QStringLiteral("location.href = '%1/nothing'");
+    QTest::newRow("a download") << QStringLiteral("location.href = '%1/file'");
+    QTest::newRow("a load given up") << QStringLiteral("location.href = '%1/never'; setTimeout(() => stop(), 200)");
+}
+
+void MobileWebViewE2ETest::pageThatStaysIsStillHeard()
+{
+    QFETCH(QString, script);
+
     OriginServer first;
     OriginServer second;
     QQuickWindow window;
     MobileWebViewBackend backend;
     attachToWindow(backend, window);
+    Host app(backend);
+    backend.loadUrl(first.url());
+    QVERIFY2(app.servesPage(1), qPrintable(app.state()));
+
+    runJs(backend, script.arg(second.origin()));
+    QTRY_VERIFY_WITH_TIMEOUT(second.requests > 0, 10000);
+    QVERIFY(pageKeepsCalling(backend, 25));
+
+    QVERIFY2(app.servesPage(1), qPrintable(app.state()));
+    QCOMPARE(backend.url(), first.url());
+}
+
+void MobileWebViewE2ETest::framesGetTheirScriptsButNoBridge()
+{
+    QTemporaryDir dir;
+    const auto script = [&dir](const QString &name, const QByteArray &source, bool runOnSubFrames) {
+        QFile file(dir.filePath(name));
+        if (!file.open(QIODevice::WriteOnly) || file.write(source) != source.size())
+            qFatal("Cannot write %s", qPrintable(file.fileName()));
+        return QVariantMap{{QStringLiteral("path"), file.fileName()},
+                           {QStringLiteral("runOnSubFrames"), runOnSubFrames}};
+    };
+    OriginServer site;
+    OriginServer other;
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    backend.setUserScripts({
+        script(QStringLiteral("everywhere.js"), "const everywhere = 'everywhere';", true),
+        script(QStringLiteral("page.js"), "'use strict'; const inPage = everywhere + ', page';", false),
+        script(QStringLiteral("report.js"),
+               "window.ran = typeof inPage === 'undefined' ? everywhere : inPage;", true),
+    });
+    attachToWindow(backend, window);
     QSignalSpy messages(&backend, &MobileWebViewBackend::webMessageReceived);
 
-    backend.loadUrl(first.url());
-    QTRY_VERIFY_WITH_TIMEOUT(!heardFrom(messages, first).isEmpty(), 10000);
+    backend.loadUrl(QUrl(site.origin() + QStringLiteral("/framing?") + other.origin() + QStringLiteral("/framed")));
 
-    QVERIFY(leaveTo(backend, second));
-    QTRY_VERIFY_WITH_TIMEOUT(!heardFrom(messages, second).isEmpty(), 10000);
-    backend.postMessageToJavaScript(QStringLiteral("hello"));
-    QCOMPARE(runJs(backend, QStringLiteral("document.documentElement.dataset.got")), QStringLiteral("hello"));
+    QTRY_COMPARE_WITH_TIMEOUT(runJs(backend, QStringLiteral("document.documentElement.dataset.framed")),
+                              QStringLiteral("undefined, everywhere"), 10000);
+    QCOMPARE(runJs(backend, QStringLiteral("document.documentElement.dataset.ran")),
+             QStringLiteral("everywhere, page"));
+    QVERIFY(pageKeepsCalling(backend));
+    QVERIFY(!heardFrom(messages, site).isEmpty());
+    QVERIFY(!heardFrom(messages, site).contains(QStringLiteral("framed")));
+    QCOMPARE(heardFrom(messages, other), QStringList());
 }
 
 void MobileWebViewE2ETest::defaultHttpUserAgentIsTheEngineDefault()

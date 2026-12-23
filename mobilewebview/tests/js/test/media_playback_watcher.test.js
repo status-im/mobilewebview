@@ -180,16 +180,13 @@ describe('media_playback_watcher', () => {
 });
 
 describe('page-world bootstrap', () => {
-  it('reports through NativeBridge.mediaPlaybackChanged and leaks nothing', () => {
+  it('reports through NativeBridge.postMessage and leaks nothing', () => {
     const dom = new JSDOM('<!doctype html><html><body></body></html>', {
       url: 'https://media.invalid/',
       runScripts: 'dangerously',
     });
     const reports = [];
-    const ids = [];
-    dom.window.NativeBridge = {
-      mediaPlaybackChanged: (id, playing) => { ids.push(id); reports.push(playing); },
-    };
+    dom.window.NativeBridge = { postMessage: (report) => reports.push(report) };
     dom.window.eval(fs.readFileSync(SOURCE_PATH, 'utf8'));
     assert.equal(typeof dom.window.createMediaPlaybackWatcher, 'undefined');
 
@@ -198,9 +195,8 @@ describe('page-world bootstrap', () => {
     video.state.paused = false;
     video.dispatchEvent(new dom.window.Event('playing'));
 
-    assert.deepEqual(reports, [true]);
-    assert.equal(typeof ids[0], 'string');
-    assert.ok(ids[0].length > 0, 'each document reports under its own id');
+    assert.equal(reports.length, 1);
+    assert.match(reports[0], /^mwvMedia:1:[a-z0-9]+$/, 'each document reports under its own id');
     dom.window.close();
   });
 
@@ -210,7 +206,7 @@ describe('page-world bootstrap', () => {
       runScripts: 'dangerously',
     });
     const reports = [];
-    dom.window.NativeBridge = { mediaPlaybackChanged: (id, playing) => reports.push(playing) };
+    dom.window.NativeBridge = { postMessage: (report) => reports.push(report.slice(0, 11)) };
     const source = fs.readFileSync(SOURCE_PATH, 'utf8');
     dom.window.eval(source);
     dom.window.eval(source);
@@ -222,7 +218,7 @@ describe('page-world bootstrap', () => {
     video.state.paused = true;
     video.dispatchEvent(new dom.window.Event('pause'));
 
-    assert.deepEqual(reports, [true, false]);
+    assert.deepEqual(reports, ['mwvMedia:1:', 'mwvMedia:0:']);
     dom.window.close();
   });
 });

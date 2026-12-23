@@ -9,9 +9,8 @@ import java.util.Map;
 
 /** Fake WebView for JVM unit tests; not used on device. */
 public class WebView {
-    private final List<String> mEvaluatedScripts = new ArrayList<>();
-    private final List<String> mDocumentStartScripts = new ArrayList<>();
-    private final Map<String, String> mScriptResponses = new HashMap<>();
+    private final List<DocumentStartScriptHandler> mDocumentStartScripts = new ArrayList<>();
+    private final Map<String, Object> mWebMessageListeners = new HashMap<>();
     private final WebSettings mSettings = new WebSettings();
 
     private static int sClearCacheCount = 0;
@@ -51,51 +50,39 @@ public class WebView {
         sReloadCount = 0;
     }
 
-    public void evaluateJavascript(String script, ValueCallback<String> callback) {
-        mEvaluatedScripts.add(script);
-        if (callback != null) {
-            String response = mScriptResponses.get(script);
-            if (response == null) {
-                for (Map.Entry<String, String> e : mScriptResponses.entrySet()) {
-                    if (script.contains(e.getKey())) {
-                        response = e.getValue();
-                        break;
-                    }
-                }
-            }
-            if (response == null) {
-                response = "false";
-            }
-            callback.onReceiveValue(response);
-        }
-    }
-
-    public List<String> evaluatedScripts() {
-        return mEvaluatedScripts;
-    }
-
-    public void clearEvaluatedScripts() {
-        mEvaluatedScripts.clear();
-    }
-
-    public void setScriptResponse(String scriptSubstring, String response) {
-        mScriptResponses.put(scriptSubstring, response);
-    }
+    public void evaluateJavascript(String script, ValueCallback<String> callback) {}
 
     public Object addDocumentStartJavaScript(String script) {
-        mDocumentStartScripts.add(script);
-        return new DocumentStartScriptHandler();
+        DocumentStartScriptHandler handler = new DocumentStartScriptHandler(script);
+        mDocumentStartScripts.add(handler);
+        return handler;
     }
 
     public List<String> documentStartScripts() {
-        return mDocumentStartScripts;
+        List<String> scripts = new ArrayList<>();
+        for (DocumentStartScriptHandler handler : mDocumentStartScripts) {
+            scripts.add(handler.mScript);
+        }
+        return scripts;
     }
 
-    private static final class DocumentStartScriptHandler {
-        boolean removed;
+    public void addWebMessageListener(String jsObjectName, Object listener) {
+        mWebMessageListeners.put(jsObjectName, listener);
+    }
+
+    public Object webMessageListener(String jsObjectName) {
+        return mWebMessageListeners.get(jsObjectName);
+    }
+
+    public final class DocumentStartScriptHandler {
+        private final String mScript;
+
+        private DocumentStartScriptHandler(String script) {
+            mScript = script;
+        }
 
         public void remove() {
-            removed = true;
+            mDocumentStartScripts.remove(this);
         }
     }
 }
