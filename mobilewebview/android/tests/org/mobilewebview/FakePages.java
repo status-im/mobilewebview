@@ -74,7 +74,8 @@ final class FakePages extends WebView {
 
     @Override
     public Runnable addDocumentStartJavaScript(String script) {
-        if (refusesDocumentStartScripts && !documentStartScripts().isEmpty()) {
+        // Not the first ones: the page must not get a part of the scripts.
+        if (refusesDocumentStartScripts && documentStartScripts().size() > 1) {
             throw new IllegalStateException("refused");
         }
         return super.addDocumentStartJavaScript(script);

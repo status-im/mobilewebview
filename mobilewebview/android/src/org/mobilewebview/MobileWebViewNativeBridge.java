@@ -4,7 +4,7 @@ import android.webkit.JavascriptInterface;
 
 /**
  * NativeBridge.postMessage() of the pages for a WebView without message listeners. Nothing tells
- * who speaks here: a message of any frame goes under the origin of the page.
+ * who speaks here: a message goes under the origin of the page that onPageStarted() named last.
  */
 final class MobileWebViewNativeBridge {
     static final String NAME = "NativeBridge";

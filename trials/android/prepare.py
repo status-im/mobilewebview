@@ -51,8 +51,8 @@ elif api < 31:
                 ('"channel => shown.seen = channel.objects.app.objectName);</script>"',
                  '"channel => shown.seen = channel.objects.app.objectName), 10);</script>"'))
 if api < 30:
-    # Nothing tells the page from a frame here, nor from the page before it: the WebView names the page
-    # the app has asked for at once, and the one on show goes on calling.
+    # Nothing tells the page from a frame here, nor from the page before it, which calls once more
+    # after the new one has begun when the app opens another site.
     live = swap(live, ('    QVERIFY(readyPayload.isMainFrame);\n', ''), ('    QVERIFY(ackPayload.isMainFrame);\n', ''),
                 ('        else if (call != m_calls + 1)\n'
                  '            wrong.append(QStringLiteral("call %1 came after call %2").arg(call).arg(m_calls));\n', ''))
