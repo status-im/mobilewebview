@@ -1207,10 +1207,12 @@ void waiting(const QString &folder)
         int before; // ms before the first one breaks
     };
     std::vector<Case> cases;
-    for (int before = 100; before >= 0; before -= 5) {
-        cases.push_back({"/quick-breaks.bin", "/quick-breaks.bin", true, 30, before});
-        cases.push_back({"/quick-breaks.bin", "/quick.bin", true, 30, before});
-        cases.push_back({"/quick-breaks.bin", "/quick-breaks.bin", false, 0, before});
+    for (int again = 0; again < 2; ++again) {
+        for (int before = 80; before >= -40; before -= 5) {
+            cases.push_back({"/quick-breaks.bin", "/quick-breaks.bin", true, 30, before});
+            cases.push_back({"/quick-breaks.bin", "/quick.bin", true, 0, before});
+            cases.push_back({"/quick-breaks.bin", "/quick-breaks.bin", false, 0, before});
+        }
     }
     const auto start = [&](const char *path, bool byPage) {
         const QString address = site->url(QLatin1String(path));

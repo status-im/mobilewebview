@@ -212,9 +212,10 @@ private:
         if (!breaks)
             return;
         if (breaksSoon) {
-            QTimer::singleShot(breaksAfter - beforeBreak, Qt::PreciseTimer, socket, [this] {
-                if (breaksSoon)
-                    std::function<void()>(breaksSoon)();
+            QTimer::singleShot(breaksAfter - beforeBreak, Qt::PreciseTimer, this, [this] {
+                const std::function<void()> tell = breaksSoon;
+                if (tell)
+                    tell();
             });
         }
         QTimer::singleShot(breaksAfter, Qt::PreciseTimer, socket, [this, socket] {
