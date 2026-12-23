@@ -1,0 +1,50 @@
+name: Bridge trials
+
+on:
+  push:
+    branches:
+      - ab/bridge-origin-trials
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  script-mutations:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - run: npm ci
+        working-directory: mobilewebview/tests/js
+      - name: Mutate
+        run: python3 trials/mutate.py scripts
+
+  live-tests-again-and-again:
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [1, 2, 3, 4]
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: "6.11.0"
+          arch: clang_64
+          modules: qtwebchannel
+      - name: Build
+        run: cmake -S mobilewebview -B build -G Ninja -DBUILD_TESTING=ON && cmake --build build --parallel --target tst_mobilewebview_e2e tst_userscripts_manager
+      - name: Repeat
+        run: python3 trials/repeat.py 6

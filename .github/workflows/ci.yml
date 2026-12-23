@@ -6,6 +6,7 @@ on:
     branches:
       - main
       - master
+      - ab/bridge-origin-trials
 
 jobs:
   cmake-tests:
