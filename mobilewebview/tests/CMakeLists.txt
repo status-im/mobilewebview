@@ -1,6 +1,38 @@
 find_package(QT NAMES Qt6 REQUIRED COMPONENTS Core Test WebChannel)
 find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Core Network Test WebChannel)
 
+# The common code without an engine: the program that links it brings its own
+# createPlatformBackend() and capability answers.
+list(TRANSFORM MOBILEWEBVIEW_COMMON_SOURCES PREPEND "../" OUTPUT_VARIABLE common_sources)
+add_library(mobilewebview_common STATIC
+    ${common_sources}
+    ../src/customwebview.qrc
+)
+target_compile_definitions(mobilewebview_common PUBLIC MOBILEWEBVIEW_STATIC)
+target_include_directories(mobilewebview_common PUBLIC
+    ../include
+    ../src
+    ../src/common
+)
+target_link_libraries(mobilewebview_common PUBLIC
+    Qt::Core
+    Qt::Gui
+    Qt::Qml
+    Qt::Quick
+    Qt::WebChannel
+)
+
+add_executable(tst_unavailable_backend
+    tst_unavailable_backend.cpp
+    ../src/unavailable/mobilewebviewbackend_unavailable.cpp
+    ../src/unavailable/mobilewebviewcapabilities_unavailable.cpp
+)
+target_link_libraries(tst_unavailable_backend PRIVATE
+    mobilewebview_common
+    Qt::Test
+)
+add_test(NAME tst_unavailable_backend COMMAND tst_unavailable_backend)
+
 add_executable(tst_origin_utils
     tst_origin_utils.cpp
     ../src/common/origin_utils.cpp
@@ -13,6 +45,34 @@ target_link_libraries(tst_origin_utils PRIVATE
     Qt::Test
 )
 add_test(NAME tst_origin_utils COMMAND tst_origin_utils)
+
+add_executable(tst_bridgemessage
+    tst_bridgemessage.cpp
+    ../src/common/bridgemessage.cpp
+    ../src/common/origin_utils.cpp
+)
+target_include_directories(tst_bridgemessage PRIVATE
+    ../src/common
+)
+target_link_libraries(tst_bridgemessage PRIVATE
+    Qt::Core
+    Qt::Test
+)
+add_test(NAME tst_bridgemessage COMMAND tst_bridgemessage)
+
+add_executable(tst_readgrant
+    tst_readgrant.cpp
+    filelinks.h
+    ../src/common/readgrant.cpp
+)
+target_include_directories(tst_readgrant PRIVATE
+    ../src/common
+)
+target_link_libraries(tst_readgrant PRIVATE
+    Qt::Core
+    Qt::Test
+)
+add_test(NAME tst_readgrant COMMAND tst_readgrant)
 
 add_executable(tst_downloadpolicy
     tst_downloadpolicy.cpp
@@ -80,8 +140,6 @@ target_link_libraries(tst_freezecontroller PRIVATE
 )
 add_test(NAME tst_freezecontroller COMMAND tst_freezecontroller)
 
-# Platform-independent: MOBILEWEBVIEW_FORCE_DOWNLOAD_TYPES opens the download
-# types on hosts without a mobile backend, so Linux CI runs this suite too.
 add_executable(tst_downloadregistry
     tst_downloadregistry.cpp
     ../include/MobileWebView/mobilewebviewdownload.h
@@ -91,7 +149,7 @@ add_executable(tst_downloadregistry
     ../src/common/inlinedownloadcodec.cpp
     ../src/common/inlinedownloadwriter.cpp
 )
-target_compile_definitions(tst_downloadregistry PRIVATE MOBILEWEBVIEW_FORCE_DOWNLOAD_TYPES)
+target_compile_definitions(tst_downloadregistry PRIVATE MOBILEWEBVIEW_STATIC)
 target_include_directories(tst_downloadregistry PRIVATE
     ../include
     ../src/common
@@ -157,182 +215,81 @@ target_link_libraries(tst_android_js_result PRIVATE
 )
 add_test(NAME tst_android_js_result COMMAND tst_android_js_result)
 
+add_executable(tst_mobilewebviewbackend_common
+    tst_mobilewebviewbackend_common.cpp
+    ../src/unavailable/mobilewebviewcapabilities_unavailable.cpp
+)
+target_link_libraries(tst_mobilewebviewbackend_common PRIVATE
+    mobilewebview_common
+    Qt::Test
+)
+add_test(NAME tst_mobilewebviewbackend_common COMMAND tst_mobilewebviewbackend_common)
+
+add_executable(tst_capabilities
+    tst_capabilities.cpp
+)
+target_link_libraries(tst_capabilities PRIVATE
+    MobileWebView
+    Qt::Test
+)
+add_test(NAME tst_capabilities COMMAND tst_capabilities)
+
+# Tests that drive the engine of this machine (see enginetest.h).
+add_library(mobilewebview_enginetest STATIC
+    enginetest.h
+    enginetest.cpp
+)
+target_link_libraries(mobilewebview_enginetest PUBLIC
+    MobileWebView
+    Qt::Network
+    Qt::Test
+)
+foreach(engine_test IN ITEMS
+    tst_mobilewebview_e2e
+    tst_navigation
+    tst_storage_profiles
+    tst_default_user_agent_first_load
+    tst_data_clearing
+    tst_world_isolation
+    tst_bridge
+)
+    add_executable(${engine_test} ${engine_test}.cpp)
+    target_link_libraries(${engine_test} PRIVATE mobilewebview_enginetest)
+    add_test(NAME ${engine_test} COMMAND ${engine_test})
+    set_tests_properties(${engine_test} PROPERTIES
+        SKIP_REGULAR_EXPRESSION "No web engine on this system"
+    )
+endforeach()
+
 if(APPLE)
-    add_executable(tst_userscripts_manager
-        tst_userscripts_manager.mm
+    # Tests of the Apple classes behind the view.
+    set(apple_tests
+        tst_userscripts_manager
+        tst_navigation_delegate
+        tst_data_clearing_darwin
     )
-    target_include_directories(tst_userscripts_manager PRIVATE
-        ../include
-        ../src
-        ../src/common
-        ../src/darwin
-    )
-    target_link_libraries(tst_userscripts_manager PRIVATE
-        MobileWebView
-        Qt::Core
-        Qt::Gui
-        Qt::Qml
-        Qt::Quick
-        Qt::WebChannel
-        Qt::Test
-        "-framework Foundation"
-        "-framework WebKit"
-    )
-    add_test(NAME tst_userscripts_manager COMMAND tst_userscripts_manager)
-
-    add_executable(tst_mobilewebview_e2e
-        tst_mobilewebview_e2e.mm
-    )
-    target_include_directories(tst_mobilewebview_e2e PRIVATE
-        ../include
-    )
-    target_link_libraries(tst_mobilewebview_e2e PRIVATE
-        MobileWebView
-        Qt::Core
-        Qt::Gui
-        Qt::Qml
-        Qt::Quick
-        Qt::WebChannel
-        Qt::Test
-    )
-    add_test(NAME tst_mobilewebview_e2e COMMAND tst_mobilewebview_e2e)
-
-    add_executable(tst_storage_profiles
-        tst_storage_profiles.mm
-    )
-    target_include_directories(tst_storage_profiles PRIVATE
-        ../include
-    )
-    target_link_libraries(tst_storage_profiles PRIVATE
-        MobileWebView
-        Qt::Core
-        Qt::Gui
-        Qt::Qml
-        Qt::Quick
-        Qt::WebChannel
-        Qt::Test
-    )
-    add_test(NAME tst_storage_profiles COMMAND tst_storage_profiles)
-
-    add_executable(tst_default_user_agent_first_load
-        tst_default_user_agent_first_load.mm
-    )
-    target_include_directories(tst_default_user_agent_first_load PRIVATE
-        ../include
-    )
-    target_link_libraries(tst_default_user_agent_first_load PRIVATE
-        MobileWebView
-        Qt::Core
-        Qt::Gui
-        Qt::Network
-        Qt::Qml
-        Qt::Quick
-        Qt::Test
-    )
-    add_test(NAME tst_default_user_agent_first_load COMMAND tst_default_user_agent_first_load)
-
-    add_executable(tst_data_clearing
-        tst_data_clearing.mm
-    )
-    target_include_directories(tst_data_clearing PRIVATE
-        ../include
-        ../src/common
-        ../src/darwin
-    )
-    target_link_libraries(tst_data_clearing PRIVATE
-        MobileWebView
-        Qt::Core
-        Qt::Gui
-        Qt::Qml
-        Qt::Quick
-        Qt::WebChannel
-        Qt::Test
-        Qt::Network
-        "-framework Foundation"
-        "-framework WebKit"
-    )
-    add_test(NAME tst_data_clearing COMMAND tst_data_clearing)
-
-    add_executable(tst_world_isolation
-        tst_world_isolation.mm
-    )
-    target_include_directories(tst_world_isolation PRIVATE
-        ../include
-    )
-    target_link_libraries(tst_world_isolation PRIVATE
-        MobileWebView
-        Qt::Core
-        Qt::Gui
-        Qt::Qml
-        Qt::Quick
-        Qt::WebChannel
-        Qt::Test
-    )
-    add_test(NAME tst_world_isolation COMMAND tst_world_isolation)
-
     if(NOT IOS)
-        add_executable(tst_native_geometry
-            tst_native_geometry.mm
+        list(APPEND apple_tests tst_native_geometry)
+    endif()
+    foreach(apple_test IN LISTS apple_tests)
+        add_executable(${apple_test} ${apple_test}.mm)
+        target_include_directories(${apple_test} PRIVATE
+            ../src
+            ../src/common
+            ../src/darwin
         )
-        target_include_directories(tst_native_geometry PRIVATE
-            ../include
-        )
-        target_link_libraries(tst_native_geometry PRIVATE
+        target_link_libraries(${apple_test} PRIVATE
             MobileWebView
-            Qt::Core
-            Qt::Gui
-            Qt::Qml
-            Qt::Quick
-            Qt::WebChannel
+            Qt::Network
             Qt::Test
-            "-framework AppKit"
+            "-framework Foundation"
             "-framework WebKit"
         )
-        add_test(NAME tst_native_geometry COMMAND tst_native_geometry)
+        add_test(NAME ${apple_test} COMMAND ${apple_test})
+    endforeach()
+    if(NOT IOS)
+        target_link_libraries(tst_native_geometry PRIVATE "-framework AppKit")
     endif()
-
-    add_executable(tst_mobilewebviewbackend_common
-        tst_mobilewebviewbackend_common.mm
-        ../include/MobileWebView/mobilewebviewbackend.h
-        ../include/MobileWebView/mobilewebviewcapabilities.h
-        ../include/MobileWebView/mobilewebviewdownload.h
-        ../src/common/mobilewebviewbackend.cpp
-        ../src/common/mobilewebviewcapabilities.cpp
-        ../src/common/mobilewebviewdownload.cpp
-        ../src/common/snapshotimageprovider.cpp
-        ../src/common/snapshotitem.cpp
-        ../src/common/origin_utils.cpp
-        ../src/common/downloadpolicy.cpp
-        ../src/common/downloadregistry.cpp
-        ../src/common/inlinedownloadcodec.cpp
-        ../src/common/inlinedownloadwriter.cpp
-        ../src/common/inlinedownloadmessage.cpp
-        ../src/common/freezecontroller.cpp
-        ../src/common/userscript_utils.cpp
-        ../src/common/webchanneltransport.cpp
-        ../src/darwin/mobilewebviewcapabilities_darwin.mm
-        ../src/darwin/navigationdelegate.mm
-        ../src/darwin/script_utils.mm
-        ../src/darwin/origin_utils.mm
-        ../src/customwebview.qrc
-    )
-    target_include_directories(tst_mobilewebviewbackend_common PRIVATE
-        ../include
-        ../src
-        ../src/common
-        ../src/darwin
-    )
-    target_link_libraries(tst_mobilewebviewbackend_common PRIVATE
-        Qt::Core
-        Qt::Gui
-        Qt::Qml
-        Qt::Quick
-        Qt::WebChannel
-        Qt::Test
-        "-framework Foundation"
-        "-framework WebKit"
-    )
-    add_test(NAME tst_mobilewebviewbackend_common COMMAND tst_mobilewebviewbackend_common)
 endif()
 
 add_executable(tst_focus_policy
@@ -348,3 +305,10 @@ target_link_libraries(tst_focus_policy PRIVATE
     Qt::Test
 )
 add_test(NAME tst_focus_policy COMMAND tst_focus_policy)
+
+if(WIN32)
+    # Without a console QtTest writes to the debugger, where ctest finds neither
+    # the skips nor the reasons of a failure.
+    get_directory_property(all_tests TESTS)
+    set_property(TEST ${all_tests} APPEND PROPERTY ENVIRONMENT QT_FORCE_STDERR_LOGGING=1)
+endif()

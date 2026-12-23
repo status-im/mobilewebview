@@ -20,6 +20,11 @@ endif()
 
 include(CTest)
 
+if(WIN32 AND PROJECT_IS_TOP_LEVEL)
+    # Windows looks for MobileWebView.dll next to the program that needs it.
+    set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+endif()
+
 find_package(QT NAMES Qt6 REQUIRED COMPONENTS Core)
 find_package(Qt${QT_VERSION_MAJOR} COMPONENTS
     Core Qml Gui Quick WebChannel REQUIRED)
@@ -46,6 +51,7 @@ set(MOBILEWEBVIEW_COMMON_SOURCES
     include/MobileWebView/mobilewebviewbackend.h
     include/MobileWebView/mobilewebviewcapabilities.h
     include/MobileWebView/mobilewebviewdownload.h
+    include/MobileWebView/mobilewebviewglobal.h
     src/common/mobilewebviewbackend.cpp
     src/common/mobilewebviewcapabilities.cpp
     src/common/mobilewebviewdownload.cpp
@@ -54,8 +60,12 @@ set(MOBILEWEBVIEW_COMMON_SOURCES
     src/common/snapshotitem.cpp
     src/common/snapshotimageprovider.h
     src/common/snapshotimageprovider.cpp
+    src/common/bridgemessage.h
+    src/common/bridgemessage.cpp
     src/common/origin_utils.h
     src/common/origin_utils.cpp
+    src/common/readgrant.h
+    src/common/readgrant.cpp
     src/common/focus_policy.cpp
     src/common/inlinedownloadcodec.h
     src/common/inlinedownloadcodec.cpp
@@ -95,8 +105,6 @@ set(MOBILEWEBVIEW_DARWIN_SOURCES
     src/darwin/userscripts.mm
     src/darwin/origin_utils.h
     src/darwin/origin_utils.mm
-    src/darwin/script_utils.h
-    src/darwin/script_utils.mm
     src/darwin/dispatch_utils.h
 )
 
@@ -124,65 +132,72 @@ elseif(CMAKE_SYSTEM_NAME MATCHES "Android")
         src/android/mobilewebviewbackend_android.cpp
         src/android/mobilewebviewcapabilities_android.cpp
     )
-endif()
-
-if(CMAKE_SYSTEM_NAME MATCHES "Darwin|iOS|Android")
-    add_library(MobileWebView ${LIB_TYPE}
-        ${MOBILEWEBVIEW_QRC_COMPILED}
-        ${MOBILEWEBVIEW_COMMON_SOURCES}
-        ${MOBILEWEBVIEW_PLATFORM_SOURCES}
-    )
-
-    if(CMAKE_SYSTEM_NAME MATCHES "iOS")
-        # Only the final app target needs signing on iOS.
-        set_target_properties(MobileWebView PROPERTIES
-            XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED NO
-            XCODE_ATTRIBUTE_CODE_SIGNING_REQUIRED NO
-        )
-    endif()
-
-    target_compile_features(MobileWebView PRIVATE cxx_std_17)
-
-    target_link_libraries(MobileWebView PUBLIC
-        Qt::Core
-        Qt::Qml
-        Qt::Gui
-        Qt::Quick
-        Qt::WebChannel
-    )
-
-    if(MOBILEWEBVIEW_PLATFORM_LIBS)
-        target_link_libraries(MobileWebView PRIVATE ${MOBILEWEBVIEW_PLATFORM_LIBS})
-    endif()
-
-    target_include_directories(MobileWebView PUBLIC
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-        $<INSTALL_INTERFACE:include>
-    )
-
-    target_include_directories(MobileWebView PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/src
-    )
-
-    if(CMAKE_SYSTEM_NAME MATCHES "Android")
-        set(MOBILEWEBVIEW_ANDROID_JAVA_DIR "${CMAKE_CURRENT_SOURCE_DIR}/android"
-            CACHE PATH "Path to MobileWebView Android sources")
-        if(NOT PROJECT_IS_TOP_LEVEL)
-            set(MOBILEWEBVIEW_ANDROID_JAVA_DIR "${MOBILEWEBVIEW_ANDROID_JAVA_DIR}" PARENT_SCOPE)
-        endif()
-    endif()
-
-    install(TARGETS MobileWebView
-        RUNTIME DESTINATION bin
-        LIBRARY DESTINATION lib
-        ARCHIVE DESTINATION lib
-    )
-    install(DIRECTORY include/MobileWebView DESTINATION include)
 
 else()
-    add_library(MobileWebView INTERFACE)
-    message(NOTICE "MobileWebView: Unsupported platform (${CMAKE_SYSTEM_NAME}), creating empty interface target")
+    # No engine here yet: the library builds, and isAvailable() says no.
+    list(APPEND MOBILEWEBVIEW_PLATFORM_SOURCES
+        src/unavailable/mobilewebviewbackend_unavailable.cpp
+        src/unavailable/mobilewebviewcapabilities_unavailable.cpp
+    )
 endif()
+
+add_library(MobileWebView ${LIB_TYPE}
+    ${MOBILEWEBVIEW_QRC_COMPILED}
+    ${MOBILEWEBVIEW_COMMON_SOURCES}
+    ${MOBILEWEBVIEW_PLATFORM_SOURCES}
+)
+
+if(CMAKE_SYSTEM_NAME MATCHES "iOS")
+    # Only the final app target needs signing on iOS.
+    set_target_properties(MobileWebView PROPERTIES
+        XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED NO
+        XCODE_ATTRIBUTE_CODE_SIGNING_REQUIRED NO
+    )
+endif()
+
+target_compile_features(MobileWebView PRIVATE cxx_std_17)
+
+if(LIB_TYPE STREQUAL "STATIC")
+    target_compile_definitions(MobileWebView PUBLIC MOBILEWEBVIEW_STATIC)
+else()
+    target_compile_definitions(MobileWebView PRIVATE MOBILEWEBVIEW_LIBRARY)
+endif()
+
+target_link_libraries(MobileWebView PUBLIC
+    Qt::Core
+    Qt::Qml
+    Qt::Gui
+    Qt::Quick
+    Qt::WebChannel
+)
+
+if(MOBILEWEBVIEW_PLATFORM_LIBS)
+    target_link_libraries(MobileWebView PRIVATE ${MOBILEWEBVIEW_PLATFORM_LIBS})
+endif()
+
+target_include_directories(MobileWebView PUBLIC
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    $<INSTALL_INTERFACE:include>
+)
+
+target_include_directories(MobileWebView PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+
+if(CMAKE_SYSTEM_NAME MATCHES "Android")
+    set(MOBILEWEBVIEW_ANDROID_JAVA_DIR "${CMAKE_CURRENT_SOURCE_DIR}/android"
+        CACHE PATH "Path to MobileWebView Android sources")
+    if(NOT PROJECT_IS_TOP_LEVEL)
+        set(MOBILEWEBVIEW_ANDROID_JAVA_DIR "${MOBILEWEBVIEW_ANDROID_JAVA_DIR}" PARENT_SCOPE)
+    endif()
+endif()
+
+install(TARGETS MobileWebView
+    RUNTIME DESTINATION bin
+    LIBRARY DESTINATION lib
+    ARCHIVE DESTINATION lib
+)
+install(DIRECTORY include/MobileWebView DESTINATION include)
 
 if(BUILD_TESTING)
     add_subdirectory(tests)

@@ -8,14 +8,14 @@
 #include <QWebChannel>
 
 #include "MobileWebView/mobilewebviewdownload.h"
-
-#if defined(Q_OS_ANDROID) || defined(Q_OS_MACOS) || defined(Q_OS_IOS)
+#include "MobileWebView/mobilewebviewglobal.h"
 
 class MobileWebViewBackendPrivate;
 
-// Unified native WebView integration for mobile platforms (Android, macOS, iOS)
+// Unified native WebView integration. Where MobileWebViewCapabilities::isAvailable()
+// says no, the class exists but loads nothing.
 // Uses pimpl pattern to hide platform-specific implementation details
-class MobileWebViewBackend : public QQuickItem
+class MOBILEWEBVIEW_EXPORT MobileWebViewBackend : public QQuickItem
 {
     Q_OBJECT
     QML_ELEMENT
@@ -163,11 +163,11 @@ public slots:
 
     /// Load a local file (e.g. a finished download) as the top-level document.
     ///
-    /// \a fileUrl must be a local file URL (file://), or on Android a
-    /// content:// URI (what "Open with" hands over, read in place); anything
-    /// else is a no-op with a warning. This is the only way to local content:
-    /// iOS/macOS WKWebView silently ignores file:// URLs passed to
-    /// -loadRequest:, and on Android a view reaches no file:// or content://
+    /// \a fileUrl must be a local file URL (file://, with no ".." in its path),
+    /// or on Android a content:// URI (what "Open with" hands over, read in
+    /// place); anything else is a no-op with a warning. This is the only way to
+    /// local content: iOS/macOS WKWebView silently ignores file:// URLs passed
+    /// to -loadRequest:, and on Android a view reaches no file:// or content://
     /// URL except through the Read Grant this call gives it.
     ///
     /// \a readAccessUrl is the Read Grant: the file itself (only that file is
@@ -312,5 +312,3 @@ private:
     Q_DECLARE_PRIVATE(MobileWebViewBackend)
     QScopedPointer<MobileWebViewBackendPrivate> d_ptr;
 };
-
-#endif // Q_OS_ANDROID || Q_OS_MACOS || Q_OS_IOS

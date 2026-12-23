@@ -1,0 +1,148 @@
+#include "enginetest.h"
+
+using namespace EngineTesting;
+
+namespace {
+
+const QUrl kPage(QStringLiteral("https://storage-test.local/index.html"));
+
+QString store(MobileWebViewBackend &backend, const QString &value)
+{
+    return runJs(backend, QStringLiteral("localStorage.setItem('mwv_key', '%1'); 'ok'").arg(value));
+}
+
+QString stored(MobileWebViewBackend &backend)
+{
+    return runJs(backend, QStringLiteral("localStorage.getItem('mwv_key') || 'nothing'"));
+}
+
+} // namespace
+
+class StorageProfilesE2ETest : public EngineTest
+{
+    Q_OBJECT
+
+private slots:
+    void standardProfilePersistsLocalStorageAcrossRecreate();
+    void incognitoProfileDoesNotPersistLocalStorageAcrossRecreate();
+    void standardProfilesAreIsolatedByStorageName();
+    void incognitoIsIsolatedFromStandardProfile();
+    void threeSimultaneousProfilesIsolateLocalStorage();
+    void newNameInALiveViewSwitchesTheStore();
+};
+
+void StorageProfilesE2ETest::threeSimultaneousProfilesIsolateLocalStorage()
+{
+    // Mirror the app: three backends as siblings in ONE window, stores assigned
+    // via property setters before the views are attached to the scene.
+    QQuickWindow window;
+    MobileWebViewBackend backendA;
+    MobileWebViewBackend backendB;
+    MobileWebViewBackend backendInco;
+
+    backendA.setStorageName(QStringLiteral("Profile_A"));
+    backendB.setStorageName(QStringLiteral("Profile_B"));
+    backendInco.setOffTheRecord(true);
+
+    for (MobileWebViewBackend *backend : {&backendA, &backendB, &backendInco}) {
+        attachToWindow(*backend, window);
+        QVERIFY(loadHtml(*backend, QStringLiteral("storage"), kPage));
+    }
+
+    // All writes first, then all reads, as the QML screen does.
+    QCOMPARE(store(backendA, QStringLiteral("v-A")), QStringLiteral("ok"));
+    QCOMPARE(store(backendB, QStringLiteral("v-B")), QStringLiteral("ok"));
+    QCOMPARE(store(backendInco, QStringLiteral("v-INCO")), QStringLiteral("ok"));
+
+    QCOMPARE(stored(backendA), QStringLiteral("v-A"));
+    QCOMPARE(stored(backendB), QStringLiteral("v-B"));
+    QCOMPARE(stored(backendInco), QStringLiteral("v-INCO"));
+}
+
+void StorageProfilesE2ETest::standardProfilePersistsLocalStorageAcrossRecreate()
+{
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    backend.setStorageName(QStringLiteral("Profile_test_standard"));
+    attachToWindow(backend, window);
+
+    QVERIFY(loadHtml(backend, QStringLiteral("storage"), kPage));
+    QCOMPARE(store(backend, QStringLiteral("persisted")), QStringLiteral("ok"));
+
+    // Each switch builds a new native view, which loads the page again.
+    backend.setOffTheRecord(true);
+    backend.setOffTheRecord(false);
+    QVERIFY(waitForLoaded(backend));
+    QCOMPARE(stored(backend), QStringLiteral("persisted"));
+}
+
+void StorageProfilesE2ETest::incognitoProfileDoesNotPersistLocalStorageAcrossRecreate()
+{
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    backend.setOffTheRecord(true);
+    attachToWindow(backend, window);
+
+    QVERIFY(loadHtml(backend, QStringLiteral("storage"), kPage));
+    QCOMPARE(store(backend, QStringLiteral("secret")), QStringLiteral("ok"));
+
+    backend.setOffTheRecord(false);
+    backend.setOffTheRecord(true);
+    QVERIFY(waitForLoaded(backend));
+    QCOMPARE(stored(backend), QStringLiteral("nothing"));
+}
+
+void StorageProfilesE2ETest::standardProfilesAreIsolatedByStorageName()
+{
+    QQuickWindow windowA;
+    QQuickWindow windowB;
+    MobileWebViewBackend backendA;
+    MobileWebViewBackend backendB;
+    backendA.setStorageName(QStringLiteral("Profile_test_A"));
+    backendB.setStorageName(QStringLiteral("Profile_test_B"));
+    attachToWindow(backendA, windowA);
+    attachToWindow(backendB, windowB);
+
+    QVERIFY(loadHtml(backendA, QStringLiteral("storage"), kPage));
+    QCOMPARE(store(backendA, QStringLiteral("from_a")), QStringLiteral("ok"));
+
+    QVERIFY(loadHtml(backendB, QStringLiteral("storage"), kPage));
+    QCOMPARE(stored(backendB), QStringLiteral("nothing"));
+}
+
+void StorageProfilesE2ETest::incognitoIsIsolatedFromStandardProfile()
+{
+    QQuickWindow windowStandard;
+    QQuickWindow windowIncognito;
+    MobileWebViewBackend standardBackend;
+    MobileWebViewBackend incognitoBackend;
+    standardBackend.setStorageName(QStringLiteral("Profile_test_isolation"));
+    incognitoBackend.setOffTheRecord(true);
+    attachToWindow(standardBackend, windowStandard);
+    attachToWindow(incognitoBackend, windowIncognito);
+
+    QVERIFY(loadHtml(standardBackend, QStringLiteral("storage"), kPage));
+    QCOMPARE(store(standardBackend, QStringLiteral("standard")), QStringLiteral("ok"));
+
+    QVERIFY(loadHtml(incognitoBackend, QStringLiteral("storage"), kPage));
+    QCOMPARE(stored(incognitoBackend), QStringLiteral("nothing"));
+}
+
+void StorageProfilesE2ETest::newNameInALiveViewSwitchesTheStore()
+{
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    backend.setStorageName(QStringLiteral("Profile_test_first"));
+    attachToWindow(backend, window);
+    QVERIFY(loadHtml(backend, QStringLiteral("storage"), kPage));
+    QCOMPARE(store(backend, QStringLiteral("first")), QStringLiteral("ok"));
+
+    QVERIFY(load(backend, [&]() { backend.setStorageName(QStringLiteral("Profile_test_second")); }));
+    QCOMPARE(stored(backend), QStringLiteral("nothing"));
+
+    QVERIFY(load(backend, [&]() { backend.setStorageName(QStringLiteral("Profile_test_first")); }));
+    QCOMPARE(stored(backend), QStringLiteral("first"));
+}
+
+QTEST_MAIN(StorageProfilesE2ETest)
+#include "tst_storage_profiles.moc"

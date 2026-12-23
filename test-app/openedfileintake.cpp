@@ -73,8 +73,12 @@ QString OpenedFileIntake::platform() const
     return QStringLiteral("ios");
 #elif defined(Q_OS_ANDROID)
     return QStringLiteral("android");
-#else
+#elif defined(Q_OS_MACOS)
     return QStringLiteral("macos");
+#elif defined(Q_OS_WIN)
+    return QStringLiteral("windows");
+#else
+    return QStringLiteral("linux");
 #endif
 }
 
