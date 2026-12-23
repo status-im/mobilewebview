@@ -16,20 +16,40 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3]
-    name: stall (${{ matrix.part }})
+        include:
+          - {code: after, loop: many, runs: 60, part: 1}
+          - {code: after, loop: many, runs: 60, part: 2}
+          - {code: after, loop: one, runs: 60, part: 1}
+          - {code: after, loop: one, runs: 60, part: 2}
+          - {code: before, loop: many, runs: 20, part: 1}
+          - {code: before, loop: one, runs: 20, part: 1}
+    name: ${{ matrix.code }}, ${{ matrix.loop }} loop(s) (${{ matrix.part }})
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        if: matrix.code == 'before'
+        with:
+          ref: f9c6b692c3b1e65e503703389f39af5d88dfabc5
+          path: before
       - uses: jurplel/install-qt-action@v4
         with:
           version: "6.11.0"
           arch: clang_64
           modules: qtwebchannel
+      - name: One loop
+        if: matrix.loop == 'one'
+        run: python3 trials/apple/one_loop.py mobilewebview/tests/tst_mobilewebview_e2e.mm
+      - name: The old library
+        if: matrix.code == 'before'
+        run: |
+          python3 trials/neutral.py mobilewebview/tests/tst_mobilewebview_e2e.mm
+          mv mobilewebview/tests new-tests && rm -rf mobilewebview && mv before/mobilewebview mobilewebview
+          rm -rf mobilewebview/tests && mv new-tests mobilewebview/tests
       - name: Build
         run: |
           cmake -S mobilewebview -B build -G Ninja -DBUILD_TESTING=ON
           cmake --build build --parallel --target tst_mobilewebview_e2e
       - name: Leave again and again
-        run: trials/apple/stall.sh 60
+        run: trials/apple/stall.sh build/tests/tst_mobilewebview_e2e ${{ matrix.runs }}
