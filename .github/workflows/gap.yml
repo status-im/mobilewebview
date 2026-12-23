@@ -1,0 +1,31 @@
+name: Bridge trials, late scripts in the next page
+
+on:
+  push:
+    branches:
+      - ab/bridge-origin-trials
+    paths:
+      - ".github/workflows/gap.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  gap:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: The test of the injector notices it by itself
+        run: |
+          sed -i '/ScriptGuardTest$/d' scripts/run_java_android_tests.sh
+          bash scripts/run_java_android_tests.sh | tail -2
+          sed -i 's/\.source, i, ""));/.source, i, "=1"));/' mobilewebview/android/src/org/mobilewebview/ScriptGuard.java
+          git diff --stat -- mobilewebview | cat
+          if bash scripts/run_java_android_tests.sh > out.txt 2>&1; then echo "nobody noticed"; exit 1; fi
+          grep -A4 Exception out.txt
+          grep -q aPageRunsTheScriptsOnceWhenThoseOfThePageBeforeItLandThere out.txt
