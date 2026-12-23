@@ -156,8 +156,11 @@ void WindowsWindowTest::browserKeysDoNothing()
     keys[0].type = keys[1].type = INPUT_KEYBOARD;
     keys[0].ki.wVk = keys[1].ki.wVk = VK_F5;
     keys[1].ki.dwFlags = KEYEVENTF_KEYUP;
-    SendInput(2, keys, sizeof(INPUT));
-    QTRY_COMPARE(view.server.requestCount("/F5"), 1);
+    const auto pageGetsTheKey = [&]() {
+        SendInput(2, keys, sizeof(INPUT));
+        return view.server.requestCount("/F5") > 0;
+    };
+    QVERIFY(QTest::qWaitFor(pageGetsTheKey, kTimeoutMs)); // the first ones can come too early
     QTest::qWait(500);
     QCOMPARE(view.server.requestCount("/"), 1);
 }

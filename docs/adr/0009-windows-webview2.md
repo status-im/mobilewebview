@@ -90,9 +90,11 @@ the view and the running Downloads with it, and the next load makes a new view.
 
 - The engine changes without a release of ours. The tests run on the Runtimes that
   the two Windows images of the CI have, today 158 and 131.
-- The Runtime still talks to Microsoft for itself: it asks `config.edge.skype.com` for
-  its configuration, with an id and the versions of itself and of Windows, but with no
-  address of a page. WebView2 has no option against that.
+- The Runtime still talks to Microsoft for itself: in a new data folder it first asks
+  `config.edge.skype.com` for its configuration, with an id and the versions of itself
+  and of Windows, but with no address of a page. WebView2 has no option against that.
+  The policy `ExperimentationAndConfigurationServiceControl` of an administrator stops
+  it, and so does the browser flag `--disable-background-networking`.
 - Find in page needs Runtime 139; `findSupported` tells.
 - Left to the engine: the context menu, dialogs of scripts and of HTTP
   authentication, permission prompts, error pages (on the one for a bad certificate

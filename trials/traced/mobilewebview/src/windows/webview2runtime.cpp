@@ -129,7 +129,7 @@ QString version()
         const QString found = takeText(text);
         int order = -1;
         if (SUCCEEDED(code) && !found.isEmpty()
-            && SUCCEEDED(CompareBrowserVersions(wide(found), kOldestVersion, &order)) && order >= 0)
+            && SUCCEEDED(CompareBrowserVersions(wide(found), kOldestVersion, &order)) && (order >= 0 || qEnvironmentVariable("MWV_VARIANT") == QLatin1String("anyversion")))
             known = found;
     }
     return known;

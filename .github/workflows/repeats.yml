@@ -47,7 +47,7 @@ jobs:
           cmake -S test-app -B build -DMOBILEWEBVIEW_STATIC_LIB=ON -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
           cmake --build build --config Release --parallel
           mkdir bin
-          for test in tst_view tst_navigation tst_downloads tst_storage_profiles tst_bridge tst_windows_data tst_windows_processes tst_windows_window; do
+          for test in tst_view tst_navigation tst_downloads tst_storage_profiles tst_bridge tst_windows_data tst_windows_processes tst_windows_window tst_windows_no_runtime; do
             cp "$(find build -name $test.exe | head -1)" bin/
           done
       - uses: actions/upload-artifact@v4
@@ -62,14 +62,15 @@ jobs:
       max-parallel: 8
       matrix:
         include:
-          - { name: "hosts", variant: "", os: windows-2022, show: 0, run: "" }
-          - { name: "hosts on latest", variant: "", os: windows-latest, show: 0, run: "" }
+          - { name: "no runtime", variant: "", os: windows-2022, show: 0, run: "10 tst_windows_no_runtime" }
+          - { name: "no runtime on latest", variant: "", os: windows-latest, show: 0, run: "10 tst_windows_no_runtime" }
+          - { name: "any version", variant: "anyversion", os: windows-2022, show: 0, run: "3 tst_windows_no_runtime" }
+          - { name: "any version on latest", variant: "anyversion", os: windows-latest, show: 0, run: "3 tst_windows_no_runtime" }
+          - { name: "time", variant: "", os: windows-2022, show: 0, run: "6 tst_windows_window keysInTime" }
+          - { name: "time on latest", variant: "", os: windows-latest, show: 0, run: "6 tst_windows_window keysInTime" }
           - { name: "keys", variant: "", os: windows-2022, show: 0, run: "25 tst_windows_window browserKeysDoNothing" }
           - { name: "keys on latest", variant: "", os: windows-latest, show: 0, run: "25 tst_windows_window browserKeysDoNothing" }
-          - { name: "keys of a browser", variant: "browserkeys", os: windows-2022, show: 0, run: "4 tst_windows_window browserKeysDoNothing" }
-          - { name: "keys of a browser on latest", variant: "browserkeys", os: windows-latest, show: 0, run: "4 tst_windows_window browserKeysDoNothing" }
-          - { name: "window", variant: "", os: windows-2022, show: 0, run: "10 tst_windows_window" }
-          - { name: "window on latest", variant: "", os: windows-latest, show: 0, run: "10 tst_windows_window" }
+          - { name: "keys of a browser", variant: "browserkeys", os: windows-2022, show: 0, run: "3 tst_windows_window browserKeysDoNothing" }
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 28

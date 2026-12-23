@@ -10,17 +10,36 @@
 #include "MobileWebView/mobilewebviewbackend.h"
 #include "MobileWebView/mobilewebviewcapabilities.h"
 
-/// A machine without the WebView2 Runtime.
+/// A machine without a WebView2 Runtime that will do.
 class WindowsNoRuntimeTest : public QObject
 {
     Q_OBJECT
 
 private slots:
+    void hostKnowsAndNothingBreaks_data();
     void hostKnowsAndNothingBreaks();
 };
 
+void WindowsNoRuntimeTest::hostKnowsAndNothingBreaks_data()
+{
+    QTest::addColumn<bool>("old");
+    QTest::newRow("no Runtime") << false;
+    QTest::newRow("an old one") << true;
+}
+
 void WindowsNoRuntimeTest::hostKnowsAndNothingBreaks()
 {
+    QFETCH(bool, old);
+    QTemporaryDir folder;
+    const auto forget = qScopeGuard([]() { qunsetenv("WEBVIEW2_BROWSER_EXECUTABLE_FOLDER"); });
+    if (old) {
+        // A Runtime is as old as this file, and the files of Windows have version 10.
+        QVERIFY(QDir(folder.path()).mkpath(QStringLiteral("EBWebView/x64")));
+        QVERIFY(QFile::copy(qEnvironmentVariable("SystemRoot") + QStringLiteral("/System32/version.dll"),
+                            folder.filePath(QStringLiteral("EBWebView/x64/EmbeddedBrowserWebView.dll"))));
+        qputenv("WEBVIEW2_BROWSER_EXECUTABLE_FOLDER", QDir::toNativeSeparators(folder.path()).toLocal8Bit());
+    }
+
     QVERIFY(!MobileWebViewCapabilities::isAvailable());
     QVERIFY(!MobileWebViewCapabilities::isFindSupported());
 
