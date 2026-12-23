@@ -18,18 +18,19 @@ index c692200..36c86ae 100644
      });
  }
 diff --git a/mobilewebview/src/windows/webview2view.cpp b/mobilewebview/src/windows/webview2view.cpp
-index b14e1e9..9d49c86 100644
+index 0ddf09c..4ce37d3 100644
 --- a/mobilewebview/src/windows/webview2view.cpp
 +++ b/mobilewebview/src/windows/webview2view.cpp
-@@ -171,7 +171,10 @@ void holdProfile(const std::shared_ptr<WebView2View> &closing)
-             return;
-         holder = std::make_shared<Holder>();
-         holders.insert(name, holder);
--        const auto onCreated = [created = std::weak_ptr<Holder>(holder)](HRESULT, const std::shared_ptr<WebView2View> &view) {
+@@ -186,8 +186,11 @@ void closeAfterHolder(const std::shared_ptr<WebView2View> &view)
+     if (!holders.count(profile)) {
+         if (openViews.contains(profile))
+             return; // that one keeps it open
 +        QElapsedTimer asked;
 +        asked.start();
-+        const auto onCreated = [asked, created = std::weak_ptr<Holder>(holder)](HRESULT, const std::shared_ptr<WebView2View> &view) {
+         createInEnvironment(view->environment.Get(), view->asked,
+-                            onEventLoop([profile](HRESULT, const std::shared_ptr<WebView2View> &created) {
++                            onEventLoop([asked, profile](HRESULT, const std::shared_ptr<WebView2View> &created) {
 +            qWarning("HOLDER READY after %lld ms", asked.elapsed());
-             if (const auto ready = created.lock()) {
-                 ready->view = view;
-                 ready->isReady = true;
+             auto &holders = leftovers().holders;
+             if (!created) {
+                 holders.erase(profile);

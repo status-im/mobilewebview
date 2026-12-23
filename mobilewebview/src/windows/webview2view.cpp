@@ -8,6 +8,7 @@
 #include <QHash>
 #include <QTimer>
 
+#include <deque>
 #include <map>
 #include <vector>
 
@@ -22,18 +23,33 @@ constexpr int kYoungMs = 1000;
 constexpr int kProfileHoldMs = 10000;
 
 QString defaultUserAgent;
+QHash<QString, int> openViews; // of hosts, by the name of the profile
 
-/// An empty view that keeps a profile open, and the views that close once it does.
+/// An empty view that keeps a profile open, and the views that close once it is there.
 struct Holder
 {
     std::shared_ptr<WebView2View> view;
     std::vector<std::shared_ptr<WebView2View>> closing;
-    bool isReady = false; // or cannot be made
+    int holds = 0; // that are not over
 };
 
-// By the name of the profile.
-QHash<QString, int> openViews;
-QHash<QString, std::weak_ptr<Holder>> holders;
+/// The views that outlive their hosts, but not the application.
+struct Leftovers
+{
+    std::deque<std::shared_ptr<WebView2View>> young;
+    std::map<QString, Holder> holders; // by the name of the profile
+};
+
+Leftovers &leftovers()
+{
+    static Leftovers views;
+    static const bool closedAtExit = [] {
+        qAddPostRoutine([] { views = Leftovers(); });
+        return true;
+    }();
+    Q_UNUSED(closedAtExit)
+    return views;
+}
 
 void shutDefaults(const WebView2View &view)
 {
@@ -142,47 +158,50 @@ void createInEnvironment(ICoreWebView2Environment10 *environment, const WebView2
         answer->give(code, nullptr);
 }
 
-// Owns the object for a while, but not longer than the application lives.
-void keep(std::shared_ptr<void> object, int ms)
+// A view that closes right after it came up can end the engine of Runtime 131, and
+// every other view with it.
+void closeLater(const std::shared_ptr<WebView2View> &view)
 {
-    static std::map<int, std::shared_ptr<void>> kept;
-    static int last = 0;
-    static const bool endsWithApplication = [] {
-        qAddPostRoutine([] { kept.clear(); });
-        return true;
-    }();
-    Q_UNUSED(endsWithApplication)
-    const int id = ++last;
-    kept.emplace(id, std::move(object));
-    QTimer::singleShot(ms, QCoreApplication::instance(), [id] {
-        const auto ended = kept.extract(id); // closing a view may run other timers
+    leftovers().young.push_back(view);
+    QTimer::singleShot(kYoungMs, QCoreApplication::instance(), [] { leftovers().young.pop_front(); });
+}
+
+// Keeps the holder of a profile for a while from now on.
+void hold(const QString &profile)
+{
+    ++leftovers().holders[profile].holds;
+    QTimer::singleShot(kProfileHoldMs, QCoreApplication::instance(), [profile] {
+        if (!--leftovers().holders[profile].holds)
+            leftovers().holders.erase(profile);
     });
 }
 
 // The engine closes a profile with its last view and writes the newest cookies only
 // then: a view that opens it again at once would miss them. So an empty view keeps it
-// open for a while, and the last one waits until that is there.
-void holdProfile(const std::shared_ptr<WebView2View> &closing)
+// open for a while, and the last one closes when that is there.
+void closeAfterHolder(const std::shared_ptr<WebView2View> &view)
 {
-    const QString name = closing->asked.name;
-    std::shared_ptr<Holder> holder = holders.value(name).lock();
-    if (!holder) {
-        if (openViews.contains(name))
-            return;
-        holder = std::make_shared<Holder>();
-        holders.insert(name, holder);
-        const auto onCreated = [created = std::weak_ptr<Holder>(holder)](HRESULT, const std::shared_ptr<WebView2View> &view) {
-            if (const auto ready = created.lock()) {
-                ready->view = view;
-                ready->isReady = true;
-                ready->closing.clear();
+    const QString profile = view->asked.name;
+    auto &holders = leftovers().holders;
+    if (!holders.count(profile)) {
+        if (openViews.contains(profile))
+            return; // that one keeps it open
+        createInEnvironment(view->environment.Get(), view->asked,
+                            onEventLoop([profile](HRESULT, const std::shared_ptr<WebView2View> &created) {
+            auto &holders = leftovers().holders;
+            if (!created) {
+                holders.erase(profile);
+                return;
             }
-        };
-        createInEnvironment(closing->environment.Get(), closing->asked, onEventLoop(onCreated));
+            holders[profile].view = created;
+            holders[profile].closing.clear();
+            hold(profile);
+        }));
     }
-    if (!holder->isReady)
-        holder->closing.push_back(closing);
-    keep(holder, kProfileHoldMs);
+    if (holders[profile].view)
+        hold(profile);
+    else
+        holders[profile].closing.push_back(view);
 }
 
 // Closes a view that no host has any more, at once or a little later.
@@ -192,12 +211,10 @@ void letGo(std::shared_ptr<WebView2View> view)
         openViews.remove(view->asked.name);
     if (!QCoreApplication::instance())
         return;
-    // One that closes right after it came up can end the engine of Runtime 131, and
-    // every other view with it.
     if (view->age.elapsed() < kYoungMs)
-        keep(view, kYoungMs);
+        closeLater(view);
     if (!view->empty && !view->asked.offTheRecord)
-        holdProfile(view);
+        closeAfterHolder(view);
     if (view.use_count() == 1)
         return;
     view->controller->put_IsVisible(FALSE);
