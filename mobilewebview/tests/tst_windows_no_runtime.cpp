@@ -1,3 +1,8 @@
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+
 #include <QtTest/QtTest>
 
 #include <QQuickWindow>
@@ -36,9 +41,13 @@ void WindowsNoRuntimeTest::hostKnowsAndNothingBreaks()
 
 int main(int argc, char *argv[])
 {
-    // The loader looks for the Runtime only there.
-    qputenv("WEBVIEW2_BROWSER_EXECUTABLE_FOLDER", "C:\\no-runtime-here");
     QGuiApplication app(argc, argv);
+    // A Runtime is found in the registry, so this program sees an empty one.
+    HKEY empty = nullptr;
+    RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\tst_windows_no_runtime", 0, nullptr, REG_OPTION_VOLATILE,
+                    KEY_ALL_ACCESS, nullptr, &empty, nullptr);
+    RegOverridePredefKey(HKEY_LOCAL_MACHINE, empty);
+    RegOverridePredefKey(HKEY_CURRENT_USER, empty);
     WindowsNoRuntimeTest test;
     return QTest::qExec(&test, argc, argv);
 }

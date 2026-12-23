@@ -320,6 +320,7 @@ if(MSVC)
         )
     endforeach()
     target_link_libraries(tst_windows_window PRIVATE user32)
+    target_link_libraries(tst_windows_no_runtime PRIVATE advapi32)
 endif()
 
 add_executable(tst_focus_policy

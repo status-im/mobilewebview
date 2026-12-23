@@ -73,9 +73,10 @@ void WebView2Navigation::beginLoad()
 void WebView2Navigation::failLoad()
 {
     report([this]() {
-        m_backend->setLoading(false);
+        m_backend->setLoading(true);
         m_backend->setLoaded(false);
         m_backend->setLoadProgress(0);
+        m_backend->setLoading(false);
     });
 }
 
@@ -112,29 +113,34 @@ void WebView2Navigation::onSourceChanged(ICoreWebView2SourceChangedEventArgs *ar
 void WebView2Navigation::onContentLoading(ICoreWebView2ContentLoadingEventArgs *args)
 {
     m_rendererGone = false;
+    m_document = valueOf(args, &ICoreWebView2ContentLoadingEventArgs::get_NavigationId);
+    m_documentLoaded = false;
     m_bridge->connectDocument();
-    if (valueOf(args, &ICoreWebView2ContentLoadingEventArgs::get_NavigationId) == m_navigation)
+    if (m_document == m_navigation)
         report([this]() { m_backend->setLoadProgress(kContentArrives); });
 }
 
 void WebView2Navigation::onCompleted(ICoreWebView2NavigationCompletedEventArgs *args)
 {
     const UINT64 navigation = valueOf(args, &ICoreWebView2NavigationCompletedEventArgs::get_NavigationId);
+    if (navigation == m_document) {
+        ComPtr<ICoreWebView2NavigationCompletedEventArgs2> more;
+        args->QueryInterface(IID_PPV_ARGS(&more));
+        // The page of an HTTP error is a page too.
+        m_documentLoaded = valueOf(args, &ICoreWebView2NavigationCompletedEventArgs::get_IsSuccess)
+            || valueOf(more.Get(), &ICoreWebView2NavigationCompletedEventArgs2::get_HttpStatusCode) >= 400;
+    }
     if (navigation != m_navigation)
         return;
-    ComPtr<ICoreWebView2NavigationCompletedEventArgs2> more;
-    args->QueryInterface(IID_PPV_ARGS(&more));
-    // The page of an HTTP error is a page too.
-    const bool loaded = valueOf(args, &ICoreWebView2NavigationCompletedEventArgs::get_IsSuccess)
-        || valueOf(more.Get(), &ICoreWebView2NavigationCompletedEventArgs2::get_HttpStatusCode) >= 400;
     // The title and the history are known when the host hears of the end.
-    refreshHistory([this, navigation, loaded]() {
+    refreshHistory([this, navigation]() {
         if (navigation != m_navigation)
             return;
+        // After one that led to no page, like a download, the last one is still on show.
         m_backend->setLoading(false);
-        m_backend->setLoaded(loaded);
-        m_backend->setLoadProgress(loaded ? kFinished : 0);
-        if (loaded)
+        m_backend->setLoaded(m_documentLoaded);
+        m_backend->setLoadProgress(m_documentLoaded ? kFinished : 0);
+        if (m_documentLoaded)
             findIcon();
     });
 }
@@ -230,4 +236,5 @@ void WebView2Navigation::rendererGone()
 {
     m_rendererGone = true;
     m_navigation = 0;
+    m_documentLoaded = false;
 }

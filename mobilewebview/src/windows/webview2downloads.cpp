@@ -38,6 +38,23 @@ struct WebView2Downloads::Transfer
     bool isFile = false;
 };
 
+namespace {
+
+// After some failures WebView2 goes on by itself: it announces the transfer
+// again with a new operation, and the one before tells nothing any more.
+bool isContinuation(ICoreWebView2DownloadOperation *operation)
+{
+    return valueOf(operation, &ICoreWebView2DownloadOperation::get_InterruptReason)
+        != COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_NONE;
+}
+
+QString pathOf(ICoreWebView2DownloadOperation *operation)
+{
+    return textOf(operation, &ICoreWebView2DownloadOperation::get_ResultFilePath);
+}
+
+} // namespace
+
 WebView2Downloads::WebView2Downloads(MobileWebViewBackendPrivate *backend, ICoreWebView2_27 *web,
                                      const ViewGuard &guard)
     : m_backend(backend)
@@ -46,9 +63,13 @@ WebView2Downloads::WebView2Downloads(MobileWebViewBackendPrivate *backend, ICore
     on(web, &ICoreWebView2_4::add_DownloadStarting, guard, [this](ICoreWebView2DownloadStartingEventArgs *args) {
         args->put_Handled(TRUE); // no panel of the engine over the page
         const auto transfer = std::make_shared<Transfer>();
+        args->get_DownloadOperation(&transfer->operation);
+        if (isContinuation(transfer->operation.Get())) {
+            args->put_Cancel(!goOn(transfer->operation.Get()));
+            return;
+        }
         transfer->request = args;
         args->GetDeferral(&transfer->deferral);
-        args->get_DownloadOperation(&transfer->operation);
         m_guard.post([this, transfer]() { offer(transfer); });
     });
     on(web, &ICoreWebView2::add_PermissionRequested, guard, [](ICoreWebView2PermissionRequestedEventArgs *args) {
@@ -72,7 +93,7 @@ void WebView2Downloads::offer(const std::shared_ptr<Transfer> &transfer)
     if (!download)
         return;
     m_transfers.insert(download->downloadId(), transfer);
-    follow(download->downloadId());
+    follow(download->downloadId(), operation);
     m_backend->emitDownloadRequested(download);
 }
 
@@ -122,16 +143,17 @@ void WebView2Downloads::load(quint64 id, const QUrl &url, const QString &path)
 
     on(web, &ICoreWebView2_4::add_DownloadStarting, m_guard, [this, id, path](ICoreWebView2DownloadStartingEventArgs *args) {
         args->put_Handled(TRUE);
+        ComPtr<ICoreWebView2DownloadOperation> operation;
+        args->get_DownloadOperation(&operation);
+        const bool continues = isContinuation(operation.Get());
         const auto transfer = m_transfers.value(id);
-        if (!transfer || transfer->operation) {
+        if (!transfer || (transfer->operation && !continues)) {
             args->put_Cancel(TRUE);
             return;
         }
-        args->put_ResultFilePath(wide(QDir::toNativeSeparators(path)));
-        args->get_DownloadOperation(&transfer->operation);
-        follow(id);
-        if (transfer->paused)
-            transfer->operation->Pause();
+        if (!continues)
+            args->put_ResultFilePath(wide(QDir::toNativeSeparators(path)));
+        follow(id, operation.Get());
     });
     on(web, &ICoreWebView2::add_NavigationCompleted, m_guard, [this, id](ICoreWebView2NavigationCompletedEventArgs *args) {
         // The end of the load of a file, which then starts to download.
@@ -169,9 +191,24 @@ void WebView2Downloads::answerAsFile(quint64 id, const QJsonObject &response)
     transfer->devTools->call("Fetch.continueResponse", answer);
 }
 
-void WebView2Downloads::follow(quint64 id)
+bool WebView2Downloads::goOn(ICoreWebView2DownloadOperation *operation)
 {
-    ICoreWebView2DownloadOperation *operation = m_transfers.value(id)->operation.Get();
+    const QString path = pathOf(operation);
+    for (auto it = m_transfers.cbegin(); it != m_transfers.cend(); ++it) {
+        if (pathOf(it.value()->operation.Get()) == path) {
+            follow(it.key(), operation);
+            return true;
+        }
+    }
+    return false;
+}
+
+void WebView2Downloads::follow(quint64 id, ICoreWebView2DownloadOperation *operation)
+{
+    const auto transfer = m_transfers.value(id);
+    transfer->operation = operation;
+    if (transfer->paused)
+        operation->Pause();
     on(operation, &ICoreWebView2DownloadOperation::add_BytesReceivedChanged, m_guard, [this, id](IUnknown *) {
         m_guard.post([this, id]() {
             const auto transfer = m_transfers.value(id);

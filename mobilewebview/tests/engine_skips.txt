@@ -9,3 +9,4 @@ macos | DownloadsTest::cancelledDownloadLeavesNoFile | the part that had arrived
 macos | LocalFilesTest::fileGrantHidesTheSiblings | a grant for one file opens the files beside it as well
 macos | LocalFilesTest::plainUrlOpensNoFile | loadUrl() shows a local file without a grant
 macos | ViewTest::booleanResultIsABoolean | true comes as the number 1
+macos | NavigationTest::navigationWithoutAPageKeepsTheLastOne | after a navigation that ends without a page, like a download, loaded is false though the last page is on show

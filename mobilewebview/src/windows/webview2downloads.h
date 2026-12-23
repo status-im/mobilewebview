@@ -32,7 +32,8 @@ private:
     void offer(const std::shared_ptr<Transfer> &transfer);
     void load(quint64 id, const QUrl &url, const QString &path);
     void answerAsFile(quint64 id, const QJsonObject &response);
-    void follow(quint64 id);
+    void follow(quint64 id, ICoreWebView2DownloadOperation *operation);
+    bool goOn(ICoreWebView2DownloadOperation *operation);
     void onStateChanged(quint64 id);
     void finish(quint64 id, const QString &error);
 

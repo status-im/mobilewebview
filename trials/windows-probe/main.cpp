@@ -892,11 +892,13 @@ void broken(const QString &folder)
             COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON reason = {};
             INT64 received = 0;
             BOOL can = FALSE;
+            LPWSTR path = nullptr;
             one->get_State(&state);
             one->get_InterruptReason(&reason);
             one->get_BytesReceived(&received);
             one->get_CanResume(&can);
-            return QStringLiteral("state %1 reason %2 received %3 can resume %4").arg(int(state)).arg(int(reason)).arg(received).arg(can);
+            one->get_ResultFilePath(&path);
+            return QStringLiteral("state %1 reason %2 received %3 can resume %4 path %5").arg(int(state)).arg(int(reason)).arg(received).arg(can).arg(take(path));
         };
         EventRegistrationToken token = {};
         helper4->add_DownloadStarting(Callback<ICoreWebView2DownloadStartingEventHandler>([operation, tell, folder, label](ICoreWebView2 *, ICoreWebView2DownloadStartingEventArgs *args) -> HRESULT {

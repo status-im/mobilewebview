@@ -124,11 +124,24 @@ void createOnce(const WebView2Profile &profile, Ready ready)
 
 WebView2View::~WebView2View()
 {
-    // A closed view cannot delete its profile any more.
-    if (profileEndsHere && profile)
-        profile->Delete();
-    if (controller)
-        controller->Close();
+    if (!controller)
+        return;
+    if (profileEndsHere && profile) {
+        // The view goes a moment later, with its profile: closed right now it
+        // would keep the profile.
+        const auto last = std::make_shared<std::pair<ComPtr<ICoreWebView2Controller>, ComPtr<ICoreWebView2Profile>>>(controller, profile);
+        EventRegistrationToken token = {};
+        profile->add_Deleted(Callback<ICoreWebView2ProfileDeletedEventHandler>(
+            [last](ICoreWebView2Profile *, IUnknown *) -> HRESULT {
+                *last = {};
+                return S_OK;
+            }).Get(), &token);
+        controller->put_IsVisible(FALSE);
+        controller->put_ParentWindow(parkingWindow());
+        if (SUCCEEDED(profile->Delete()))
+            return;
+    }
+    controller->Close();
 }
 
 void createWebView2(const WebView2Profile &profile, Ready ready)

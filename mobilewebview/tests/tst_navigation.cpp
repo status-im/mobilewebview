@@ -28,6 +28,7 @@ private slots:
     void loadReportsItsStates();
     void failedLoadIsNotLoaded();
     void stopEndsALoad();
+    void navigationWithoutAPageKeepsTheLastOne();
     void urlFollowsTheNavigationsOfThePage();
     void urlFollowsPushState();
     void titleFollowsThePage();
@@ -89,6 +90,26 @@ void NavigationTest::stopEndsALoad()
     backend.stop();
     QTRY_VERIFY_WITH_TIMEOUT(!backend.loading(), kTimeoutMs);
     QVERIFY(!backend.loaded());
+}
+
+void NavigationTest::navigationWithoutAPageKeepsTheLastOne()
+{
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    attachToWindow(backend, window);
+    PageServer server;
+    server.setPage("/", "<title>First</title>");
+    server.setPage("/empty", QByteArray(), QByteArray(), "204 No Content");
+    server.setPage("/file", "content", "Content-Disposition: attachment\r\n");
+    QVERIFY(loadUrl(backend, server.url("/")));
+
+    for (const char *path : {"/empty", "/file"}) {
+        load(backend, [&]() { backend.runJavaScript(QStringLiteral("location.href = '%1'").arg(QLatin1String(path))); });
+        QCOMPARE(server.requestCount(path), 1);
+        QCOMPARE(backend.url(), server.url("/"));
+        QCOMPARE(backend.title(), QStringLiteral("First"));
+        QVERIFY(backend.loaded());
+    }
 }
 
 void NavigationTest::urlFollowsTheNavigationsOfThePage()
