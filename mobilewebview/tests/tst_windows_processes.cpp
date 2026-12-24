@@ -34,7 +34,8 @@ private slots:
 
 namespace {
 
-// Ends processes of the engine that this program started, and nothing else.
+// Ends processes of the engine that this program started, and nothing else. One of
+// them may end by itself meanwhile.
 bool endProcesses(const QString &which)
 {
     const QString script = QStringLiteral(
@@ -42,7 +43,7 @@ bool endProcesses(const QString &which)
         "$engine = $all | Where-Object ParentProcessId -eq %1; "
         "$renderers = $all | Where-Object { $_.ParentProcessId -in $engine.ProcessId -and $_.CommandLine -match '--type=renderer' }; "
         "if (!%2) { exit 1 }; "
-        "Stop-Process -Force -Id %2.ProcessId").arg(QCoreApplication::applicationPid()).arg(which);
+        "Stop-Process -Force -Id %2.ProcessId -ErrorAction SilentlyContinue; exit 0").arg(QCoreApplication::applicationPid()).arg(which);
     return QProcess::execute(QStringLiteral("powershell"), {QStringLiteral("-NoProfile"), QStringLiteral("-Command"), script}) == 0;
 }
 
