@@ -1,10 +1,12 @@
 """Starts the bare program over and over and tells which step of a slow start is slow.
 
 starts.py <program> <minutes> <steps>|<options of the engine>...
-With FRESH=1 each start has a data folder of its own. With TRACE=1 it reads the trace of the first slow starts, with STACKS=1 it shows what the threads of
-the browser wait for in one."""
+With FRESH=1 each start has a data folder of its own, with COLD=1 the file cache of Windows is empty.
+With TRACE=1 it reads the trace of the first slow starts. With STACKS=first or STACKS=later it shows
+what the threads of the browser wait for when a view does not come up."""
 
 import collections
+import ctypes
 import http.server
 import json
 import os
@@ -13,9 +15,33 @@ import subprocess
 import sys
 import threading
 import time
+from ctypes import wintypes
 from pathlib import Path
 
 import psutil
+
+
+class Privilege(ctypes.Structure):
+    _fields_ = [("count", wintypes.DWORD), ("luid", wintypes.LARGE_INTEGER), ("attributes", wintypes.DWORD)]
+    _pack_ = 4
+
+
+def empty_the_file_cache() -> list[str]:
+    """As after a boot: nothing of the engine is in memory."""
+    advapi, kernel, ntdll = ctypes.WinDLL("advapi32"), ctypes.WinDLL("kernel32"), ctypes.WinDLL("ntdll")
+    kernel.GetCurrentProcess.restype = wintypes.HANDLE
+    advapi.OpenProcessToken.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)]
+    advapi.AdjustTokenPrivileges.argtypes = [wintypes.HANDLE, wintypes.BOOL, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p, ctypes.c_void_p]
+    token = wintypes.HANDLE()
+    advapi.OpenProcessToken(kernel.GetCurrentProcess(), 0x28, ctypes.byref(token))
+    for name in ("SeProfileSingleProcessPrivilege", "SeIncreaseQuotaPrivilege"):
+        privilege = Privilege(1, 0, 2)
+        luid = wintypes.LARGE_INTEGER()
+        advapi.LookupPrivilegeValueW(None, name, ctypes.byref(luid))
+        privilege.luid = luid
+        advapi.AdjustTokenPrivileges(token, False, ctypes.byref(privilege), 0, None, None)
+    # Working sets, the modified list, the standby list.
+    return [hex(ntdll.NtSetSystemInformation(80, ctypes.byref(ctypes.c_int(c)), 4) & 0xFFFFFFFF) for c in (2, 3, 4)]
 
 
 class Page(http.server.BaseHTTPRequestHandler):
@@ -93,7 +119,8 @@ def stacks() -> None:
             symbols = "srv*C:\\symbols*https://msdl.microsoft.com/download/symbols"
             cdb = r"C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe"
             try:
-                subprocess.run([cdb, "-pv", "-p", str(process.pid), "-y", symbols, "-c", ".lines -d; ~*kc 48; q"], timeout=420)
+                subprocess.run([cdb, "-pv", "-p", str(process.pid), "-y", symbols, "-c",
+                                "!sym noisy; .reload /f msedge.dll; !sym quiet; lmvm msedge; .lines -d; ~0kc 90; ~*kc 40; q"], timeout=1500)
             except subprocess.TimeoutExpired:
                 print("STACKS took too long")
             sys.stdout.flush()
@@ -106,12 +133,14 @@ def run(env: dict[str, str], folder: str, look: bool) -> tuple[int, list[str], b
     reader = threading.Thread(target=lambda: lines.extend(app.stdout), daemon=True)
     reader.start()
     looked = False
-    if look:
-        time.sleep(2.2)
-        if app.poll() is None and not any(line.startswith("page") for line in lines):
+    while look and not looked and app.poll() is None:
+        seen = len(lines)
+        time.sleep(1.8)
+        waits_for = env["ORDER"][-1] if lines and lines[-1].split()[0] in ("environment", "blank") else ""
+        if len(lines) == seen and waits_for == "n" and app.poll() is None:
             looked = True
             stacks()
-    code = app.wait(600)
+    code = app.wait(1800)
     reader.join(10)
     return code, lines, looked
 
@@ -132,7 +161,12 @@ for number, case in enumerate(sys.argv[3:]):
     while time.monotonic() < deadline:
         if os.environ.get("FRESH"):
             folder = os.path.join(os.environ["LOCALAPPDATA"], f"bare-{number}-{time.time_ns()}")
-        code, lines, looked = run(env, folder, bool(os.environ.get("STACKS")) and len(rounds) > 1 and looks < 2)
+        if os.environ.get("COLD"):
+            emptied = empty_the_file_cache()
+            if not rounds:
+                print("emptied the file cache:", emptied)
+        look = {"first": not rounds, "later": len(rounds) > 1}.get(os.environ.get("STACKS", ""), False)
+        code, lines, looked = run(env, folder, look and looks < 1)
         looks += looked
         steps = [(line.split()[0], int(line.split()[1])) for line in lines if len(line.split()) == 2]
         engine = [p for p in psutil.process_iter(["name"]) if p.info["name"] == "msedgewebview2.exe"]

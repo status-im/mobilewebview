@@ -76,7 +76,10 @@ static HRESULT step(size_t at)
         controllers.back()->get_CoreWebView2(&last);
         EventRegistrationToken token;
         last->add_NavigationCompleted(Callback<ICoreWebView2NavigationCompletedEventHandler>(
-            [at](ICoreWebView2 *, ICoreWebView2NavigationCompletedEventArgs *) -> HRESULT { return step(at + 1); }).Get(), &token);
+            [at](ICoreWebView2 *, ICoreWebView2NavigationCompletedEventArgs *) -> HRESULT {
+                told("blank");
+                return step(at + 1);
+            }).Get(), &token);
         return last->Navigate(L"about:blank");
     }
     if (order[at] >= '0' && order[at] <= '9') {
