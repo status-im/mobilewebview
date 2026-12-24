@@ -104,6 +104,133 @@ private slots:
         QVERIFY2(waitFor([&]() { return backend.url() == moved; }), qPrintable(backend.url().toString()));
     }
 
+    void htmlThatFinishesMeanwhileIsNamedAgain_data()
+    {
+        QTest::addColumn<QString>("next");
+        for (const char *next : {"/nothing", "/file"})
+            QTest::newRow(next) << QString::fromLatin1(next);
+    }
+
+    // An old WebView names the load that waits when the page finishes.
+    void htmlThatFinishesMeanwhileIsNamedAgain()
+    {
+        QFETCH(QString, next);
+        OriginServer site;
+        QQuickWindow window;
+        MobileWebViewBackend backend;
+        attachToWindow(backend, window);
+        Host app(backend);
+        backend.loadHtml(QString::fromUtf8(OriginServer::page("/unfinished")), site.url());
+        QVERIFY2(app.servesPage(1), qPrintable(app.state()));
+
+        app.mayMissCalls = true;
+        backend.loadUrl(QUrl(site.origin() + next));
+        site.answerTheRest();
+
+        QVERIFY(pageKeepsCalling(backend, 50));
+        QVERIFY2(app.servesPage(1), qPrintable(app.state()));
+        QCOMPARE(backend.url(), site.url());
+    }
+
+    void urlGoesStraightBack_data()
+    {
+        QTest::addColumn<QString>("next");
+        for (const char *next : {"/to?/nothing", "/to?/file", "/to?/never", "/to?%1/nothing", "/to?%1/file", "/to?%1/never"})
+            QTest::newRow(next) << QString::fromLatin1(next);
+    }
+
+    // The site sends the load on, and url names no third page.
+    void urlGoesStraightBack()
+    {
+        QFETCH(QString, next);
+        QStringList named;
+        OriginServer first;
+        OriginServer second(QStringLiteral("localhost"));
+        OriginServer third;
+        QQuickWindow window;
+        MobileWebViewBackend backend;
+        attachToWindow(backend, window);
+        Host app(backend);
+        backend.loadUrl(first.url());
+        QVERIFY2(app.servesPage(1), qPrintable(app.state()));
+        connect(&backend, &MobileWebViewBackend::urlChanged, this, [&]() { named += backend.url().toString(); });
+
+        if (next.contains(QLatin1String("%1")))
+            next = next.arg(third.origin());
+        QStringList expected{second.origin() + next};
+        app.mayMissCalls = true;
+        backend.loadUrl(QUrl(expected.first()));
+        if (next.endsWith(QLatin1String("/never"))) {
+            QVERIFY(waitFor([&]() { return second.requests + third.requests == 2; }));
+            QVERIFY(pageKeepsCalling(backend, 50));
+            QCOMPARE(named, expected);
+            backend.stop();
+        }
+        expected += first.url().toString();
+        QVERIFY2(waitFor([&]() { return backend.url() == first.url(); }), qPrintable(backend.url().toString()));
+        QVERIFY(pageKeepsCalling(backend, 25));
+        QVERIFY2(app.servesPage(1), qPrintable(app.state()));
+        QCOMPARE(named, expected);
+    }
+
+    void urlFollowsThePageBack_data()
+    {
+        QTest::addColumn<QString>("open");
+        QTest::addColumn<QString>("asked");
+        QTest::newRow("to a part the app has asked for") << QStringLiteral("/") << QStringLiteral("/#one");
+        QTest::newRow("to a page that waits for an image") << QString() << QStringLiteral("/unfinished");
+    }
+
+    void urlFollowsThePageBack()
+    {
+        QFETCH(QString, open);
+        QFETCH(QString, asked);
+        OriginServer site;
+        QQuickWindow window;
+        MobileWebViewBackend backend;
+        attachToWindow(backend, window);
+        for (const QString &path : {open, asked}) {
+            if (path.isEmpty())
+                continue;
+            backend.loadUrl(QUrl(site.origin() + path));
+            QVERIFY(waitFor([&]() { return callsMade(backend) > 1; }));
+            QTest::qWait(500);
+        }
+
+        runJs(backend, QStringLiteral("location.hash = 'two'"));
+        QVERIFY2(waitFor([&]() { return backend.url().fragment() == QLatin1String("two"); }), qPrintable(backend.url().toString()));
+        runJs(backend, QStringLiteral("history.back()"));
+
+        const QUrl back(site.origin() + asked);
+        QVERIFY2(waitFor([&]() { return backend.url() == back; }), qPrintable(backend.url().toString()));
+    }
+
+    void fileDoesNotOpenAfterStop()
+    {
+        QTemporaryDir dir;
+        QFile file(dir.filePath(QStringLiteral("page.html")));
+        QVERIFY(file.open(QIODevice::WriteOnly) && file.write("a file") > 0);
+        file.close();
+        OriginServer first;
+        QQuickWindow window;
+        MobileWebViewBackend backend;
+        attachToWindow(backend, window);
+        Host app(backend);
+        backend.loadUrl(first.url());
+        QVERIFY2(app.servesPage(1), qPrintable(app.state()));
+
+        app.mayMissCalls = true;
+        backend.loadFileUrl(QUrl::fromLocalFile(file.fileName()), QUrl());
+        backend.stop();
+        QTest::qWait(2000);
+        QCOMPARE(backend.url(), first.url());
+        QVERIFY2(app.servesPage(1), qPrintable(app.state()));
+
+        // The page is followed as before.
+        runJs(backend, QStringLiteral("location.hash = 'part'"));
+        QVERIFY2(waitFor([&]() { return backend.url().fragment() == QLatin1String("part"); }), qPrintable(backend.url().toString()));
+    }
+
     void fileThatStaysIsNamedAgain_data()
     {
         QTest::addColumn<QString>("next");

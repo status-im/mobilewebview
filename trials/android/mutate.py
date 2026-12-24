@@ -4,17 +4,26 @@ import pathlib, re, shutil, subprocess
 JAVA = 'mobilewebview/android/src/org/mobilewebview/'
 CPP = 'mobilewebview/src/android/mobilewebviewbackend_android.cpp'
 COMMON = 'mobilewebview/src/common/mobilewebviewbackend.cpp'
+JAVA_VIEW = JAVA + 'MobileWebView.java'
 MUTATIONS = [
-    ('the progress is reported', JAVA + 'MobileWebView.java',
-     'chosen to stay on.\n        notifyUrlSettled();\n', 'chosen to stay on.\n'),
-    ('a file that does not open is reported', JAVA + 'MobileWebView.java',
-     '                notifyUrlSettled();\n                withNativePtr(ptr -> nativeOnNavigationFailed(ptr));',
+    ('the progress is followed', JAVA_VIEW,
+     'nativeOnLoadProgressChanged(ptr, progress));\n        notifyPageOnShow();\n', 'nativeOnLoadProgressChanged(ptr, progress));\n'),
+    ('a file that is refused is told of', JAVA_VIEW,
+     '                notifyPageOnShow();\n                withNativePtr(ptr -> nativeOnNavigationFailed(ptr));',
      '                withNativePtr(ptr -> nativeOnNavigationFailed(ptr));'),
-    ('nothing is reported while something loads', JAVA + 'MobileWebView.java',
-     'if (mWebView == null || mWebView.getProgress() < 100) {', 'if (mWebView == null) {'),
+    ('a load that waits is not on show', JAVA_VIEW,
+     'if (url != null && !url.equals(mWaitingUrl)) {', 'if (url != null) {'),
+    ('a load that is over does not wait', JAVA_VIEW,
+     'if (mWaitingUrl != null && mWaitingUrl.equals(url)) {', 'if (false) {'),
+    ('a page that has begun does not wait', JAVA_VIEW,
+     '        mWaitingUrl = null;\n        withNativePtr(ptr -> nativeOnNavigationStarted', '        withNativePtr(ptr -> nativeOnNavigationStarted'),
+    ('stop() holds for a file as well', JAVA_VIEW,
+     'public void stop() {\n        mLoadGeneration.incrementAndGet();\n', 'public void stop() {\n'),
     ('html of the app has its address', CPP, 'if (url == QLatin1String("about:blank")) {', 'if (false) {'),
-    ('a load of another site is not the page on show', CPP,
-     'if (extractOrigin(shown) == extractOrigin(m_shownUrl)) {', 'if (true) {'),
+    ('the app may have asked for another page', CPP,
+     'if (!m_askedUrl.isEmpty() && askedUrl != m_askedUrl) {', 'if (false) {'),
+    ('nothing is asked for after stop()', CPP,
+     '    m_askedUrl.clear();\n    callSimpleVoidMethod(m_stopMethod);', '    callSimpleVoidMethod(m_stopMethod);'),
     ('stop() goes back by itself', COMMON,
      'say nothing about a load that has not begun.\n    d->loadOpenedNothing();\n', 'say nothing about a load that has not begun.\n'),
 ]

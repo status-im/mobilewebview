@@ -31,18 +31,18 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        code: [old, new, same site, broken on purpose]
+        code: [old, first look, new, same site, broken on purpose]
     name: macOS, ${{ matrix.code }}
     env:
-      ROOT: ${{ matrix.code == 'old' && 'base' || '.' }}
+      ROOT: ${{ (matrix.code == 'old' || matrix.code == 'first look') && 'base' || '.' }}
     runs-on: macos-latest
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
-        if: matrix.code == 'old'
+        if: matrix.code == 'old' || matrix.code == 'first look'
         with:
-          ref: 9901ec05fbab4d56bd05a8645344c4bffec70d27
+          ref: ${{ matrix.code == 'old' && '9901ec05fbab4d56bd05a8645344c4bffec70d27' || '4053c6138c75845269d361a1f7394d5d4f0d6f87' }}
           path: base
       - uses: jurplel/install-qt-action@v4
         with:
@@ -50,10 +50,10 @@ jobs:
           arch: clang_64
           modules: qtwebchannel
       - name: Give the new tests to the old library
-        if: matrix.code == 'old'
+        if: matrix.code == 'old' || matrix.code == 'first look'
         run: |
           rm -rf base/mobilewebview/tests && cp -R mobilewebview/tests base/mobilewebview/tests
-          cd base && python3 ../trials/old_library.py
+          [ "${{ matrix.code }}" != old ] || (cd base && python3 ../trials/old_library.py)
       - name: Stay on the site
         if: matrix.code == 'same site'
         run: python3 trials/same_site.py
@@ -73,7 +73,7 @@ jobs:
         if: always() && (matrix.code == 'new' || matrix.code == 'same site')
         run: |
           python3 trials/again.py 15 pageThatStaysIsStillHeard pageIsStillHeardWhenAnotherCannotBeReached pageIsStillHeardWhenItCannotBeLoadedAgain urlStaysWhenTheFirstLoadOpensNothing
-          python3 trials/again.py 40 urlDoesNotGoBackWhileANewerLoadIsUnderWay pageThatFinishesMeanwhileIsStillHeard pageThatAsksAsWellIsStillHeard pageIsStillHeardWhenALoadIsStoppedAtOnce urlGoesBackToWhereThePageHasMoved
+          python3 trials/again.py 40 urlDoesNotGoBackWhileANewerLoadIsUnderWay urlDoesNotGoBackOnceANewerLoadIsAskedFor pageThatFinishesMeanwhileIsStillHeard pageThatAsksAsWellIsStillHeard pageIsStillHeardWhenALoadIsStoppedAtOnce urlGoesBackToWhereThePageHasMoved
       - name: Break it
         if: matrix.code == 'broken on purpose'
         run: python3 trials/mutate_apple.py 5
@@ -85,6 +85,9 @@ jobs:
         include:
           - {api: 35, code: old}
           - {api: 36, code: old}
+          - {api: 29, code: first look}
+          - {api: 30, code: first look}
+          - {api: 35, code: first look}
           - {api: 29, code: new}
           - {api: 30, code: new}
           - {api: 35, code: new}
@@ -95,16 +98,16 @@ jobs:
           - {api: 35, code: broken on purpose}
     name: Android ${{ matrix.api }}, ${{ matrix.code }}
     env:
-      ROOT: ${{ matrix.code == 'old' && 'base' || '.' }}
+      ROOT: ${{ (matrix.code == 'old' || matrix.code == 'first look') && 'base' || '.' }}
       SHORT: ${{ (matrix.code == 'same site' || matrix.code == 'broken on purpose') && 'short' || '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
-        if: matrix.code == 'old'
+        if: matrix.code == 'old' || matrix.code == 'first look'
         with:
-          ref: 9901ec05fbab4d56bd05a8645344c4bffec70d27
+          ref: ${{ matrix.code == 'old' && '9901ec05fbab4d56bd05a8645344c4bffec70d27' || '4053c6138c75845269d361a1f7394d5d4f0d6f87' }}
           path: base
       - uses: actions/setup-java@v4
         with:

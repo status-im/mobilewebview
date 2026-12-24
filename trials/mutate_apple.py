@@ -9,8 +9,10 @@ COMMON = 'mobilewebview/src/common/mobilewebviewbackend.cpp'
 DELEGATE = 'mobilewebview/src/darwin/navigationdelegate.mm'
 VIEW = 'mobilewebview/src/darwin/mobilewebviewbackend_darwin.mm'
 MUTATIONS = [
-    ('a load that failed is told of', DELEGATE, 'if (navigation == self.askedLoad) {', 'if (false) {'),
-    ('only the newest load counts', DELEGATE, 'if (navigation == self.askedLoad) {', 'if (true) {'),
+    ('a load is told of while something loads', DELEGATE, 'else if (navigation == self.askedLoad) {', 'else if (false) {'),
+    ('only the last load counts then', DELEGATE, 'else if (navigation == self.askedLoad) {', 'else if (true) {'),
+    ('any load that failed counts otherwise', DELEGATE, 'if (NSURL *shown = urlOnShow(webView)) {',
+     'if (NSURL *shown = navigation == self.askedLoad ? urlOnShow(webView) : nil) {'),
     ('the page may have moved', DELEGATE, 'if (NSURL *shown = urlOnShow(webView)) {', 'if (NSURL *shown = nil) {'),
     ('something else may load by then', DELEGATE, 'if (NSURL *shown = urlOnShow(webView)) {', 'if (NSURL *shown = webView.URL) {'),
     ('a finished page is not the next one', DELEGATE, 'NSURL *currentURL = urlOnShow(wv);', 'NSURL *currentURL = wv.URL;'),
@@ -27,7 +29,7 @@ MUTATIONS = [
 LIVE = ['pageThatStaysIsStillHeard', 'pageThatFinishesMeanwhileIsStillHeard', 'pageThatAsksAsWellIsStillHeard',
         'pageIsStillHeardWhenALoadIsStoppedAtOnce', 'pageIsStillHeardWhenAnotherCannotBeReached',
         'pageIsStillHeardWhenItCannotBeLoadedAgain',
-        'urlDoesNotGoBackWhileANewerLoadIsUnderWay', 'urlGoesBackToWhereThePageHasMoved', 'urlStaysWhenTheFirstLoadOpensNothing']
+        'urlDoesNotGoBackWhileANewerLoadIsUnderWay', 'urlDoesNotGoBackOnceANewerLoadIsAskedFor', 'urlGoesBackToWhereThePageHasMoved', 'urlStaysWhenTheFirstLoadOpensNothing']
 
 TELL = re.findall(r'^    void (what\w+)\(\);$', pathlib.Path('mobilewebview/tests/tst_mobilewebview_e2e.mm').read_text(), re.M)
 

@@ -16,7 +16,7 @@ interface NavigationHost {
     /** A new page is on show. */
     void onNavigationStarted(String url);
     /** A load is over; one that was given up leaves the page before it on show. */
-    void onNavigationFinished();
+    void onNavigationFinished(String url);
     void onMainFrameError();
     void onNavigationLifecycle(WebView view,
                                boolean warnIfBridgeMissing,

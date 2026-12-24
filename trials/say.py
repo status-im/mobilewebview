@@ -24,7 +24,9 @@ else:
         ('contentLength) -> {\n', 'contentLength) -> {\n            say("download " + url);\n'),
         ('    public void onNavigationStarted(String url) {\n',
          '    public void onNavigationStarted(String url) {\n        say("start " + url);\n'),
-        (finished, finished + '        say("finish");\n'),
+        (finished, finished + ('        say("finish " + url);\n' if 'String url' in finished else '        say("finish");\n')),
+        *([('        mWaitingUrl = mWebView.getUrl();\n', '        mWaitingUrl = mWebView.getUrl();\n        say("asked " + askedUrl);\n')]
+          if 'mWaitingUrl = mWebView.getUrl();' in text else []),
         ('    public void onProgressChanged(int progress) {\n',
          '    public void onProgressChanged(int progress) {\n        say("progress " + progress);\n'),
         ('    @Override\n    public void onMainFrameError() {', '''    private void say(String what) {

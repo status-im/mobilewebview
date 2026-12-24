@@ -188,14 +188,11 @@ API_AVAILABLE(macos(11.3), ios(14.5))
         runOnMainThread(^{
             MobileWebViewBackend *backend = self.owner;
             if (backend) {
-                // A load that makes way for a newer one leaves the URL to it.
-                if (navigation == self.askedLoad) {
-                    // The page on show may have changed its URL (history.pushState).
-                    if (NSURL *shown = urlOnShow(webView)) {
-                        backend->updateUrlState(QUrl::fromNSURL(shown));
-                    } else {
-                        backend->loadOpenedNothing();
-                    }
+                if (NSURL *shown = urlOnShow(webView)) {
+                    backend->updateUrlState(QUrl::fromNSURL(shown));
+                } else if (navigation == self.askedLoad) {
+                    // An older load of the host leaves the URL to the newer one.
+                    backend->loadOpenedNothing();
                 }
                 backend->setLoadingState(false);
                 backend->setLoadedState(false);

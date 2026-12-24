@@ -17,14 +17,23 @@ live = swap((tests / 'tst_mobilewebview_e2e.mm').read_text(),
             ('#if defined(Q_OS_MACOS) || defined(Q_OS_IOS)', '#if 1'),
             ('QFINDTESTDATA("e2e_bridge_probe.js")', 'QStringLiteral(":/e2e_bridge_probe.js")'),
             # The library shows a file here without running its scripts.
-            ('QStringLiteral("file://") << false << true;', 'QStringLiteral("file://") << false << false;'))
+            ('QStringLiteral("file://") << false << true;', 'QStringLiteral("file://") << false << false;'),
+            # WebView follows the app here, and not the page.
+            ("""location.href = '%1/nothing'").arg(third.origin()));
+
+""", """location.href = '%1/nothing'").arg(third.origin()));
+    waitFor([&]() { return third.requests > 0; }, 1000);
+    QCOMPARE(backend.url(), QUrl(second.origin() + QStringLiteral("/never")));
+    backend.stop();
+
+"""))
 live = live[:live.index('\nQTEST_')]
 functions = functions_of(live)
 # A WebView has a page of its own about an error.
 functions.remove('pageIsStillHeardWhenAnotherCannotBeReached')
 functions.remove('pageIsStillHeardWhenItCannotBeLoadedAgain')
 staying = [name for name in functions if name.startswith(STAYING)]
-assert len(staying) == 7, staying
+assert len(staying) == 8, staying
 if explore:
     # explore.py has put them into the tests.
     staying = [name for name in functions if name.startswith('what')]

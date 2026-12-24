@@ -140,9 +140,12 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
     // Read Grant and PDF of this view (ADR 0007, 0008); a browsing view has neither.
     private final PreviewDocuments mDocuments;
     private final LocalPreview mPreview;
-    // Counts load requests, so a preview that finishes opening after a later
-    // load does not replace it.
+    // Counts loads and stops, so a preview that finishes opening after a later
+    // one stays away.
     private final AtomicInteger mLoadGeneration = new AtomicInteger();
+    // The host's last load, as the host names it, and as WebView does until a page opens.
+    private String mAskedUrl = "";
+    private String mWaitingUrl = null;
 
     // WebView-local px; HitTestResult has no coordinates.
     private float mLastTouchX = 0f;
@@ -412,7 +415,14 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
             if (mWebView == null) return;
             mLoadIssued = true;
             mWebView.loadUrl(url);
+            waitForPage(url);
         });
+    }
+
+    /** To be called once WebView has a load of the host. */
+    private void waitForPage(String askedUrl) {
+        mAskedUrl = askedUrl;
+        mWaitingUrl = mWebView.getUrl();
     }
 
     /** The PDF viewer page's script (pdf_viewer.js); the host sets it once, before any load. */
@@ -458,7 +468,8 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
                 return;
             }
             if (prepared == null) {
-                notifyUrlSettled();
+                mAskedUrl = requestedUrl;
+                notifyPageOnShow();
                 withNativePtr(ptr -> nativeOnNavigationFailed(ptr));
                 return;
             }
@@ -479,6 +490,7 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
                 mRendererRecovery.onLoadUrl();
                 mWebView.loadUrl(prepared.url);
             }
+            waitForPage(requestedUrl);
         });
     }
 
@@ -503,6 +515,7 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
             if (mWebView == null) return;
             mLoadIssued = true;
             mWebView.loadDataWithBaseURL(baseUrl, html, "text/html", "UTF-8", null);
+            waitForPage(baseUrl);
         });
     }
 
@@ -543,6 +556,7 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
     }
 
     public void stop() {
+        mLoadGeneration.incrementAndGet();
         runOnMainThread(() -> {
             if (mWebView != null) {
                 mWebView.stopLoading();
@@ -1113,18 +1127,17 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
     @Override
     public void onProgressChanged(int progress) {
         withNativePtr(ptr -> nativeOnLoadProgressChanged(ptr, progress));
-        // Nothing else tells of a download, or of a page that the user has chosen to stay on.
-        notifyUrlSettled();
+        notifyPageOnShow();
     }
 
-    /** Names the page on show once nothing loads any more: the last load may have opened none. */
-    private void notifyUrlSettled() {
-        if (mWebView == null || mWebView.getProgress() < 100) {
-            return;
-        }
-        final String url = mWebView.getUrl();
-        if (url != null) {
-            withNativePtr(ptr -> nativeOnUrlSettled(ptr, url));
+    /**
+     * A load may open no page: a download, an answer without content, a page the user stays on.
+     * No callback tells that, but WebView names the page on show again instead of the load.
+     */
+    private void notifyPageOnShow() {
+        final String url = mWebView != null ? mWebView.getUrl() : null;
+        if (url != null && !url.equals(mWaitingUrl)) {
+            withNativePtr(ptr -> nativeOnPageOnShow(ptr, mAskedUrl, url));
         }
     }
 
@@ -1162,11 +1175,16 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
             applyRendererPriority();
             withNativePtr(ptr -> nativeOnMediaPlaybackChanged(ptr, false));
         }
+        mWaitingUrl = null;
         withNativePtr(ptr -> nativeOnNavigationStarted(ptr, navUrl));
     }
 
     @Override
-    public void onNavigationFinished() {
+    public void onNavigationFinished(String url) {
+        if (mWaitingUrl != null && mWaitingUrl.equals(url)) {
+            // It may have led to a part of the page on show.
+            mWaitingUrl = null;
+        }
         if (mWebView != null) {
             mDataClearManager.onPageFinished(mWebView);
         }
@@ -1455,7 +1473,7 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
     }
 
     private native void nativeOnNavigationFinished(long nativePtr);
-    private native void nativeOnUrlSettled(long nativePtr, String url);
+    private native void nativeOnPageOnShow(long nativePtr, String askedUrl, String url);
     private native void nativeOnNavigationFailed(long nativePtr);
     private native void nativeOnJavaScriptResult(long nativePtr, String result, String error);
     private native void nativeOnTitleChanged(long nativePtr, String title);

@@ -105,7 +105,7 @@ public:
                                 const QString &token) override;
     void onNavigationStarted(const QString &url);
     void onNavigationFinished();
-    void onUrlSettled(const QString &url);
+    void onPageOnShow(const QString &askedUrl, const QString &url);
     void onNavigationFailed();
     void onTitleChanged(const QString &title);
     void onNavigationStateChanged(bool canGoBack, bool canGoForward);
@@ -158,6 +158,8 @@ private:
     QMutex m_jniMutex;  // Protect JNI calls
 
     std::optional<QRect> m_lastGeometry;
+    // The host's last load, as Java was told; empty after stop().
+    QString m_askedUrl;
     quint64 m_nextClearRequestId = 0;
     QHash<quint64, std::function<void()>> m_pendingClearCompletions;
 };
@@ -577,7 +579,8 @@ void AndroidWebViewPrivate::loadUrlImpl(const QUrl &url)
         return;
     }
 
-    jstring jUrl = env->NewStringUTF(url.toString().toUtf8().constData());
+    m_askedUrl = url.toString();
+    jstring jUrl = env->NewStringUTF(m_askedUrl.toUtf8().constData());
     env->CallVoidMethod(m_webViewObject, m_loadUrlMethod, jUrl);
     env->DeleteLocalRef(jUrl);
 
@@ -598,8 +601,9 @@ void AndroidWebViewPrivate::loadHtmlImpl(const QString &html, const QUrl &baseUr
         return;
     }
 
+    m_askedUrl = baseUrl.toString();
     jstring jHtml = env->NewStringUTF(html.toUtf8().constData());
-    jstring jBaseUrl = env->NewStringUTF(baseUrl.toString().toUtf8().constData());
+    jstring jBaseUrl = env->NewStringUTF(m_askedUrl.toUtf8().constData());
     env->CallVoidMethod(m_webViewObject, m_loadHtmlMethod, jHtml, jBaseUrl);
     env->DeleteLocalRef(jHtml);
     env->DeleteLocalRef(jBaseUrl);
@@ -623,6 +627,7 @@ void AndroidWebViewPrivate::loadFileUrlImpl(const QString &fileUrl, const QStrin
         return;
     }
 
+    m_askedUrl = fileUrl;
     // As the host named them: Java opens a content:// URI by its exact authority.
     jstring jUrl = env->NewStringUTF(fileUrl.toUtf8().constData());
     jstring jReadAccess = env->NewStringUTF(readAccessUrl.toUtf8().constData());
@@ -673,6 +678,7 @@ void AndroidWebViewPrivate::reloadAndBypassCacheImpl()
 
 void AndroidWebViewPrivate::stopImpl()
 {
+    m_askedUrl.clear();
     callSimpleVoidMethod(m_stopMethod);
 }
 
@@ -1339,15 +1345,16 @@ void AndroidWebViewPrivate::onNavigationFinished()
     setLoadProgress(100);
 }
 
-void AndroidWebViewPrivate::onUrlSettled(const QString &url)
+void AndroidWebViewPrivate::onPageOnShow(const QString &askedUrl, const QString &url)
 {
-    const QUrl shown(url);
+    if (!m_askedUrl.isEmpty() && askedUrl != m_askedUrl) {
+        return; // The host's last load is still on its way to WebView.
+    }
     if (url == QLatin1String("about:blank")) {
         // WebView's name for a page of loadHtml().
         loadOpenedNothing();
-    } else if (extractOrigin(shown) == extractOrigin(m_shownUrl)) {
-        // An old WebView may name a load that has not opened yet.
-        updateUrlState(shown);
+    } else {
+        updateUrlState(QUrl(url));
     }
 }
 
@@ -1514,12 +1521,13 @@ Java_org_mobilewebview_MobileWebView_nativeOnNavigationFinished(JNIEnv *, jobjec
 }
 
 JNIEXPORT void JNICALL
-Java_org_mobilewebview_MobileWebView_nativeOnUrlSettled(JNIEnv *env, jobject,
-                                                        jlong nativePtr, jstring url)
+Java_org_mobilewebview_MobileWebView_nativeOnPageOnShow(JNIEnv *env, jobject, jlong nativePtr,
+                                                        jstring askedUrl, jstring url)
 {
+    const QString qAskedUrl = toQString(env, askedUrl);
     const QString qUrl = toQString(env, url);
-    dispatchToBackend(nativePtr, [qUrl](AndroidWebViewPrivate *backend) {
-        backend->onUrlSettled(qUrl);
+    dispatchToBackend(nativePtr, [qAskedUrl, qUrl](AndroidWebViewPrivate *backend) {
+        backend->onPageOnShow(qAskedUrl, qUrl);
     });
 }
 
