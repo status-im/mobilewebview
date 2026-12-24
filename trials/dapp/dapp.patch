@@ -1,3 +1,90 @@
+diff --git a/.github/workflows/live-dapps.yml b/.github/workflows/live-dapps.yml
+new file mode 100644
+index 0000000..238946b
+--- /dev/null
++++ b/.github/workflows/live-dapps.yml
+@@ -0,0 +1,69 @@
++name: Live dApps
++
++# The dApps belong to others, so nobody opens them on every push: a person starts this, or puts the label
++# live-dapps on a pull request.
++on:
++  workflow_dispatch:
++  pull_request:
++    types: [labeled]
++
++permissions:
++  contents: read
++
++concurrency:
++  group: ${{ github.workflow }}-${{ github.ref }}
++
++defaults:
++  run:
++    shell: bash
++
++jobs:
++  live-dapps:
++    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'live-dapps'
++    strategy:
++      fail-fast: false
++      matrix:
++        include:
++          - os: macos-latest
++            arch: clang_64
++            test-app: MobileWebViewTest.app/Contents/MacOS/MobileWebViewTest
++            options: -G Ninja -DCMAKE_OSX_DEPLOYMENT_TARGET=14.4
++          - os: windows-latest
++            arch: win64_msvc2022_64
++            test-app: bin/Release/MobileWebViewTest.exe
++    runs-on: ${{ matrix.os }}
++    timeout-minutes: 30
++
++    steps:
++      - name: Checkout
++        uses: actions/checkout@v4
++
++      # As in ci.yml.
++      - name: Install Qt
++        uses: jurplel/install-qt-action@v4
++        with:
++          version: "6.12.1"
++          aqtsource: git+https://github.com/miurahr/aqtinstall@4c759852b1108cc801d8e24979136b895b5155d4
++          arch: ${{ matrix.arch }}
++          modules: qthttpserver qtwebchannel qtwebsockets
++          cache: true
++
++      - name: Build the test-app
++        run: |
++          cmake -S test-app -B build ${{ matrix.options }} -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
++          cmake --build build --config Release --parallel
++
++      - name: Install uv
++        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
++
++      - name: Open the dApps
++        timeout-minutes: 10
++        run: uv run --directory test-app/e2e pytest --live -m live --app="$PWD/build/${{ matrix.test-app }}" --results="$PWD/e2e-results"
++
++      - name: Keep what the failed scenarios left
++        if: failure()
++        uses: actions/upload-artifact@v4
++        with:
++          name: live-dapps-${{ matrix.os }}
++          path: e2e-results
++          if-no-files-found: ignore
+diff --git a/skills/mobilewebview-test-app/SKILL.md b/skills/mobilewebview-test-app/SKILL.md
+index 22ba739..e23c27c 100644
+--- a/skills/mobilewebview-test-app/SKILL.md
++++ b/skills/mobilewebview-test-app/SKILL.md
+@@ -82,6 +82,7 @@ and `mwv_eval_js` over guessing UI coordinates.
+ | `media` | Media |
+ | `local-files` | Local files (Read Grant, PDF, text) |
+ | `scripts` | Scripts & isolation |
++| `wallet` | Wallet (a dApp asks for an account and a signature) |
+ | `rendering` | Snapshot & Freeze |
+ | `downloads` | Downloads |
+ | `opened-file` | Opened file ("Open with": receipt, in-place read, copy, Web View load) |
 diff --git a/test-app/CMakeLists.txt b/test-app/CMakeLists.txt
 index dce949d..16b05c3 100644
 --- a/test-app/CMakeLists.txt
@@ -27,6 +114,38 @@ index dce949d..16b05c3 100644
          js/isolation_probe_script.js
          js/frame_mark.js
          js/top_mark.js
+diff --git a/test-app/e2e/README.md b/test-app/e2e/README.md
+index b8fcff9..34b6c92 100644
+--- a/test-app/e2e/README.md
++++ b/test-app/e2e/README.md
+@@ -1,7 +1,8 @@
+ # End-to-end scenarios
+ 
+ They drive the test-app through its control API (`test-app/agentcontrol.h`) and expect the same from
+-every engine. Nothing here needs the internet: the pages come from the app itself (`test-app/testsite.h`).
++every engine. The pages come from the app itself (`test-app/testsite.h`), so nothing here needs the
++internet, except for the scenarios marked `live`.
+ 
+ ## Running
+ 
+@@ -17,11 +18,17 @@ uv run --directory test-app/e2e pytest --app="$PWD/build/macos/MobileWebViewTest
+   screen, move the mouse, type, make a sound and end processes, so give it only on a machine that nobody
+   uses, such as a CI runner.
+ - Without `--desktop` the app stays silent, starts in the background and leaves your keyboard alone.
++- `--live` adds the scenarios marked `live`, `-m live` runs only those. They open dApps of others, so one can
++  fail because its site has changed. They connect an account whose key everybody knows, and make no account
++  on a site.
+ 
+ One app serves all scenarios, and each opens its screen anew. After a failure the app starts again, and
+ `results/<scenario>/` has the state of the app, the signals of its views and a picture of its window.
+ The log of the app is `results/app.log`.
+ 
++CI runs them all but the `live` ones on every pull request. For those start the workflow "Live dApps", or put
++the label `live-dapps` on the pull request.
++
+ ## Writing one
+ 
+ - Say what a person or the app sees. A check for one engine only belongs to
 diff --git a/test-app/e2e/conftest.py b/test-app/e2e/conftest.py
 index 730176d..cd70dce 100644
 --- a/test-app/e2e/conftest.py
@@ -63,22 +182,35 @@ index 86cb418..94fc5a6 100644
  ]
 diff --git a/test-app/e2e/test_wallet.py b/test-app/e2e/test_wallet.py
 new file mode 100644
-index 0000000..d5efbc5
+index 0000000..ee9dd4a
 --- /dev/null
 +++ b/test-app/e2e/test_wallet.py
-@@ -0,0 +1,37 @@
+@@ -0,0 +1,85 @@
 +"""dApps and the wallet of the app: on a page of the app, and with --live on sites of others."""
 +
 +from typing import Any
 +
++import pytest
 +from testapp import App, wait_until
 +
 +HELLO = "0x68656c6c6f"
++# What the test dApp of MetaMask wants signed.
++EXAMPLE = "0x" + b"Example `personal_sign` message".hex()
 +
 +
 +def asked(app: App, method: str) -> dict[str, Any]:
-+    """The request of this method that the person has to answer next."""
-+    return wait_until(lambda: [r for r in app.screen["requests"][:1] if r["method"] == method], f"a request {method}")[0]
++    """The request that the person has to answer next, once it is of this method."""
++
++    def next_one() -> list[dict[str, Any]]:
++        return [request for request in app.screen["requests"][:1] if request["method"] == method]
++
++    return wait_until(next_one, f"a request {method}")[0]
++
++
++def press(app: App, button: str) -> None:
++    """Clicks a button as soon as the dApp has made it ready."""
++    wait_until(lambda: app.js(f"document.getElementById('{button}')?.disabled === false"), f"the button {button}")
++    app.click(button)
 +
 +
 +def expect_text(app: App, element: str, text: str) -> None:
@@ -90,20 +222,55 @@ index 0000000..d5efbc5
 +    account = app.screen["account"]
 +    expect_text(app, "wallet", "Test wallet")
 +
-+    app.click("connect")
++    press(app, "connect")
 +    assert asked(app, "eth_requestAccounts")["site"] == app.site
 +    app.invoke("approve")
 +    expect_text(app, "account", account)
 +
-+    app.click("sign")
++    press(app, "sign")
 +    assert asked(app, "personal_sign")["params"] == [HELLO, account]
 +    app.invoke("reject")
 +    expect_text(app, "signature", "error 4001")
 +
-+    app.click("sign")
++    press(app, "sign")
 +    asked(app, "personal_sign")
 +    app.invoke("approve")
 +    expect_text(app, "signature", app.screen["signatures"][HELLO])
++
++
++@pytest.mark.live
++def test_dapp_of_metamask_accepts_the_signature(app: App) -> None:
++    """It is made for tests of wallets, and finds out by itself who has signed."""
++    app.open("wallet")
++    account = app.screen["account"]
++    app.set(isMetaMask=True)
++    app.go("https://metamask.github.io/test-dapp/")
++
++    press(app, "connectButton")
++    assert asked(app, "eth_requestAccounts")["site"] == "https://metamask.github.io"
++    app.invoke("approve")
++    expect_text(app, "accounts", account)
++
++    press(app, "personalSign")
++    assert asked(app, "personal_sign")["params"][:2] == [EXAMPLE, account]
++    app.invoke("approve")
++    expect_text(app, "personalSignResult", app.screen["signatures"][EXAMPLE])
++
++    press(app, "personalSignVerify")
++    expect_text(app, "personalSignVerifySigUtilResult", account)
++
++
++@pytest.mark.live
++def test_infura_asks_the_wallet_to_sign_in(app: App) -> None:
++    """Infura signs in over a Snap, which MetaMask alone has. The person refuses, so no account is made."""
++    app.open("wallet")
++    app.set(isMetaMask=True)
++    app.go("https://app.infura.io/login")
++
++    press(app, "mm-auth-button")
++    assert asked(app, "wallet_requestSnaps")["site"] == "https://app.infura.io"
++    app.invoke("reject")
++    wait_until(lambda: "The person has refused" in app.js("document.body.innerText"), "the refusal on the page")
 diff --git a/test-app/js/wallet.js b/test-app/js/wallet.js
 new file mode 100644
 index 0000000..000359d
@@ -176,10 +343,10 @@ index 068d7d4..35d51fe 100644
              title: "Snapshot & Freeze",
 diff --git a/test-app/qml/screens/WalletScreen.qml b/test-app/qml/screens/WalletScreen.qml
 new file mode 100644
-index 0000000..475b578
+index 0000000..9e2a4e3
 --- /dev/null
 +++ b/test-app/qml/screens/WalletScreen.qml
-@@ -0,0 +1,140 @@
+@@ -0,0 +1,145 @@
 +import QtQuick
 +import QtQuick.Controls
 +import QtQuick.Layouts
@@ -209,8 +376,11 @@ index 0000000..475b578
 +
 +    // Some dApps speak to MetaMask only. The next page gets the new name.
 +    property bool isMetaMask: false
-+    // What waits for the person: {id, method, params, site}.
++    // What a person decides on. The wallet answers the rest by itself.
++    readonly property var forThePerson: ["eth_requestAccounts", "personal_sign", "wallet_requestSnaps"]
++    // {id, method, params, site} of what waits for the person.
 +    property var requests: []
++    readonly property var unsupported: ({ code: 4200, message: "This wallet cannot do that" })
 +    property var connectedSites: []
 +
 +    readonly property var agentActions: ({
@@ -255,8 +425,10 @@ index 0000000..475b578
 +            }
 +            if (request.method in known)
 +                wallet.answered(JSON.stringify({ id: request.id, result: known[request.method] }))
-+            else
++            else if (root.forThePerson.includes(request.method))
 +                root.requests = root.requests.concat([request])
++            else
++                wallet.answered(JSON.stringify({ id: request.id, error: root.unsupported }))
 +        }
 +    }
 +
@@ -269,7 +441,7 @@ index 0000000..475b578
 +        } else if (request.method === "personal_sign" && signature) {
 +            root.answer({ result: signature })
 +        } else {
-+            root.answer({ error: { code: 4200, message: "This wallet cannot do that" } })
++            root.answer({ error: root.unsupported })
 +        }
 +    }
 +

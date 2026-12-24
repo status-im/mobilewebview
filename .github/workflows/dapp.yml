@@ -71,10 +71,10 @@ jobs:
         run: |
           uv run --directory test-app/e2e pytest -v test_screens.py test_scripts.py test_messages.py test_wallet.py --app="$PWD/${{ matrix.program }}" --results="$PWD/results/own" || echo "TOTAL own page FAILED"
           bad=0
-          for i in $(seq 20); do
+          for i in $(seq 5); do
             uv run --directory test-app/e2e pytest -q test_wallet.py --app="$PWD/${{ matrix.program }}" --results="$PWD/results/again-$i" > out.txt 2>&1 || { bad=$((bad + 1)); tail -40 out.txt; }
           done
-          echo "TOTAL own page, $bad bad of 20 more runs"
+          echo "TOTAL own page, $bad bad of 5 more runs"
       - name: A look at sites of others
         if: hashFiles('harness/trials/dapp/test_look.py') != ''
         working-directory: code
@@ -85,7 +85,10 @@ jobs:
       - name: On sites of others
         working-directory: code
         run: |
-          uv run --directory test-app/e2e pytest -v --live -m live --app="$PWD/${{ matrix.program }}" --results="$PWD/results/live" || echo "TOTAL live FAILED"
+          for i in 1 2 3; do
+            uv run --directory test-app/e2e pytest -v --live -m live --app="$PWD/${{ matrix.program }}" --results="$PWD/results/live-$i" || echo "TOTAL live FAILED"
+            sleep 20
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
