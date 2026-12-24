@@ -45,6 +45,11 @@ jobs:
             arch: win64_msvc2022_64
             options: -DMOBILEWEBVIEW_STATIC_LIB=ON
             program: build/bin/Release/MobileWebViewTest.exe
+          - os: macos-latest
+            part: 1
+            arch: clang_64
+            options: -G Ninja -DCMAKE_OSX_DEPLOYMENT_TARGET=14.4
+            program: build/MobileWebViewTest.app/Contents/MacOS/MobileWebViewTest
     runs-on: ${{ matrix.os }}
     timeout-minutes: 110
 
@@ -85,3 +90,55 @@ jobs:
         with:
           name: results-${{ matrix.os }}-${{ matrix.part }}
           path: results
+
+  stall:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6, 7, 8]
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          aqtsource: ${{ env.AQT_SOURCE }}
+          arch: win64_msvc2022_64
+          modules: qthttpserver qtwebchannel qtwebsockets
+          cache: true
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: |
+          cmake -S test-app -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+          cmake --build build --config Release --parallel
+      - name: Restart while Windows updates its antivirus
+        run: |
+          end=$((SECONDS + 480)); i=0; bad=0
+          while [ $SECONDS -lt $end ]; do
+            i=$((i + 1))
+            uv run --directory test-app/e2e pytest --desktop -q --durations=2 -k outlives --app="$PWD/build/bin/Release/MobileWebViewTest.exe" --results="$PWD/results/$i" > out.txt 2>&1 || { bad=$((bad + 1)); tail -40 out.txt; }
+            grep -a "call " out.txt | awk -v at="$(date -u +%H:%M:%S)" '$1 + 0 > 10 {print "LONG " at " " $0}'
+          done
+          echo "TOTAL $bad bad of $i runs of the scenario"
+
+  broken:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          aqtsource: ${{ env.AQT_SOURCE }}
+          arch: win64_msvc2022_64
+          modules: qthttpserver qtwebchannel qtwebsockets
+          cache: true
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: |
+          sed -i 's/put_IsInPrivateModeEnabled(profile.offTheRecord)/put_IsInPrivateModeEnabled(TRUE)/' mobilewebview/src/windows/webview2view.cpp
+          git diff --stat
+          cmake -S test-app -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+          cmake --build build --config Release --parallel
+      - name: The scenario has to fail
+        run: |
+          uv run --directory test-app/e2e pytest --desktop --durations=4 -k outlives --app="$PWD/build/bin/Release/MobileWebViewTest.exe" --results="$PWD/results" || echo "TOTAL it failed, as it should"

@@ -28,17 +28,24 @@ def test_sites_of_one_profile_share_nothing(app: App) -> None:
 
 @pytest.mark.parametrize(("screen", "field"), [("cookies", "cookie"), ("localstorage", "ls")])
 def test_data_outlives_the_app(app: App, launcher: Launcher, screen: str, field: str) -> None:
-    value = f"written-{time.time_ns()}"
-    app.open(screen)
-    app.set(value=value)
-    app.invoke("write")
-    wait_until(lambda: app.screen["probe"], "the page to write")
+    def ask(app: App, action: str) -> dict[str, str]:
+        app.invoke(action)
+        return wait_until(lambda: app.screen["probe"], f"the page to {action}")
 
-    app = launcher.restart()
-    app.open(screen)
-    app.invoke("read")
-    wait_until(lambda: app.screen["probe"], "the page to read")
-    assert app.screen["probe"] == {field: value}
+    for _ in range(4):
+        value = f"written-{time.time_ns()}"
+        app.open(screen)
+        app.set(value=value)
+        ask(app, "write")
+
+        quit_at = time.monotonic()
+        app = launcher.restart()
+        app.open(screen)
+        read = ask(app, "read")
+        # After ten seconds WebView2 gives up saving: a restart on a machine that stalls proves nothing.
+        if time.monotonic() - quit_at < 10:
+            break
+    assert read == {field: value}
 
 
 def kept(app: App) -> dict[str, bool]:

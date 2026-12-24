@@ -114,6 +114,8 @@ the view and the running Downloads with it, and the next load makes a new view.
   the user can go on), the question before another program opens, zoom by a pinch
   and the rule when a page may play sound without a click. The text size that the
   user sets in Windows is not followed.
+- A program that ends gives the engine ten seconds to write the newest cookies. On a
+  machine that stalls for longer they are lost.
 - A held Download already receives: until the host answers, the bytes lie in a
   temporary file in the data folder, for an incognito view too.
 - `clearSiteData()` clears the host of the page and the cookies it is sent; other
