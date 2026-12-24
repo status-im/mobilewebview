@@ -27,6 +27,7 @@ struct Shared
     ComPtr<ICoreWebView2Environment10> environment;
     std::vector<Ready> waiting;
     QStringList foldersToRemove;
+    QStringList freePrivateProfiles;
 };
 
 Shared &shared()
@@ -74,8 +75,9 @@ void useEnvironment(ICoreWebView2Environment10 *environment)
     // The engine ends a while after its last view.
     EventRegistrationToken token = {};
     environment->add_BrowserProcessExited(Callback<ICoreWebView2BrowserProcessExitedEventHandler>(
-        [](ICoreWebView2Environment *, ICoreWebView2BrowserProcessExitedEventArgs *) -> HRESULT {
+        [environment](ICoreWebView2Environment *, ICoreWebView2BrowserProcessExitedEventArgs *) -> HRESULT {
             removeFolders();
+            WebView2Runtime::dropEnvironment(environment);
             return S_OK;
         }).Get(), &token);
 }
@@ -140,9 +142,17 @@ QString waitingDownloadsFolder()
     return ownFolder() + QStringLiteral("/Downloads");
 }
 
-QString newPrivateProfile()
+std::shared_ptr<QString> privateProfile()
 {
-    return kPrivatePrefix + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    QStringList &free = shared().freePrivateProfiles;
+    const std::shared_ptr<QString> name(
+        new QString(free.isEmpty() ? kPrivatePrefix + QUuid::createUuid().toString(QUuid::WithoutBraces) : free.takeLast()),
+        [](QString *used) {
+            shared().freePrivateProfiles.append(*used);
+            delete used;
+        });
+    shared().foldersToRemove.removeIf([&name](const QString &folder) { return folder.endsWith(*name); }); // in use again
+    return name;
 }
 
 void removeAfterEngine(const QString &folder)

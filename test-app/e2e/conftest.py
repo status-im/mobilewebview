@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -53,6 +54,7 @@ def launcher(request: pytest.FixtureRequest) -> Iterator[Launcher]:
 def app(launcher: Launcher, request: pytest.FixtureRequest) -> Iterator[App]:
     """The test-app on its home screen."""
     scenario = request.node
+    shutil.rmtree(folder_of(launcher, scenario.name), ignore_errors=True)
     if scenario.get_closest_marker("desktop") and not request.config.getoption("--desktop"):
         pytest.skip("needs --desktop")
     app = launcher.app()
@@ -87,14 +89,20 @@ def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo[None]) ->
     return report
 
 
+def folder_of(launcher: Launcher, scenario: str) -> Path:
+    return launcher.results / re.sub(r"\W+", "-", scenario)
+
+
 def describe_failure(launcher: Launcher, scenario: str, with_screen: bool) -> None:
     """Leaves the state, the journal of the views and pictures in a folder of the scenario."""
-    folder = launcher.results / re.sub(r"\W+", "-", scenario)
+    folder = folder_of(launcher, scenario)
     folder.mkdir(exist_ok=True)
     try:
         if with_screen:
             picture_of_screen().save(folder / "screen.png")
-        app = launcher.app()
+        app = launcher.running
+        if app is None:
+            return
         (folder / "state.json").write_text(json.dumps(app.state(), indent=2), encoding="utf-8")
         (folder / "events.txt").write_text("\n".join(app.events()), encoding="utf-8")
         (folder / "requests.json").write_text(json.dumps(app.requests(""), indent=2), encoding="utf-8")

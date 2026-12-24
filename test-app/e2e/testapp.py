@@ -269,6 +269,10 @@ class Launcher:
         self._in_foreground = in_foreground
         self._app: App | None = None
 
+    @property
+    def running(self) -> App | None:
+        return self._app
+
     def app(self) -> App:
         """The running app. If it has died, the caller learns of it, and the next one gets a new app."""
         app, self._app = self._app, None

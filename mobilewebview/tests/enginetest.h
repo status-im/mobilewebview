@@ -60,8 +60,8 @@ private:
 
 namespace EngineTesting {
 
-// The first view of a program can take seconds.
-constexpr int kTimeoutMs = 30000;
+// The first view on a machine can take 20 s and more.
+constexpr int kTimeoutMs = 60000;
 
 /// Shows the view in a window, which is where it gets its native view.
 void attachToWindow(MobileWebViewBackend &backend, QQuickWindow &window);

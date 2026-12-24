@@ -41,15 +41,21 @@ A partition is a WebView2 profile named by the UUIDv5 of `storageName`, the one
 that Apple platforms use too. An incognito view is an InPrivate view with a random
 profile name of its own, since InPrivate views of one name share their data. The
 engine makes a folder for such a profile all the same. The library removes it when
-the browser process ends, which is seconds after the last view of the program, or
+the browser process ends, which is seconds after the last profile has closed, or
 at the next start of the engine.
 
-**A Storage Profile stays open** for ten seconds after its last view. The engine closes
-a profile with its last view and writes the newest cookies to the disk only then: a view
-that opens it again at once would miss them. So an empty view, which comes up before the
-first one of the host and is never shown, keeps the profile open. It costs one process
-more for each Storage Profile in use, with some 20 MB of its own. An incognito profile
-has none.
+**A Storage Profile stays open** for 35 seconds after its last view. The engine writes
+new cookies to the disk every 30 seconds and when it closes a profile, which it does with
+the last view: a view that opens the profile again at once would miss the newest. So an
+empty view, which comes up before the first one of the host and is never shown, keeps the
+profile open. It costs one process more for each Storage Profile in use, with some 20 MB
+of its own. Session cookies stay as long.
+
+**An incognito profile** closes with its view, and all that it kept goes. After the same
+35 seconds another incognito view gets its name, so there are only as many as were in use
+at a time. With a new name for each view the engine would hold 4 MB for every closed one.
+And if it deletes the profile of a closed view, the page of the next one has to wait: over
+3 s one time in ten, and up to a minute.
 
 **What a browser does by itself is shut** before the first load: SmartScreen, crash
 reports, autofill, password saving, browser and zoom keys, swipe navigation, the
@@ -123,8 +129,4 @@ the view and the running Downloads with it, and the next load makes a new view.
 - QML shortcuts do not fire while the page has the keyboard, as on macOS.
 - The first view of a program takes longest, since it starts the browser process: 2 s
   were usual on a CI machine, and 23 s the most on one that had never run the engine.
-  A next one takes some 0.1 s, an incognito one 0.2 to 0.7 s.
-- A page in a new incognito view waits while the engine deletes the profile of one that
-  was just closed: on the CI machines it took 3 to 4 s in place of 0.3 to 1, and a
-  minute once in some 400 times. Without the deletion each closed view would leave 4 MB
-  in the memory of the engine.
+  A next one takes some 0.1 s, an incognito one 0.2 s, or up to 1 s if its profile is new.

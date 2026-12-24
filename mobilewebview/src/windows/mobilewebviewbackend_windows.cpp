@@ -196,9 +196,10 @@ bool WindowsWebViewPrivate::initNativeView()
     m_profile = {};
     if (m_offTheRecord) {
         // Views with one name would share their data.
-        m_profile.name = WebView2Runtime::newPrivateProfile();
+        const std::shared_ptr<QString> name = WebView2Runtime::privateProfile();
+        m_profile.name = *name;
+        m_profile.lease = name;
         m_profile.offTheRecord = true;
-        m_profile.endsWithView = true;
     } else if (!m_storageName.isEmpty()) {
         m_profile.name = storageProfileIdentifier(m_storageName).toString(QUuid::WithoutBraces);
     }
@@ -660,9 +661,7 @@ void WindowsWebViewPrivate::startDownloadImpl(quint64 id, const QUrl &url, const
     });
     whenReady([this, id, url, path, started](Page &page) {
         started->give(S_OK);
-        WebView2Profile profile = m_profile;
-        profile.endsWithView = false;
-        page.downloads.fetch(id, url, path, profile, m_httpUserAgent);
+        page.downloads.fetch(id, url, path, m_profile, m_httpUserAgent);
     });
 }
 

@@ -99,6 +99,8 @@ def test_link_of_a_page_is_saved(app: App, link: str, mode: str) -> None:
 
     download = wait_for(app, "Completed")
     assert (download["suggestedFileName"], content(download)) == LINKS[link]
+    # A second one for the same click would come a little later.
+    time.sleep(1)
     assert len(app.screen["downloads"]) == 1
 
 

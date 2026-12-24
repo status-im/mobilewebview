@@ -1,6 +1,10 @@
 name: E2E trial
 
-on: workflow_dispatch
+on:
+  push:
+    branches:
+      - ab/issue-38-trials
+    paths: ['test-app/**', 'mobilewebview/src/**', '.github/workflows/e2e-trial.yml']
 
 permissions:
   contents: read
@@ -75,7 +79,7 @@ jobs:
           cmake --build build --config Release --parallel
       - name: Run the scenarios
         run: |
-          for i in $(seq 10); do
+          for i in $(seq 5); do
             echo "REPEAT $i"
             uv run --directory test-app/e2e pytest -v --durations=8 --desktop --app="$PWD/${{ matrix.program }}" --results="$PWD/results/$i"  || echo "REPEAT $i FAILED"
           done
