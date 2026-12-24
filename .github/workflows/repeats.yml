@@ -21,19 +21,11 @@ env:
   AQT_SOURCE: git+https://github.com/miurahr/aqtinstall@4c759852b1108cc801d8e24979136b895b5155d4
 
 jobs:
-  flakes:
+  timing:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {library: fixed, part: 1}
-          - {library: fixed, part: 2}
-          - {library: fixed, part: 3}
-          - {library: fixed, part: 4}
-          - {library: base, part: 1}
-          - {library: base, part: 2}
-          - {library: base, part: 3}
-          - {library: base, part: 4}
+        part: [1, 2]
     runs-on: windows-latest
     timeout-minutes: 75
     env:
@@ -48,8 +40,9 @@ jobs:
           modules: qthttpserver qtwebchannel qtwebsockets
           cache: true
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - run: git apply --ignore-whitespace trials/repeats/${{ matrix.library }}.patch
       - run: |
+          git apply --ignore-whitespace trials/repeats/fixed.patch
+          git apply --ignore-whitespace trials/repeats/timing.patch
           cmake -S test-app -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
           cmake --build build --config Release --parallel
       - name: Repeat
@@ -57,5 +50,89 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: stalls-${{ matrix.library }}-${{ matrix.part }}
+          name: timing-${{ matrix.part }}
+          path: results
+
+  pool:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    env:
+      LIMIT: 900
+      MOBILEWEBVIEW_ENGINE_REQUIRED: 1
+      QT_FORCE_STDERR_LOGGING: 1
+      QTEST_FUNCTION_TIMEOUT: 1200000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          aqtsource: ${{ env.AQT_SOURCE }}
+          arch: win64_msvc2022_64
+          modules: qthttpserver qtwebchannel qtwebsockets
+          cache: true
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: |
+          git apply --ignore-whitespace trials/repeats/pool.patch
+          cp trials/repeats/tst_private_probe.cpp trials/repeats/tst_private_pool.cpp mobilewebview/tests/
+          sed -i 's/tst_windows_first_view/tst_windows_first_view tst_private_probe tst_private_pool/' mobilewebview/tests/CMakeLists.txt
+          cmake -S test-app -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+          cmake --build build --config Release --parallel --target MobileWebViewTest tst_windows_data tst_windows_processes tst_private_probe tst_private_pool
+      - name: What is left in a profile that is taken again
+        run: |
+          for part in 1 2; do
+            POOL_AGE_MS=0 timeout 1200 build/bin/Release/tst_private_pool.exe > pool.txt 2>&1 || true
+            grep -a "POOL\|FAIL\|Totals" pool.txt || true
+            echo "NAMES $(grep -ao "otr-[0-9a-f]*-[0-9a-f-]*" pool.txt | sort | uniq -c | awk '{print $1}' | tr '\n' ' ')"
+          done
+      - name: The tests of the data and of lost processes
+        run: |
+          build/bin/Release/tst_windows_data.exe 2>&1 | grep -a "PASS\|FAIL\|Totals" || true
+          build/bin/Release/tst_windows_processes.exe 2>&1 | grep -a "PASS\|FAIL\|Totals" || true
+      - name: Private pages while another one closes
+        run: |
+          export PAGE="$PWD/test-app/web/storage_profile_test.html"
+          timeout 900 build/bin/Release/tst_private_probe.exe 2>&1 | grep -a "PRIVATE\|FAIL\|Totals" || true
+      - name: Memory
+        run: uv run --directory test-app/e2e python "$PWD/trials/repeats/private_memory.py" "$PWD/build/bin/Release/MobileWebViewTest.exe" "$PWD/results/memory" 200 || true
+      - name: Repeat
+        run: uv run --directory test-app/e2e python "$PWD/trials/repeats/flakes.py" cookies "$PWD/build/bin/Release/MobileWebViewTest.exe" "$PWD/results" 12
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pool-${{ matrix.os }}
+          path: results
+
+  poolcookies:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
+    runs-on: windows-latest
+    timeout-minutes: 75
+    env:
+      LIMIT: 900
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          aqtsource: ${{ env.AQT_SOURCE }}
+          arch: win64_msvc2022_64
+          modules: qthttpserver qtwebchannel qtwebsockets
+          cache: true
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: |
+          git apply --ignore-whitespace trials/repeats/pool.patch
+          cmake -S test-app -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+          cmake --build build --config Release --parallel
+      - name: Repeat
+        run: uv run --directory test-app/e2e python "$PWD/trials/repeats/flakes.py" cookies "$PWD/build/bin/Release/MobileWebViewTest.exe" "$PWD/results" 35
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: poolcookies-${{ matrix.part }}
           path: results

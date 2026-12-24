@@ -1,0 +1,161 @@
+diff --git a/mobilewebview/src/windows/mobilewebviewbackend_windows.cpp b/mobilewebview/src/windows/mobilewebviewbackend_windows.cpp
+index c05042e..d0cd0f3 100644
+--- a/mobilewebview/src/windows/mobilewebviewbackend_windows.cpp
++++ b/mobilewebview/src/windows/mobilewebviewbackend_windows.cpp
+@@ -196,7 +196,9 @@ bool WindowsWebViewPrivate::initNativeView()
+     m_profile = {};
+     if (m_offTheRecord) {
+         // Views with one name would share their data.
+-        m_profile.name = WebView2Runtime::newPrivateProfile();
++        const auto name = WebView2Runtime::privateProfile();
++        m_profile.name = *name;
++        m_profile.lease = name;
+         m_profile.offTheRecord = true;
+         m_profile.endsWithView = true;
+     } else if (!m_storageName.isEmpty()) {
+@@ -290,6 +292,14 @@ void WindowsWebViewPrivate::connectView()
+     });
+     on(web, &ICoreWebView2::add_ProcessFailed, m_guard, [this](ICoreWebView2ProcessFailedEventArgs *args) {
+         const auto kind = valueOf(args, &ICoreWebView2ProcessFailedEventArgs::get_ProcessFailedKind);
++        Microsoft::WRL::ComPtr<ICoreWebView2ProcessFailedEventArgs2> more;
++        if (SUCCEEDED(args->QueryInterface(IID_PPV_ARGS(&more)))) {
++            COREWEBVIEW2_PROCESS_FAILED_REASON reason = {};
++            int code = 0;
++            more->get_Reason(&reason);
++            more->get_ExitCode(&code);
++            qWarning("PROCESS FAILED kind %d reason %d code 0x%08x", int(kind), int(reason), unsigned(code));
++        }
+         m_guard.post([this, kind]() { onProcessFailed(kind); });
+     });
+ }
+diff --git a/mobilewebview/src/windows/webview2runtime.cpp b/mobilewebview/src/windows/webview2runtime.cpp
+index 25d599b..5b23f71 100644
+--- a/mobilewebview/src/windows/webview2runtime.cpp
++++ b/mobilewebview/src/windows/webview2runtime.cpp
+@@ -140,9 +140,18 @@ QString waitingDownloadsFolder()
+     return ownFolder() + QStringLiteral("/Downloads");
+ }
+ 
+-QString newPrivateProfile()
++std::shared_ptr<QString> privateProfile()
+ {
+-    return kPrivatePrefix + QUuid::createUuid().toString(QUuid::WithoutBraces);
++    static const QString program = QUuid::createUuid().toString(QUuid::WithoutBraces);
++    static QStringList free;
++    static int count = 0;
++    const QString name = free.isEmpty() ? QStringLiteral("%1%2-%3").arg(kPrivatePrefix, program).arg(++count) : free.takeFirst();
++    // Its folder is in use again.
++    shared().foldersToRemove.removeIf([&name](const QString &folder) { return QDir(folder).dirName().endsWith(name); });
++    return {new QString(name), [](QString *name) {
++                free.append(*name);
++                delete name;
++            }};
+ }
+ 
+ void removeAfterEngine(const QString &folder)
+diff --git a/mobilewebview/src/windows/webview2runtime.h b/mobilewebview/src/windows/webview2runtime.h
+index 2032ad3..168376e 100644
+--- a/mobilewebview/src/windows/webview2runtime.h
++++ b/mobilewebview/src/windows/webview2runtime.h
+@@ -5,6 +5,7 @@
+ #include <QString>
+ 
+ #include <functional>
++#include <memory>
+ 
+ /// The WebView2 Runtime on this machine, and the environment that all views of
+ /// the process share. GUI thread only.
+@@ -20,8 +21,8 @@ QString dataFolder();
+ /// Holds what arrives of a download until the host says where it goes.
+ QString waitingDownloadsFolder();
+ 
+-/// A name for the profile of one private view.
+-QString newPrivateProfile();
++/// A name for the profile of one private view. It is given again once nothing holds it.
++std::shared_ptr<QString> privateProfile();
+ 
+ /// Removes the folder of a private profile as soon as the engine has let it go.
+ void removeAfterEngine(const QString &folder);
+diff --git a/mobilewebview/src/windows/webview2view.cpp b/mobilewebview/src/windows/webview2view.cpp
+index bc1368b..910c4b1 100644
+--- a/mobilewebview/src/windows/webview2view.cpp
++++ b/mobilewebview/src/windows/webview2view.cpp
+@@ -6,6 +6,7 @@
+ #include <QCoreApplication>
+ #include <QDir>
+ #include <QHash>
++#include <QElapsedTimer>
+ #include <QTimer>
+ 
+ #include <map>
+@@ -160,10 +161,21 @@ std::shared_ptr<Keeper> keeperOf(ICoreWebView2Environment10 *environment, const
+         keeper = std::make_shared<Keeper>();
+         keeper->environment = environment;
+         keepers[profile.name] = keeper;
+-        createInEnvironment(environment, profile, onEventLoop([asked = std::weak_ptr<Keeper>(keeper)](
++        QElapsedTimer since;
++        since.start();
++        createInEnvironment(environment, profile, onEventLoop([since, asked = std::weak_ptr<Keeper>(keeper)](
+                                                                   HRESULT, const std::shared_ptr<WebView2View> &view) {
+             if (const auto keeper = asked.lock())
+                 keeper->view = view;
++            qWarning("KEEPER READY after %lld ms", since.elapsed());
++            if (view && qEnvironmentVariableIsSet("KEEPER_LOW"))
++                view->web->put_MemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW);
++            if (view && qEnvironmentVariableIsSet("KEEPER_SUSPEND")) {
++                view->web->TrySuspend(Callback<ICoreWebView2TrySuspendCompletedHandler>([](HRESULT code, BOOL done) -> HRESULT {
++                    qWarning("KEEPER READY after suspending 0x%08x %d", unsigned(code), int(done));
++                    return S_OK;
++                }).Get());
++            }
+         }));
+     }
+     return keeper;
+@@ -171,13 +183,20 @@ std::shared_ptr<Keeper> keeperOf(ICoreWebView2Environment10 *environment, const
+ 
+ void createOnce(const WebView2Profile &profile, Ready ready)
+ {
++    QElapsedTimer asked;
++    asked.start();
++    ready = [asked, ready, name = profile.name](HRESULT code, std::shared_ptr<WebView2View> view) {
++        qWarning("VIEW READY after %lld ms, profile '%s'", asked.elapsed(), qPrintable(name));
++        ready(code, view);
++    };
+     WebView2Runtime::withEnvironment(
+         [profile, ready = onEventLoop(std::move(ready))](HRESULT code, ICoreWebView2Environment10 *environment) {
+             if (!environment) {
+                 ready(FAILED(code) ? code : E_FAIL, nullptr);
+                 return;
+             }
+-            const auto keeper = keeperOf(environment, profile); // is there before the view
++            // is there before the view
++            const std::shared_ptr<void> keeper = profile.offTheRecord ? profile.lease : std::shared_ptr<void>(keeperOf(environment, profile));
+             createInEnvironment(environment, profile, [ready, keeper, used = ComPtr<ICoreWebView2Environment10>(environment)](
+                                                           HRESULT code, const std::shared_ptr<WebView2View> &view) {
+                 if (FAILED(code))
+@@ -197,11 +216,11 @@ WebView2View::~WebView2View()
+     if (!endingFolder.isEmpty()) {
+         // Delete() frees its memory, but leaves the folder of the last view.
+         WebView2Runtime::removeAfterEngine(endingFolder);
+-        profile->Delete();
+     }
+     controller->Close();
++    static const int privateAge = qEnvironmentVariable("POOL_AGE_MS", QStringLiteral("10000")).toInt();
+     if (keeper && QCoreApplication::instance())
+-        dropLater(std::move(keeper), kProfileLifeMs);
++        dropLater(std::move(keeper), endingFolder.isEmpty() ? kProfileLifeMs : privateAge);
+ }
+ 
+ void closeLater(const std::shared_ptr<WebView2View> &view)
+diff --git a/mobilewebview/src/windows/webview2view.h b/mobilewebview/src/windows/webview2view.h
+index ac4f854..489ffc0 100644
+--- a/mobilewebview/src/windows/webview2view.h
++++ b/mobilewebview/src/windows/webview2view.h
+@@ -13,6 +13,7 @@ struct WebView2Profile
+     QString name; // empty for the default one
+     bool offTheRecord = false;
+     bool endsWithView = false; // its folder goes too
++    std::shared_ptr<void> lease; // of the name of a private one
+ };
+ 
+ /// A WebView2 with the interfaces this library uses. Closes with the object.

@@ -1,0 +1,13 @@
+diff --git a/test-app/web/storage_profile_test.html b/test-app/web/storage_profile_test.html
+index 9861905..617d234 100644
+--- a/test-app/web/storage_profile_test.html
++++ b/test-app/web/storage_profile_test.html
+@@ -100,6 +100,8 @@
+       renderEntries(document.getElementById("cookieList"), readCookies());
+     }
+ 
++    var t0 = performance.now(), count = localStorage.length, t1 = performance.now(), text = document.cookie, t2 = performance.now();
++    document.title = "localStorage " + Math.round(t1 - t0) + " cookie " + Math.round(t2 - t1);
+     updateDisplay();
+     // Self-refresh: QML probes run in an isolated content world and cannot call
+     // page-world functions, so we poll the shared per-origin storage instead.

@@ -1,6 +1,7 @@
 """Does one thing with the test-app over and over, and says how often it went wrong."""
 
 import os
+import re
 import shutil
 import sys
 import time
@@ -66,6 +67,11 @@ print("\n".join(line for line in log if "PROCESS FAILED" in line))
 waits = sorted(int(line.split()[-2]) for line in log if "HOLDER READY" in line)
 if waits:
     print(f"TOTAL waits for a holder: {len(waits)}, median {waits[len(waits) // 2]} ms, longest {waits[-5:]} ms")
+calls = [(int(m[1]), int(m[2]), m[0]) for line in log if (m := re.search(r'title = "localStorage (\d+) cookie (\d+)"', line))]
+print(f"TOTAL calls: {len(calls)}, over 2 s: localStorage {sum(c[0] > 2000 for c in calls)}, cookie {sum(c[1] > 2000 for c in calls)}")
+for line in log:
+    if (m := re.search(r'title = "localStorage (\d+) cookie (\d+)"', line)) and max(int(m[1]), int(m[2])) > 2000:
+        print("SLOWCALL", line)
 for data in Path(os.environ["LOCALAPPDATA"]).glob("*/WebView2/EBWebView/Crashpad"):
     for dump in data.rglob("*.dmp"):
         print("DUMP", dump, dump.stat().st_size)
