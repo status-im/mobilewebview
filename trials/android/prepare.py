@@ -19,9 +19,9 @@ live = swap((tests / 'tst_mobilewebview_e2e.mm').read_text(),
             # The library shows a file here without running its scripts.
             ('QStringLiteral("file://") << false << true;', 'QStringLiteral("file://") << false << false;'),
             # WebView follows the app here, and not the page.
-            ("""location.href = '%1/nothing'").arg(third.origin()));
+            ("""location.href = '%1/never'").arg(third.origin()));
 
-""", """location.href = '%1/nothing'").arg(third.origin()));
+""", """location.href = '%1/never'").arg(third.origin()));
     waitFor([&]() { return third.requests > 0; }, 1000);
     QCOMPARE(backend.url(), QUrl(second.origin() + QStringLiteral("/never")));
     backend.stop();

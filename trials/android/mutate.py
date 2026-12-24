@@ -8,6 +8,8 @@ JAVA_VIEW = JAVA + 'MobileWebView.java'
 MUTATIONS = [
     ('the progress is followed', JAVA_VIEW,
      'nativeOnLoadProgressChanged(ptr, progress));\n        notifyPageOnShow();\n', 'nativeOnLoadProgressChanged(ptr, progress));\n'),
+    ('the end of a load is followed', JAVA_VIEW,
+     '        notifyPageOnShow();\n        if (mWebView != null) {\n            mDataClear', '        if (mWebView != null) {\n            mDataClear'),
     ('a file that is refused is told of', JAVA_VIEW,
      '                notifyPageOnShow();\n                withNativePtr(ptr -> nativeOnNavigationFailed(ptr));',
      '                withNativePtr(ptr -> nativeOnNavigationFailed(ptr));'),

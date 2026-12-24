@@ -1131,8 +1131,8 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
     }
 
     /**
-     * A load may open no page: a download, an answer without content, a page the user stays on.
-     * No callback tells that, but WebView names the page on show again instead of the load.
+     * A load of the host may open no page: a download, an answer without content, a page the
+     * user stays on. WebView then names the page on show again instead of the load.
      */
     private void notifyPageOnShow() {
         final String url = mWebView != null ? mWebView.getUrl() : null;
@@ -1185,6 +1185,7 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
             // It may have led to a part of the page on show.
             mWaitingUrl = null;
         }
+        notifyPageOnShow();
         if (mWebView != null) {
             mDataClearManager.onPageFinished(mWebView);
         }

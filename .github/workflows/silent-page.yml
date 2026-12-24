@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.sha }}
   cancel-in-progress: true
 
 jobs:
@@ -31,7 +31,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        code: [old, first look, new, same site, broken on purpose]
+        code: [old, new, same site, broken on purpose]
     name: macOS, ${{ matrix.code }}
     env:
       ROOT: ${{ (matrix.code == 'old' || matrix.code == 'first look') && 'base' || '.' }}
@@ -85,9 +85,6 @@ jobs:
         include:
           - {api: 35, code: old}
           - {api: 36, code: old}
-          - {api: 29, code: first look}
-          - {api: 30, code: first look}
-          - {api: 35, code: first look}
           - {api: 29, code: new}
           - {api: 30, code: new}
           - {api: 35, code: new}

@@ -861,7 +861,7 @@ void MobileWebViewE2ETest::pageThatAsksAsWellIsStillHeard()
     app.mayMissCalls = true;
     backend.loadUrl(QUrl(second.origin() + QStringLiteral("/never")));
     QVERIFY(waitFor([&]() { return second.requests > 0; }));
-    runJs(backend, QStringLiteral("location.href = '%1/nothing'").arg(third.origin()));
+    runJs(backend, QStringLiteral("location.href = '%1/never'").arg(third.origin()));
 
     QVERIFY2(waitFor([&]() { return backend.url() == first.url(); }), qPrintable(backend.url().toString()));
     QVERIFY(pageKeepsCalling(backend, 25));

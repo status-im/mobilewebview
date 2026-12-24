@@ -343,10 +343,10 @@ index 068d7d4..35d51fe 100644
              title: "Snapshot & Freeze",
 diff --git a/test-app/qml/screens/WalletScreen.qml b/test-app/qml/screens/WalletScreen.qml
 new file mode 100644
-index 0000000..9e2a4e3
+index 0000000..811298a
 --- /dev/null
 +++ b/test-app/qml/screens/WalletScreen.qml
-@@ -0,0 +1,145 @@
+@@ -0,0 +1,147 @@
 +import QtQuick
 +import QtQuick.Controls
 +import QtQuick.Layouts
@@ -421,7 +421,9 @@ index 0000000..9e2a4e3
 +            const known = {
 +                "eth_accounts": root.connectedSites.includes(request.site) ? [root.account] : [],
 +                "eth_chainId": "0x1",
-+                "net_version": "1"
++                "net_version": "1",
++                // It knows no signatures but its own.
++                "personal_ecRecover": root.signatures[request.params[0]] === request.params[1] ? root.account : null
 +            }
 +            if (request.method in known)
 +                wallet.answered(JSON.stringify({ id: request.id, result: known[request.method] }))
