@@ -5,9 +5,10 @@
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QHash>
 #include <QTimer>
 
-#include <deque>
+#include <map>
 #include <vector>
 
 using Microsoft::WRL::Callback;
@@ -18,8 +19,38 @@ namespace {
 using Ready = std::function<void(HRESULT, std::shared_ptr<WebView2View>)>;
 
 constexpr int kUnusedViewLifeMs = 1000;
+constexpr int kProfileLifeMs = 35000; // new cookies are on the disk after 30 s
 
 QString defaultUserAgent;
+
+/// Keeps a profile open with an empty view. The engine closes a profile with its last
+/// view and writes the newest cookies only then: a view that opens it again at once
+/// would miss them.
+struct Keeper
+{
+    ComPtr<ICoreWebView2Environment10> environment;
+    std::shared_ptr<WebView2View> view; // comes up a little later
+};
+
+// Lets it go after a while, or with the application.
+void dropLater(std::shared_ptr<void> object, int ms)
+{
+    if (!QCoreApplication::instance())
+        return;
+    static std::map<int, std::shared_ptr<void>> kept;
+    static int last = 0;
+    static const bool droppedAtExit = [] {
+        qAddPostRoutine([] {
+            while (!kept.empty())
+                const auto dropped = kept.extract(kept.begin()); // a view brings its keeper here
+        });
+        return true;
+    }();
+    Q_UNUSED(droppedAtExit)
+    const int id = ++last;
+    kept.emplace(id, std::move(object));
+    QTimer::singleShot(ms, QCoreApplication::instance(), [id] { const auto dropped = kept.extract(id); });
+}
 
 void shutDefaults(ICoreWebView2Settings9 *settings)
 {
@@ -120,6 +151,26 @@ void createInEnvironment(ICoreWebView2Environment10 *environment, const WebView2
         answer->give(code, nullptr);
 }
 
+// Gives the one of the profile, and asks for it when there is none.
+std::shared_ptr<Keeper> keeperOf(ICoreWebView2Environment10 *environment, const WebView2Profile &profile)
+{
+    static QHash<QString, std::weak_ptr<Keeper>> keepers;
+    if (profile.offTheRecord)
+        return nullptr;
+    std::shared_ptr<Keeper> keeper = keepers.value(profile.name).lock();
+    if (!keeper || keeper->environment.Get() != environment) {
+        keeper = std::make_shared<Keeper>();
+        keeper->environment = environment;
+        keepers[profile.name] = keeper;
+        createInEnvironment(environment, profile, onEventLoop([asked = std::weak_ptr<Keeper>(keeper)](
+                                                                  HRESULT, const std::shared_ptr<WebView2View> &view) {
+            if (const auto keeper = asked.lock())
+                keeper->view = view;
+        }));
+    }
+    return keeper;
+}
+
 void createOnce(const WebView2Profile &profile, Ready ready)
 {
     WebView2Runtime::withEnvironment(
@@ -128,10 +179,12 @@ void createOnce(const WebView2Profile &profile, Ready ready)
                 ready(FAILED(code) ? code : E_FAIL, nullptr);
                 return;
             }
-            createInEnvironment(environment, profile, [ready, used = ComPtr<ICoreWebView2Environment10>(environment)](
+            const auto keeper = keeperOf(environment, profile); // is there before the view
+            createInEnvironment(environment, profile, [ready, keeper, used = ComPtr<ICoreWebView2Environment10>(environment)](
                                                           HRESULT code, const std::shared_ptr<WebView2View> &view) {
                 if (FAILED(code))
                     WebView2Runtime::dropEnvironment(used.Get());
+                view->keeper = keeper;
                 ready(code, view);
             });
         });
@@ -144,25 +197,20 @@ WebView2View::~WebView2View()
     if (!controller)
         return;
     if (!endingFolder.isEmpty()) {
-        // Delete() alone leaves the folder of the last view.
+        // Delete() frees its memory, but leaves the folder of the last view.
         WebView2Runtime::removeAfterEngine(endingFolder);
         profile->Delete();
     }
     controller->Close();
+    if (keeper)
+        dropLater(std::move(keeper), kProfileLifeMs);
 }
 
 void closeLater(const std::shared_ptr<WebView2View> &view)
 {
-    static std::deque<std::shared_ptr<WebView2View>> views;
-    static const bool closedAtExit = [] {
-        qAddPostRoutine([] { views.clear(); });
-        return true;
-    }();
-    Q_UNUSED(closedAtExit)
     view->controller->put_IsVisible(FALSE);
     view->controller->put_ParentWindow(parkingWindow());
-    views.push_back(view);
-    QTimer::singleShot(kUnusedViewLifeMs, QCoreApplication::instance(), [] { views.pop_front(); });
+    dropLater(view, kUnusedViewLifeMs);
 }
 
 void createWebView2(const WebView2Profile &profile, Ready ready)

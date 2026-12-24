@@ -74,8 +74,9 @@ void useEnvironment(ICoreWebView2Environment10 *environment)
     // The engine ends a while after its last view.
     EventRegistrationToken token = {};
     environment->add_BrowserProcessExited(Callback<ICoreWebView2BrowserProcessExitedEventHandler>(
-        [](ICoreWebView2Environment *, ICoreWebView2BrowserProcessExitedEventArgs *) -> HRESULT {
+        [environment](ICoreWebView2Environment *, ICoreWebView2BrowserProcessExitedEventArgs *) -> HRESULT {
             removeFolders();
+            WebView2Runtime::dropEnvironment(environment);
             return S_OK;
         }).Get(), &token);
 }

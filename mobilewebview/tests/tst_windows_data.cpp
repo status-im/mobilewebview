@@ -17,6 +17,7 @@ private slots:
     void whatACrashLeftGoes();
     void privateViewLeavesNothing();
     void engineStartsAgainAfterTheLastView();
+    void profileOutlivesItsLastView();
     void clearSiteDataTakesTheCookiesOfTheDomain_data();
     void clearSiteDataTakesTheCookiesOfTheDomain();
 };
@@ -113,6 +114,23 @@ void WindowsDataTest::engineStartsAgainAfterTheLastView()
     PageServer server;
     server.setPage("/", "page");
     QVERIFY(loadUrl(backend, server.url("/")));
+}
+
+void WindowsDataTest::profileOutlivesItsLastView()
+{
+    QQuickWindow window;
+    PageServer server;
+    server.setPage("/", "page");
+    // Kept in memory only, so it goes when the engine closes the profile.
+    QString script = QStringLiteral("document.cookie = 'session=open'; document.cookie");
+    for (int i = 0; i < 3; ++i) {
+        MobileWebViewBackend backend;
+        backend.setStorageName(QStringLiteral("Profile_test_held"));
+        attachToWindow(backend, window);
+        QVERIFY(loadUrl(backend, server.url("/")));
+        QCOMPARE(runJs(backend, script), QStringLiteral("session=open"));
+        script = QStringLiteral("document.cookie");
+    }
 }
 
 void WindowsDataTest::clearSiteDataTakesTheCookiesOfTheDomain_data()

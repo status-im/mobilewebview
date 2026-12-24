@@ -30,6 +30,7 @@ public:
     Microsoft::WRL::ComPtr<ICoreWebView2Settings9> settings;
     Microsoft::WRL::ComPtr<ICoreWebView2Profile8> profile;
     QString endingFolder; // of a profile that goes with the view
+    std::shared_ptr<void> keeper; // of the profile, which stays open for a while longer
 };
 
 /// Creates a hidden view outside of every window of the host, with what the
