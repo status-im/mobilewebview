@@ -190,6 +190,7 @@ for number, case in enumerate(sys.argv[3:]):
             else:
                 trace.unlink()
     print(f"BARE [{case}]: the first start of all took {rounds[0]}")
+    print(f"BARE [{case}]: step {order[-1]} of each start: {[r[order[-1]] for r in rounds[1:]][:120]}")
     rounds = rounds[1:]
     slow = [r for r in rounds if r["all"] > 2500]
     usual = [r for r in rounds if r["all"] <= 2500]
