@@ -1,4 +1,4 @@
-"""Turns the test-app of a checkout into an app that runs the live tests: prepare.py <checkout> <api> [short]"""
+"""Turns the test-app of a checkout into an app that runs the live tests: prepare.py <checkout> <api> [short|explore]"""
 import pathlib, shutil, sys
 
 here = pathlib.Path(__file__).parent
@@ -7,6 +7,7 @@ from neutral import functions as functions_of, swap
 
 root, api = pathlib.Path(sys.argv[1]), int(sys.argv[2])
 short = 'short' in sys.argv[3:]
+explore = 'explore' in sys.argv[3:]
 app = root / 'test-app'
 tests = here.parent.parent / 'mobilewebview/tests'
 
@@ -20,8 +21,12 @@ live = live[:live.index('\nQTEST_')]
 functions = functions_of(live)
 # A WebView has a page of its own about an error.
 functions.remove('pageIsStillHeardWhenAnotherCannotBeReached')
-staying = [name for name in functions if name.startswith(('pageThatStays', 'urlDoesNot', 'urlStays'))]
-assert len(staying) == 3, staying
+staying = [name for name in functions if name.startswith(('pageThatStays', 'pageIsStillHeard', 'urlDoesNot', 'urlStays'))]
+assert len(staying) == 4, staying
+if explore:
+    # explore.py has put them into the tests.
+    staying = [name for name in functions if name.startswith('what')]
+    assert len(staying) > 5, staying
 if api < 31:
     # No scripts at document start in this WebView: they never come to a frame or to a page that
     # writes itself anew, and a page waits for them.
@@ -109,9 +114,8 @@ int main(int argc, char **argv)
     QGuiApplication app(argc, argv);
     MobileWebViewE2ETest live;
     Extra extra;
-    int failed = run(live, ''' + names(staying if short else functions) + ''');
-    failed += run(extra);
-''' + ('' if short or root.name == 'base' else '''    for (int round = 0; round < 5; ++round)
+    int failed = run(live, ''' + names(staying if short or explore else functions) + ''');
+''' + ('' if explore else '    failed += run(extra);\n') + ('' if short or explore or root.name == 'base' else '''    for (int round = 0; round < 5; ++round)
         failed += run(live, ''' + names(staying) + ''');
 ''') + '''    __android_log_print(ANDROID_LOG_INFO, "LIVE", "DONE, failed: %d", failed);
     return 0;

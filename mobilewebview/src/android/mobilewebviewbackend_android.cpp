@@ -158,8 +158,6 @@ private:
     QMutex m_jniMutex;  // Protect JNI calls
 
     std::optional<QRect> m_lastGeometry;
-    // The page on show, as WebView named it when it began.
-    QUrl m_startedPage;
     quint64 m_nextClearRequestId = 0;
     QHash<quint64, std::function<void()>> m_pendingClearCompletions;
 };
@@ -1326,8 +1324,7 @@ void AndroidWebViewPrivate::onNavigationStarted(const QString &url)
 {
     // Update origins before user scripts / QWebChannel handshake on the next pass.
     if (!url.isEmpty()) {
-        m_startedPage = QUrl(url);
-        updateUrlState(m_startedPage);
+        updateUrlState(QUrl(url));
     }
     setLoading(true);
     setLoaded(false);
@@ -1345,8 +1342,8 @@ void AndroidWebViewPrivate::onNavigationFinished()
 void AndroidWebViewPrivate::onUrlSettled(const QString &url)
 {
     // WebView calls a page of loadHtml() about:blank, and names a newer load before it opens.
-    const QUrl shown = url == QLatin1String("about:blank") ? m_startedPage : QUrl(url);
-    if (extractOrigin(shown) == extractOrigin(m_startedPage)) {
+    const QUrl shown = url == QLatin1String("about:blank") ? m_shownUrl : QUrl(url);
+    if (extractOrigin(shown) == extractOrigin(m_shownUrl)) {
         updateUrlState(shown);
     }
 }

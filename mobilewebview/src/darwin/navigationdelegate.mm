@@ -10,6 +10,12 @@
 
 @implementation NavigationDelegate
 
+- (void)dealloc
+{
+    [_askedLoad release];
+    [super dealloc];
+}
+
 - (void)webView:(WKWebView *)webView
     decidePolicyForNavigationAction:(WKNavigationAction *)navigationAction
                     decisionHandler:(void (^)(WKNavigationActionPolicy))decisionHandler
@@ -176,10 +182,9 @@ API_AVAILABLE(macos(11.3), ios(14.5))
         runOnMainThread(^{
             MobileWebViewBackend *backend = self.owner;
             if (backend) {
-                // The page before is still on show, unless a newer load is under way.
-                NSURL *currentURL = webView.URL;
-                if (currentURL && !webView.loading) {
-                    backend->updateUrlState(QUrl::fromNSURL(currentURL));
+                // A load that makes way for a newer one leaves the URL to it.
+                if (navigation == self.askedLoad) {
+                    backend->loadOpenedNothing();
                 }
                 backend->setLoadingState(false);
                 backend->setLoadedState(false);

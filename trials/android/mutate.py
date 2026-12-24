@@ -3,6 +3,7 @@ import pathlib, re, shutil, subprocess
 
 JAVA = 'mobilewebview/android/src/org/mobilewebview/'
 CPP = 'mobilewebview/src/android/mobilewebviewbackend_android.cpp'
+COMMON = 'mobilewebview/src/common/mobilewebviewbackend.cpp'
 MUTATIONS = [
     ('a download is reported', JAVA + 'MobileWebView.java',
      'mimeType, contentLength) -> {\n            notifyUrlSettled();\n', 'mimeType, contentLength) -> {\n'),
@@ -13,9 +14,11 @@ MUTATIONS = [
      '                notifyUrlSettled();\n                withNativePtr(ptr -> nativeOnNavigationFailed(ptr));',
      '                withNativePtr(ptr -> nativeOnNavigationFailed(ptr));'),
     ('html of the app has its address', CPP,
-     'url == QLatin1String("about:blank") ? m_startedPage : QUrl(url)', 'QUrl(url)'),
+     'url == QLatin1String("about:blank") ? m_shownUrl : QUrl(url)', 'QUrl(url)'),
     ('a newer load is not the page on show (may survive)', CPP,
-     'if (extractOrigin(shown) == extractOrigin(m_startedPage)) {', 'if (true) {'),
+     'if (extractOrigin(shown) == extractOrigin(m_shownUrl)) {', 'if (true) {'),
+    ('stop() goes back by itself', COMMON,
+     'say nothing about a load that has not begun.\n    d->loadOpenedNothing();\n', 'say nothing about a load that has not begun.\n'),
 ]
 copies = pathlib.Path('build/android-emulator/android-build/src/org/mobilewebview')
 

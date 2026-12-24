@@ -19,7 +19,7 @@ private slots:
         QTemporaryDir dir;
         for (const char *name : {"page.html", "archive.zip"}) {
             QFile file(dir.filePath(QString::fromLatin1(name)));
-            QVERIFY(file.open(QIODevice::WriteOnly) && file.write("<!doctype html>a file") > 0);
+            QVERIFY(file.open(QIODevice::WriteOnly) && file.write("a file") > 0);
         }
         OriginServer site;
         QQuickWindow window;

@@ -31,7 +31,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        code: [old, new, with a log]
+        code: [old, new, with a log, another site, broken on purpose]
     name: macOS, ${{ matrix.code }}
     env:
       ROOT: ${{ matrix.code == 'old' && 'base' || '.' }}
@@ -55,21 +55,29 @@ jobs:
       - name: Let the library say what WebKit tells it
         if: matrix.code == 'with a log'
         run: python3 trials/say.py apple
+      - name: Ask for another site
+        if: matrix.code == 'another site'
+        run: python3 trials/other_site.py
       - name: Build
         run: |
           cmake -S "$ROOT/mobilewebview" -B build -G Ninja -DBUILD_TESTING=ON
           cmake --build build --parallel --target tst_mobilewebview_e2e tst_mobilewebviewbackend_common
       - name: The live tests
-        if: matrix.code != 'with a log'
+        if: matrix.code != 'with a log' && matrix.code != 'broken on purpose'
         shell: bash
         run: build/tests/tst_mobilewebview_e2e | grep -E '^(PASS|FAIL!|Totals|   (Actual|Expected|Loc))'
       - name: The tests without a page
-        if: always() && matrix.code != 'with a log'
+        if: always() && matrix.code != 'with a log' && matrix.code != 'broken on purpose'
         shell: bash
         run: build/tests/tst_mobilewebviewbackend_common | grep -E '^(FAIL!|Totals|   (Actual|Expected|Loc))'
       - name: Again and again
-        if: matrix.code == 'new'
-        run: python3 trials/again.py 10 pageThatStaysIsStillHeard pageIsStillHeardWhenAnotherCannotBeReached urlDoesNotGoBackWhileANewerLoadIsUnderWay urlStaysWhenTheFirstLoadOpensNothing
+        if: always() && (matrix.code == 'new' || matrix.code == 'another site')
+        run: |
+          python3 trials/again.py 15 pageThatStaysIsStillHeard pageIsStillHeardWhenALoadIsStoppedAtOnce pageIsStillHeardWhenAnotherCannotBeReached urlStaysWhenTheFirstLoadOpensNothing
+          python3 trials/again.py 60 urlDoesNotGoBackWhileANewerLoadIsUnderWay
+      - name: Break it
+        if: matrix.code == 'broken on purpose'
+        run: python3 trials/mutate_apple.py
       - name: What WebKit says
         if: matrix.code == 'with a log'
         shell: bash
@@ -79,8 +87,8 @@ jobs:
           "pageThatStaysIsStillHeard:the page, a load given up" "pageThatStaysIsStillHeard:the app, no content"
           "pageThatStaysIsStillHeard:the app, a download" "pageThatStaysIsStillHeard:the app, a load given up"
           "pageThatStaysIsStillHeard:the app, no content after its own html"
-          pageIsStillHeardWhenAnotherCannotBeReached urlDoesNotGoBackWhileANewerLoadIsUnderWay
-          urlStaysWhenTheFirstLoadOpensNothing; do
+          pageIsStillHeardWhenALoadIsStoppedAtOnce pageIsStillHeardWhenAnotherCannotBeReached
+          urlDoesNotGoBackWhileANewerLoadIsUnderWay urlStaysWhenTheFirstLoadOpensNothing; do
           echo "== $row"; build/tests/tst_mobilewebview_e2e "$row" 2>&1 | grep -E 'SAYS|^(PASS|FAIL!)' | grep -v TestCase | cut -c1-240; done
 
   android:
@@ -98,11 +106,13 @@ jobs:
           - {api: 30, code: with a log}
           - {api: 35, code: with a log}
           - {api: 36, code: with a log}
+          - {api: 30, code: another site}
+          - {api: 35, code: another site}
           - {api: 35, code: broken on purpose}
     name: Android ${{ matrix.api }}, ${{ matrix.code }}
     env:
       ROOT: ${{ matrix.code == 'old' && 'base' || '.' }}
-      SHORT: ${{ (matrix.code == 'with a log' || matrix.code == 'broken on purpose') && 'short' || '' }}
+      SHORT: ${{ (matrix.code == 'with a log' || matrix.code == 'another site' || matrix.code == 'broken on purpose') && 'short' || '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -128,6 +138,9 @@ jobs:
       - name: Let the library say what WebView tells it
         if: matrix.code == 'with a log'
         run: python3 trials/say.py android
+      - name: Ask for another site
+        if: matrix.code == 'another site'
+        run: python3 trials/other_site.py
       - name: Build the app
         run: |
           python3 trials/android/prepare.py "$ROOT" ${{ matrix.api }} $SHORT

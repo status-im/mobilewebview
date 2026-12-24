@@ -307,6 +307,8 @@ public:
     bool m_hostListsOrigins = false;
     // The page on show, as it last named itself: by loading or by a message.
     QUrl m_pageUrl;
+    // The page on show, as the engine named it: m_url may name one that is not open yet.
+    QUrl m_shownUrl;
     QWebChannel *m_channel = nullptr;
     WebChannelTransport *m_transport = nullptr;
 
@@ -326,6 +328,7 @@ public:
     void setLoadProgress(int progress);
     void setFavicon(const QString &favicon);
     void updateUrlState(const QUrl &url);
+    void loadOpenedNothing();
     // A URL loadFileUrl() may show: a local file, or a content:// URI where
     // the platform reads those.
     bool isLocalPreviewUrl(const QUrl &url) const;

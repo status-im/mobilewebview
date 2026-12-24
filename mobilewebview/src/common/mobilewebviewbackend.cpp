@@ -370,6 +370,7 @@ void MobileWebViewBackendPrivate::setFavicon(const QString &favicon)
 void MobileWebViewBackendPrivate::updateUrlState(const QUrl &url)
 {
     m_pageUrl = url;
+    m_shownUrl = url;
     allowOnlyOriginOf(url);
     if (m_url == url) {
         return;
@@ -387,6 +388,13 @@ void MobileWebViewBackendPrivate::updateUrlState(const QUrl &url)
         m_lastFileUrl = url.toString(QUrl::FullyEncoded);
     }
     emit q_ptr->urlChanged();
+}
+
+void MobileWebViewBackendPrivate::loadOpenedNothing()
+{
+    if (!m_shownUrl.isEmpty()) {
+        updateUrlState(m_shownUrl);
+    }
 }
 
 bool MobileWebViewBackendPrivate::isLocalPreviewUrl(const QUrl &url) const
@@ -619,6 +627,7 @@ void MobileWebViewBackendPrivate::recreateNativeViewForStore()
     clearFreezeState();
     cancelAllDownloads();
     m_bridgeInstalled = false;
+    m_shownUrl.clear();
     m_savedState.clear();
     m_pendingRestoreState.clear();
 
@@ -921,6 +930,12 @@ void MobileWebViewBackend::updateUrlState(const QUrl &url)
 {
     Q_D(MobileWebViewBackend);
     d->updateUrlState(url);
+}
+
+void MobileWebViewBackend::loadOpenedNothing()
+{
+    Q_D(MobileWebViewBackend);
+    d->loadOpenedNothing();
 }
 
 void MobileWebViewBackend::updateAllowedOrigins(const QStringList &origins)
@@ -1432,6 +1447,8 @@ void MobileWebViewBackend::stop()
 {
     Q_D(MobileWebViewBackend);
     d->stopImpl();
+    // Engines may say nothing about a load that has not begun.
+    d->loadOpenedNothing();
 }
 
 void MobileWebViewBackend::clearHistory()

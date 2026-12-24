@@ -522,11 +522,12 @@ void DarwinWebViewPrivate::loadUrlImpl(const QUrl &url)
     ++*m_navigations;
     m_textFileUrl.clear();
     WKWebView *webView = m_webView;
+    NavigationDelegate *delegate = m_navigationDelegate;
     NSURL *nsUrl = url.toNSURL();
 
     runOnMainThread(^{
         NSURLRequest *request = [NSURLRequest requestWithURL:nsUrl];
-        [webView loadRequest:request];
+        delegate.askedLoad = [webView loadRequest:request];
     });
 }
 
@@ -568,6 +569,7 @@ void DarwinWebViewPrivate::loadFileUrlImpl(const QString &fileUrlText,
         return;
 
     WKWebView *webView = m_webView;
+    NavigationDelegate *delegate = m_navigationDelegate;
     NSURL *nsFileUrl = fileUrl.toNSURL();
     // -loadRequest: is not usable here: since iOS 13 WKWebView drops file://
     // requests because no sandbox extension is issued to the WebContent
@@ -584,7 +586,7 @@ void DarwinWebViewPrivate::loadFileUrlImpl(const QString &fileUrlText,
     m_textReadAccessUrl = text ? readAccessDirText : QString();
     if (!text) {
         runOnMainThread(^{
-            [webView loadFileURL:nsFileUrl allowingReadAccessToURL:nsReadAccessUrl];
+            delegate.askedLoad = [webView loadFileURL:nsFileUrl allowingReadAccessToURL:nsReadAccessUrl];
         });
         return;
     }
@@ -597,10 +599,11 @@ void DarwinWebViewPrivate::loadFileUrlImpl(const QString &fileUrlText,
             if (navigations->load() != navigation)
                 return;
             if (data) {
-                [webView loadData:data MIMEType:@"text/plain" characterEncodingName:@"UTF-8"
-                          baseURL:nsFileUrl];
+                delegate.askedLoad = [webView loadData:data MIMEType:@"text/plain"
+                                 characterEncodingName:@"UTF-8" baseURL:nsFileUrl];
             } else {
-                [webView loadFileURL:nsFileUrl allowingReadAccessToURL:nsReadAccessUrl];
+                delegate.askedLoad = [webView loadFileURL:nsFileUrl
+                                  allowingReadAccessToURL:nsReadAccessUrl];
             }
         });
     });
@@ -632,11 +635,12 @@ void DarwinWebViewPrivate::loadHtmlImpl(const QString &html, const QUrl &baseUrl
     ++*m_navigations;
     m_textFileUrl.clear();
     WKWebView *webView = m_webView;
+    NavigationDelegate *delegate = m_navigationDelegate;
     NSString *htmlString = html.toNSString();
     NSURL *nsBaseUrl = baseUrl.isValid() ? baseUrl.toNSURL() : nil;
 
     runOnMainThread(^{
-        [webView loadHTMLString:htmlString baseURL:nsBaseUrl];
+        delegate.askedLoad = [webView loadHTMLString:htmlString baseURL:nsBaseUrl];
     });
 }
 
