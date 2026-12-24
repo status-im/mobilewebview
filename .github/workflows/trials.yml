@@ -9,6 +9,7 @@ on:
       - "trials/apple/**"
       - "trials/doubles/**"
       - "trials/oldviews/**"
+      - "trials/compare/**"
 
 permissions:
   contents: read
