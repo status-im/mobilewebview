@@ -57,6 +57,7 @@ public:
     virtual void deliverMessage(WKWebView *webView,
                                 const QString &escapedJson,
                                 const QString &bridgeNamespace,
+                                const QString &recipient,
                                 void (^completionHandler)(id, NSError *)) = 0;
     
     // Check if this context uses isolated world (true) or page world (false)
@@ -78,8 +79,9 @@ public:
                               const QString &webChannelScriptPath = QString(),
                               const QList<UserScriptInfo> &userScripts = QList<UserScriptInfo>());
 
-    // Post a message from Qt -> JavaScript (delivers to WebChannel transport's onmessage handler)
-    void postMessageToJavaScript(const QString &json);
+    // Post a message from Qt -> JavaScript (delivers to WebChannel transport's onmessage handler).
+    // With a recipient (an origin), only a page of that origin gets it.
+    void postMessageToJavaScript(const QString &json, const QString &recipient = QString());
 
     // Execute arbitrary JavaScript in the web view
     void evaluateJavaScript(const QString &script, void (^completionHandler)(id, NSError *) = nil);

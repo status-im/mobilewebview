@@ -1,10 +1,51 @@
 // Android bridge bootstrap (runs in page world)
 // Uses NativeBridge.postMessage() JavascriptInterface instead of webkit.messageHandlers
-(function(invokeKey) {
+(function(invokeKey, origins) {
   'use strict';
 
   var TAG = '[QtBridge/android]';
-  
+
+  // The origins the host listed, null without a list. A page or a frame off the
+  // list gets no bridge and no key. A page outside the web goes by its scheme, as
+  // in locationOrigin() of origin_utils.h. Operators only: a page that ran first
+  // may have replaced any function.
+  var web = location.protocol === 'https:' || location.protocol === 'http:';
+  if (origins && !isListed(web ? location.origin : location.protocol + '//')) {
+    return;
+  }
+
+  function isListed(origin) {
+    for (var i = 0; i < origins.length; i++) {
+      if (matches(origins[i], origin)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // '*' stands for any run of characters.
+  function matches(pattern, text) {
+    var p = 0, t = 0, star = -1, resume = 0;
+    while (t < text.length) {
+      if (p < pattern.length && pattern[p] === '*') {
+        star = p++;
+        resume = t;
+      } else if (p < pattern.length && pattern[p] === text[t]) {
+        p++;
+        t++;
+      } else if (star >= 0) {
+        p = star + 1;
+        t = ++resume;
+      } else {
+        return false;
+      }
+    }
+    while (p < pattern.length && pattern[p] === '*') {
+      p++;
+    }
+    return p === pattern.length;
+  }
+
   // Test if NativeBridge is available
   var bridgeAvailable = typeof NativeBridge !== 'undefined' &&
                         typeof NativeBridge.postMessage === 'function';
@@ -41,4 +82,4 @@
     else if (n) setTimeout(poll, 5, n - 1);
     else console.error(TAG, 'Bridge ready timeout: DOM did not appear');
   })(200);
-})('%INVOKE_KEY%');
+})('%INVOKE_KEY%', %ORIGINS%);
