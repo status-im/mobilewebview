@@ -348,12 +348,14 @@ private slots:
     void pageThatFinishesMeanwhileIsStillHeard_data();
     void pageThatFinishesMeanwhileIsStillHeard();
     void pageThatAsksAsWellIsStillHeard();
+    void pageThatMovesMeanwhileIsStillHeard();
     void pageIsStillHeardWhenALoadIsStoppedAtOnce();
     void pageIsStillHeardWhenAnotherCannotBeReached();
     void pageIsStillHeardWhenItCannotBeLoadedAgain_data();
     void pageIsStillHeardWhenItCannotBeLoadedAgain();
     void urlDoesNotGoBackWhileANewerLoadIsUnderWay();
     void urlDoesNotGoBackOnceANewerLoadIsAskedFor();
+    void urlDoesNotGoBackWhenTheHostGoesOnAtOnce();
     void urlGoesBackToWhereThePageHasMoved();
     void urlStaysWhenTheFirstLoadOpensNothing();
     void framesGetTheirScriptsButNoBridge_data();
@@ -870,6 +872,28 @@ void MobileWebViewE2ETest::pageThatAsksAsWellIsStillHeard()
 }
 
 // The engine has not begun the load, and says nothing about it.
+// WebKit gives up a load that has not begun when the page goes to a part of itself.
+void MobileWebViewE2ETest::pageThatMovesMeanwhileIsStillHeard()
+{
+    OriginServer first;
+    OriginServer second;
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    attachToWindow(backend, window);
+    Host app(backend);
+    backend.loadUrl(first.url());
+    QVERIFY2(app.servesPage(1), qPrintable(app.state()));
+
+    app.mayMissCalls = true;
+    runJs(backend, QStringLiteral("var part = 0; setInterval(() => { location.hash = ++part; }, 10); 1"));
+    backend.loadUrl(second.url());
+    QThread::msleep(500);
+
+    QVERIFY(pageKeepsCalling(backend, 25));
+    QVERIFY2(app.servesPage(1), qPrintable(app.state()));
+    QVERIFY(backend.url().matches(first.url(), QUrl::RemoveFragment));
+}
+
 void MobileWebViewE2ETest::pageIsStillHeardWhenALoadIsStoppedAtOnce()
 {
     OriginServer first;
@@ -1003,6 +1027,27 @@ void MobileWebViewE2ETest::urlDoesNotGoBackOnceANewerLoadIsAskedFor()
     QThread::msleep(500);
     backend.loadUrl(QUrl(asked.last()));
     QVERIFY(waitFor([&]() { return third.requests > 0; }));
+    QVERIFY(pageKeepsCalling(backend, 25));
+    QCOMPARE(named, asked);
+}
+
+void MobileWebViewE2ETest::urlDoesNotGoBackWhenTheHostGoesOnAtOnce()
+{
+    QStringList named;
+    OriginServer first;
+    OriginServer second(QStringLiteral("localhost"));
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    attachToWindow(backend, window);
+    const QStringList asked{first.url().toString(), second.origin() + QStringLiteral("/never")};
+    connect(&backend, &MobileWebViewBackend::urlChanged, this, [&]() { named += backend.url().toString(); });
+    connect(&backend, &MobileWebViewBackend::loadedChanged, this, [&]() {
+        if (backend.loaded())
+            backend.loadUrl(QUrl(asked.last()));
+    });
+
+    backend.loadUrl(first.url());
+    QVERIFY(waitFor([&]() { return second.requests > 0; }));
     QVERIFY(pageKeepsCalling(backend, 25));
     QCOMPARE(named, asked);
 }

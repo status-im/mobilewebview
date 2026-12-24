@@ -19,31 +19,37 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        site: [another, same]
-    name: macOS, ${{ matrix.site }} site
+        code: [before, now]
+    name: macOS, ${{ matrix.code }}
+    env:
+      ROOT: ${{ matrix.code == 'before' && 'base' || '.' }}
     runs-on: macos-latest
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        if: matrix.code == 'before'
+        with:
+          ref: 6a6d6ce
+          path: base
       - uses: jurplel/install-qt-action@v4
         with:
           version: "6.11.0"
           arch: clang_64
           modules: qtwebchannel
-      - name: Add the cases
-        run: python3 trials/explore.py
-      - name: Stay on the site
-        if: matrix.site == 'same'
-        run: python3 trials/same_site.py
-      - name: Let the library say what it is told
-        run: python3 trials/say.py apple
+      - name: Add the cases, and let the library say what it is told
+        run: |
+          [ "$ROOT" = . ] || { rm -rf base/mobilewebview/tests && cp -R mobilewebview/tests base/mobilewebview/tests; }
+          cd "$ROOT"
+          python3 "$GITHUB_WORKSPACE/trials/explore.py"
+          python3 "$GITHUB_WORKSPACE/trials/say.py" apple
       - name: Build
         run: |
-          cmake -S mobilewebview -B build -G Ninja -DBUILD_TESTING=ON
+          cmake -S "$ROOT/mobilewebview" -B build -G Ninja -DBUILD_TESTING=ON
           cmake --build build --parallel --target tst_mobilewebview_e2e
       - name: Look
         run: |
-          for name in $(sed -n 's/^    void \(what[A-Za-z]*\)();$/\1/p' mobilewebview/tests/tst_mobilewebview_e2e.mm); do
+          for name in $(sed -n 's/^    void \(what[A-Za-z]*\)();$/\1/p' "$ROOT/mobilewebview/tests/tst_mobilewebview_e2e.mm"); do
             build/tests/tst_mobilewebview_e2e "$name" 2>&1 | grep -E 'SAYS|TELLS|^(FAIL!|Totals)' || true
           done
 
@@ -51,7 +57,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [29, 30, 35, 36]
+        api: [29, 35]
     name: Android ${{ matrix.api }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60

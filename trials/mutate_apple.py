@@ -7,10 +7,16 @@ asked = sys.argv[2:]
 
 COMMON = 'mobilewebview/src/common/mobilewebviewbackend.cpp'
 DELEGATE = 'mobilewebview/src/darwin/navigationdelegate.mm'
+VIEW = 'mobilewebview/src/darwin/mobilewebviewbackend_darwin.mm'
 MUTATIONS = [
-    ('a load that fails is told of', DELEGATE, 'if (NSURL *shown = urlOnShow(webView)) {', 'if (NSURL *shown = nil) {'),
-    ('something else may load by then', DELEGATE, 'if (NSURL *shown = urlOnShow(webView)) {', 'if (NSURL *shown = webView.URL) {'),
-    ('a finished page is not the next one', DELEGATE, 'NSURL *currentURL = urlOnShow(wv);', 'NSURL *currentURL = wv.URL;'),
+    ('the end of a load is followed', VIEW, 'if (!webView.loading && webView.URL) {', 'if (false) {'),
+    ('a load under way is not on show', VIEW, 'if (!webView.loading && webView.URL) {', 'if (webView.URL) {'),
+    ('the end of a load is not queued', VIEW, '            backend->updateUrlState(QUrl::fromNSURL(webView.URL));\n',
+     '            const QUrl url = QUrl::fromNSURL(webView.URL);\n'
+     '            QMetaObject::invokeMethod(backend, [backend, url]() { backend->updateUrlState(url); }, Qt::QueuedConnection);\n'),
+    ('a finished page is not the next one', DELEGATE, 'NSURL *currentURL = wv.URL;\n',
+     'NSURL *currentURL = wv.URL;\n                if (currentURL) backend->updateUrlState(QUrl::fromNSURL(currentURL));\n'),
+    ('a script opens no page', COMMON, 'return url.scheme() == QLatin1String("javascript");', 'return url.isEmpty();'),
     ('stop() goes back by itself', COMMON, 'has not begun.\n    d->loadOpenedNothing();\n', 'has not begun.\n'),
     ('a new native view shows nothing', COMMON, '    m_bridgeInstalled = false;\n    m_shownUrl.clear();\n', '    m_bridgeInstalled = false;\n'),
     ('a lost renderer shows nothing', COMMON, '    m_shownUrl.clear();\n    setLoading(false);\n', '    setLoading(false);\n'),
@@ -21,9 +27,10 @@ MUTATIONS = [
      'm_hasLastFileUrl = isLocalPreviewUrl(url) && !m_lastFileUrl.isEmpty();', 'm_hasLastFileUrl = m_hasLastFileUrl && isLocalPreviewUrl(url);'),
 ]
 LIVE = ['pageThatStaysIsStillHeard', 'pageThatFinishesMeanwhileIsStillHeard', 'pageThatAsksAsWellIsStillHeard',
-        'pageIsStillHeardWhenALoadIsStoppedAtOnce', 'pageIsStillHeardWhenAnotherCannotBeReached',
+        'pageThatMovesMeanwhileIsStillHeard', 'pageIsStillHeardWhenALoadIsStoppedAtOnce', 'pageIsStillHeardWhenAnotherCannotBeReached',
         'pageIsStillHeardWhenItCannotBeLoadedAgain',
-        'urlDoesNotGoBackWhileANewerLoadIsUnderWay', 'urlDoesNotGoBackOnceANewerLoadIsAskedFor', 'urlGoesBackToWhereThePageHasMoved', 'urlStaysWhenTheFirstLoadOpensNothing']
+        'urlDoesNotGoBackWhileANewerLoadIsUnderWay', 'urlDoesNotGoBackOnceANewerLoadIsAskedFor',
+        'urlDoesNotGoBackWhenTheHostGoesOnAtOnce', 'urlGoesBackToWhereThePageHasMoved', 'urlStaysWhenTheFirstLoadOpensNothing']
 
 TELL = re.findall(r'^    void (what\w+)\(\);$', pathlib.Path('mobilewebview/tests/tst_mobilewebview_e2e.mm').read_text(), re.M)
 

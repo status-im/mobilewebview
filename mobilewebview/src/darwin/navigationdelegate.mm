@@ -8,12 +8,6 @@
 
 #import <dispatch/dispatch.h>
 
-/// The URL of the page on show, or nil: while anything loads, WebKit names the load.
-static NSURL *urlOnShow(WKWebView *webView)
-{
-    return webView.loading ? nil : webView.URL;
-}
-
 @implementation NavigationDelegate
 
 - (void)webView:(WKWebView *)webView
@@ -127,11 +121,7 @@ API_AVAILABLE(macos(11.3), ios(14.5))
                 backend->setLoadingState(false);
                 backend->setLoadedState(true);
                 backend->setLoadProgress(100);
-                // The page may have changed its URL since the commit (history.pushState).
-                NSURL *currentURL = urlOnShow(wv);
-                if (currentURL) {
-                    backend->updateUrlState(QUrl::fromNSURL(currentURL));
-                }
+                NSURL *currentURL = wv.URL;
                 // Fetch favicon URL via JavaScript
                 [wv evaluateJavaScript:
                     @"(function(){"
@@ -182,10 +172,6 @@ API_AVAILABLE(macos(11.3), ios(14.5))
         runOnMainThread(^{
             MobileWebViewBackend *backend = self.owner;
             if (backend) {
-                // The load has opened no page. The URL stays when a newer load is under way.
-                if (NSURL *shown = urlOnShow(webView)) {
-                    backend->updateUrlState(QUrl::fromNSURL(shown));
-                }
                 backend->setLoadingState(false);
                 backend->setLoadedState(false);
                 backend->setLoadProgress(0);

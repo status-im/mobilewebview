@@ -318,6 +318,7 @@ private slots:
     void updateUrlStateKeepsAllowedOriginsOnSameOriginNavigation();
     void updateUrlStateAtNavigationStartRefreshesOriginsBeforeFinish();
     void stopGoesBackToThePageOnShow();
+    void scriptLeavesThePageOnShow();
     void hostOriginsHoldWhateverTheViewOpens();
     void hostOriginsHoldForAChannelSetBeforeOrAfter();
     void hostOriginsMayBePatterns();
@@ -896,6 +897,22 @@ void MobileWebViewBackendCommonTest::stopGoesBackToThePageOnShow()
     backend.loadUrl(next);
     backend.stop();
     QCOMPARE(backend.url(), next);
+}
+
+void MobileWebViewBackendCommonTest::scriptLeavesThePageOnShow()
+{
+    MobileWebViewBackend backend;
+    backend.updateUrlState(QUrl(kListed + QStringLiteral("/page")));
+    QSignalSpy changes(&backend, &MobileWebViewBackend::urlChanged);
+
+    const QUrl script(QStringLiteral("javascript:go()"));
+    backend.loadUrl(script);
+    backend.setUrl(script);
+
+    QCOMPARE(g_lastCreatedPrivate->loadUrlCalls, 2);
+    QCOMPARE(g_lastCreatedPrivate->lastLoadedUrl, script);
+    QCOMPARE(changes.count(), 0);
+    QVERIFY(hears(backend, kListed));
 }
 
 void MobileWebViewBackendCommonTest::hostOriginsHoldWhateverTheViewOpens()

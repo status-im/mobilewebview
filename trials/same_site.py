@@ -16,5 +16,5 @@ if __name__ == '__main__':
             assert part.count(before) == 1, part[:80]
             parts[n] = part.replace(before, after)
             count += 1
-    assert count == 9, count
+    assert count == 10, count
     file.write_text(''.join(parts))

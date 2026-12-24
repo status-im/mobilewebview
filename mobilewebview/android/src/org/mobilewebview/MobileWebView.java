@@ -143,7 +143,7 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
     // Counts loads and stops, so a preview that finishes opening after a later
     // one stays away.
     private final AtomicInteger mLoadGeneration = new AtomicInteger();
-    // The host's last load, as the host names it, and as WebView does until a page opens.
+    // The host's last load: the host's name for it, and WebView's until it names anything else.
     private String mAskedUrl = "";
     private String mWaitingUrl = null;
 
@@ -1137,6 +1137,7 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
     private void notifyPageOnShow() {
         final String url = mWebView != null ? mWebView.getUrl() : null;
         if (url != null && !url.equals(mWaitingUrl)) {
+            mWaitingUrl = null;
             withNativePtr(ptr -> nativeOnPageOnShow(ptr, mAskedUrl, url));
         }
     }
@@ -1175,16 +1176,11 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
             applyRendererPriority();
             withNativePtr(ptr -> nativeOnMediaPlaybackChanged(ptr, false));
         }
-        mWaitingUrl = null;
         withNativePtr(ptr -> nativeOnNavigationStarted(ptr, navUrl));
     }
 
     @Override
     public void onNavigationFinished(String url) {
-        if (mWaitingUrl != null && mWaitingUrl.equals(url)) {
-            // It may have led to a part of the page on show.
-            mWaitingUrl = null;
-        }
         notifyPageOnShow();
         if (mWebView != null) {
             mDataClearManager.onPageFinished(mWebView);

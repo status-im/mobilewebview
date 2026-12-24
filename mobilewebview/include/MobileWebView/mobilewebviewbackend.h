@@ -162,7 +162,8 @@ public:
 public slots:
     /// \a url is the view's URL at once. When it opens no page (a download, an answer without
     /// content, stop(), on Apple also a site that cannot be reached), the URL goes back to that of
-    /// the page on show, if there is one. The same holds for setUrl(), loadFileUrl() and loadHtml().
+    /// the page on show, if there is one. The same holds for setUrl() and loadFileUrl().
+    /// A javascript: URL runs in the page on show, and the URL stays.
     void loadUrl(const QUrl &url);
 
     /// Load a local file (e.g. a finished download) as the top-level document.

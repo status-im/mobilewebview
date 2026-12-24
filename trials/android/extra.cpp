@@ -186,9 +186,28 @@ private slots:
         attachToWindow(backend, window);
         backend.loadUrl(QUrl(site.origin() + QStringLiteral("/unfinished")));
         QVERIFY(waitFor([&]() { return callsMade(backend) > 1; }));
+        // No progress is told any more.
+        QTest::qWait(1000);
 
         runJs(backend, QStringLiteral("location.hash = 'part'"));
         QVERIFY2(waitFor([&]() { return backend.url().fragment() == QLatin1String("part"); }), qPrintable(backend.url().toString()));
+    }
+
+    void urlFollowsThePageToWhereALoadHasLedNowhere()
+    {
+        OriginServer site;
+        QQuickWindow window;
+        MobileWebViewBackend backend;
+        attachToWindow(backend, window);
+        backend.loadUrl(site.url());
+        QVERIFY(waitFor([&]() { return callsMade(backend) > 1; }));
+        QTest::qWait(500);
+        const QUrl nothing(site.origin() + QStringLiteral("/nothing"));
+        backend.loadUrl(nothing);
+        QVERIFY2(waitFor([&]() { return backend.url() == site.url(); }), qPrintable(backend.url().toString()));
+
+        runJs(backend, QStringLiteral("history.pushState(null, '', '/nothing')"));
+        QVERIFY2(waitFor([&]() { return backend.url() == nothing; }), qPrintable(backend.url().toString()));
     }
 
     void urlFollowsThePageBackToAPartTheAppHasAskedFor()

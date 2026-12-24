@@ -31,6 +31,12 @@
 #include <mutex>
 
 namespace {
+// A script runs in the page on show.
+bool isScript(const QUrl &url)
+{
+    return url.scheme() == QLatin1String("javascript");
+}
+
 bool isContentUri(const QUrl &url)
 {
     return url.scheme().compare(QLatin1String("content"), Qt::CaseInsensitive) == 0
@@ -861,7 +867,9 @@ int MobileWebViewBackend::currentHistoryIndex() const
 void MobileWebViewBackend::setUrl(const QUrl &url)
 {
     Q_D(MobileWebViewBackend);
-    if (d->m_url != url) {
+    if (isScript(url)) {
+        d->loadUrlImpl(url);
+    } else if (d->m_url != url) {
         d->m_url = url;
         // A plain URL load supersedes any recorded local-file load.
         d->m_hasLastFileUrl = false;
@@ -1331,6 +1339,11 @@ void MobileWebViewBackend::setFavicon(const QString &favicon)
 void MobileWebViewBackend::loadUrl(const QUrl &url)
 {
     Q_D(MobileWebViewBackend);
+
+    if (isScript(url)) {
+        d->loadUrlImpl(url);
+        return;
+    }
 
     d->allowOnlyOriginOf(url);
 

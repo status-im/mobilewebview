@@ -1,4 +1,5 @@
 #include <QMap>
+#include <QRegularExpression>
 
 // Cases nobody has promised anything about yet: what happens?
 
@@ -44,7 +45,6 @@ static void count(const QString &what, const QStringList &ends)
 }
 
 static const QString kSites[] = {QStringLiteral("127.0.0.1"), QStringLiteral("localhost")};
-static constexpr int kRounds = 20;
 
 #ifdef Q_OS_ANDROID
 #include <android/log.h>
@@ -53,66 +53,111 @@ static void mark(const QString &text) { __android_log_print(ANDROID_LOG_INFO, "L
 static void mark(const QString &text) { qInfo().noquote() << "SAYS CASE" << text; }
 #endif
 
-// What is said of a load that opens nothing: the page on show has loaded or not, the site sends the load on or not.
-void CLASS::whatIsSaidOfALoadThatOpensNothing()
+// The page goes to another place within itself right after the app has asked for another page.
+void CLASS::whatWhenThePageMovesMeanwhile()
 {
-    for (const char *page : {"/", "/unfinished", "/framing?/never"}) {
-        for (const char *next : {"/nothing", "/file", "/never", "/to?/nothing", "/to?/file", "/to?/never",
-                                 "/to?%1/nothing", "/to?%1/file", "/to?%1/never"}) {
+    for (const QString &host : kSites) {
+        for (const char *move : {"location.hash = ++part", "history.pushState(null, '', '/moved' + ++part)"}) {
+            for (const int hold : {0, 500}) {
+                QStringList ends;
+                for (int round = 0; round < 5; ++round) {
+                    OriginServer first;
+                    OriginServer second(host);
+                    QQuickWindow window;
+                    MobileWebViewBackend backend;
+                    attachToWindow(backend, window);
+                    backend.loadUrl(first.url());
+                    QVERIFY(waitFor([&]() { return callsMade(backend) > 1; }));
+                    waitFor([]() { return false; }, 300);
+                    QStringList named;
+                    connect(&backend, &MobileWebViewBackend::urlChanged, &backend,
+                            [&]() { named += siteOf(backend.url().toString(), {&first, &second}); });
+                    runJs(backend, QStringLiteral("var part = 0; setInterval(() => { if (part < 90) %1; }, 10); 1").arg(QLatin1String(move)));
+                    mark(QStringLiteral("%1 on %2, hold %3").arg(QLatin1String(move), host).arg(hold));
+                    backend.loadUrl(second.url());
+                    QThread::msleep(hold);
+                    ends += (outcome(backend, {&first, &second}) + QStringLiteral("; url was ") + named.join(QStringLiteral(" then ")))
+                                .replace(QRegularExpression(QStringLiteral("(#|moved)\\d+")), QStringLiteral("\\1N"));
+                    mark(QStringLiteral("over"));
+                }
+                count(QStringLiteral("%1, then a page on %2, held for %3 ms").arg(QLatin1String(move), host).arg(hold), ends);
+            }
+        }
+    }
+}
+
+// WebKit is told not to go there, as when the user turns back at a warning. say.py answers for the user.
+void CLASS::whatWhenTheLoadIsRefused()
+{
+#ifndef Q_OS_ANDROID
+    for (const QString &host : kSites) {
+        for (const char *page : {"/", "/unfinished"}) {
             OriginServer first;
-            OriginServer second(QStringLiteral("localhost"));
-            OriginServer third;
+            OriginServer second(host);
             QQuickWindow window;
             MobileWebViewBackend backend;
             attachToWindow(backend, window);
             backend.loadUrl(QUrl(first.origin() + QLatin1String(page)));
             QVERIFY(waitFor([&]() { return callsMade(backend) > 1; }));
             waitFor([]() { return false; }, 300);
-            QStringList named;
-            connect(&backend, &MobileWebViewBackend::urlChanged, &backend,
-                    [&]() { named += siteOf(backend.url().toString(), {&first, &second, &third}); });
-            const QString what = QStringLiteral("%1 then %2").arg(QLatin1String(page), QLatin1String(next));
-            QString target = second.origin() + QLatin1String(next);
-            if (target.contains(QLatin1String("%1")))
-                target = target.arg(third.origin());
-
-            mark(what);
-            backend.loadUrl(QUrl(target));
-            waitFor([]() { return false; }, 1500);
-            if (QByteArray(next).endsWith("never")) {
-                mark(QStringLiteral("stop"));
-                backend.stop();
-            }
-            const QString end = outcome(backend, {&first, &second, &third}, 500);
+            mark(QStringLiteral("refused"));
+            backend.loadUrl(QUrl(second.origin() + QStringLiteral("/refused")));
+            const QString end = outcome(backend, {&first, &second});
             mark(QStringLiteral("over"));
-            tell(QStringLiteral("%1: %2; url was %3").arg(what, end, named.join(QStringLiteral(" then "))));
+            tell(QStringLiteral("%1 then a refused page on %2: %3").arg(QLatin1String(page), host, end));
+        }
+    }
+#endif
+}
+
+void CLASS::whatOfAScript()
+{
+    for (const char *page : {"/", "/unfinished"}) {
+        for (const bool waiting : {false, true}) {
+            OriginServer first;
+            OriginServer second(QStringLiteral("localhost"));
+            QQuickWindow window;
+            MobileWebViewBackend backend;
+            attachToWindow(backend, window);
+            backend.loadUrl(QUrl(first.origin() + QLatin1String(page)));
+            QVERIFY(waitFor([&]() { return callsMade(backend) > 1; }));
+            waitFor([]() { return false; }, 300);
+            const QString what = QStringLiteral("%1 then %2a script").arg(QLatin1String(page), waiting ? QStringLiteral("a page that waits and ") : QString());
+            if (waiting) {
+                backend.loadUrl(QUrl(second.origin() + QStringLiteral("/never")));
+                QVERIFY(waitFor([&]() { return second.requests > 0; }));
+            }
+            mark(what);
+            backend.loadUrl(QUrl(QStringLiteral("javascript:void(document.documentElement.dataset.ran=1)")));
+            tell(QStringLiteral("%1: %2, the script %3").arg(what, outcome(backend, {&first, &second}),
+                 runJs(backend, QStringLiteral("document.documentElement.dataset.ran ? 'has run' : 'has NOT run'"))));
+            backend.stop();
+            tell(QStringLiteral("%1, then stop(): %2").arg(what, outcome(backend, {&first, &second})));
+            backend.loadUrl(second.url());
+            tell(QStringLiteral("%1, then a page: %2").arg(what, outcome(backend, {&first, &second})));
+            mark(QStringLiteral("over"));
         }
     }
 }
 
-// The app loads anew what is on show, right after it has asked for another page: is anything said of that one?
-void CLASS::whatIsSaidOfALoadThatHasNotBegun()
+// The page goes to another place within itself before it has loaded: what does the app hear then?
+void CLASS::whatIsNamedOnceLoaded()
 {
-    for (const QString &host : kSites) {
-        for (const bool gone : {false, true}) {
-            OriginServer first;
-            OriginServer second(host);
-            QQuickWindow window;
-            MobileWebViewBackend backend;
-            attachToWindow(backend, window);
-            backend.loadUrl(first.url());
-            QVERIFY(waitFor([&]() { return callsMade(backend) > 1; }));
-            waitFor([]() { return false; }, 300);
-            if (gone)
-                first.close();
-            const QString what = QStringLiteral("a load of %1, then reload() at once, the site %2")
-                                     .arg(host, gone ? QStringLiteral("is gone") : QStringLiteral("answers"));
-            mark(what);
-            backend.loadUrl(QUrl(second.origin() + QStringLiteral("/never")));
-            backend.reload();
-            const QString end = outcome(backend, {&first, &second});
-            mark(QStringLiteral("over"));
-            tell(what + QStringLiteral(": ") + end);
-        }
+    for (const char *move : {"location.hash = 'part'", "history.pushState(null, '', '/moved')"}) {
+        OriginServer site;
+        QQuickWindow window;
+        MobileWebViewBackend backend;
+        attachToWindow(backend, window);
+        backend.loadUrl(QUrl(site.origin() + QStringLiteral("/unfinished")));
+        QVERIFY(waitFor([&]() { return callsMade(backend) > 1 && site.requests > 1; }));
+        runJs(backend, QLatin1String(move) + QStringLiteral("; 1"));
+        QString atLoaded = QStringLiteral("not loaded");
+        connect(&backend, &MobileWebViewBackend::loadedChanged, &backend, [&]() {
+            if (backend.loaded())
+                atLoaded = siteOf(backend.url().toString(), {&site});
+        });
+        site.answerTheRest();
+        const QString end = outcome(backend, {&site});
+        tell(QStringLiteral("%1 before it has loaded: named %2 then; %3").arg(QLatin1String(move), atLoaded, end));
     }
 }

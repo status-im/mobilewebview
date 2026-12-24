@@ -14,7 +14,20 @@ if sys.argv[1] == 'apple':
             ('didFailNavigation:(WKNavigation *)navigation withError:(NSError *)error {\n', 'fail after commit', 'error.localizedDescription'),
             ('didFailProvisionalNavigation:(WKNavigation *)navigation withError:(NSError *)error {\n', 'fail  ', 'error.localizedDescription')):
         text = swap(text, (head, head + say % (word, more)))
+    # Stands for the user who turns back at a warning.
+    text = re.sub(r'(decidePolicyForNavigationAction:.*?\n\{\n)', lambda found: found.group() + '''    if ([navigationAction.request.URL.path isEqualToString:@"/refused"]) {
+        NSLog(@"SAYS refuse url %@ loading %d", webView.URL, webView.loading);
+        decisionHandler(WKNavigationActionPolicyCancel);
+        return;
+    }
+''', text, count=1, flags=re.S)
+    assert '/refused' in text
     file.write_text(text)
+    file = pathlib.Path('mobilewebview/src/darwin/mobilewebviewbackend_darwin.mm')
+    text = file.read_text()
+    head = '    if ([keyPath isEqualToString:@"loading"]) {\n'
+    if head in text:
+        file.write_text(swap(text, (head, head + '        NSLog(@"SAYS loading %d url %@", webView.loading, webView.URL);\n')))
 else:
     host = pathlib.Path('mobilewebview/android/src/org/mobilewebview/MobileWebView.java')
     text = host.read_text()
