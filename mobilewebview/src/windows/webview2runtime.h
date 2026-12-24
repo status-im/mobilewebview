@@ -5,6 +5,7 @@
 #include <QString>
 
 #include <functional>
+#include <memory>
 
 /// The WebView2 Runtime on this machine, and the environment that all views of
 /// the process share. GUI thread only.
@@ -20,8 +21,8 @@ QString dataFolder();
 /// Holds what arrives of a download until the host says where it goes.
 QString waitingDownloadsFolder();
 
-/// A name for the profile of one private view.
-QString newPrivateProfile();
+/// A name for the profile of one private view. The next one gets it when nobody holds it.
+std::shared_ptr<QString> privateProfile();
 
 /// Removes the folder of a private profile as soon as the engine has let it go.
 void removeAfterEngine(const QString &folder);

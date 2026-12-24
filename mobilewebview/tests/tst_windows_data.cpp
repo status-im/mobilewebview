@@ -18,6 +18,7 @@ private slots:
     void privateViewLeavesNothing();
     void engineStartsAgainAfterTheLastView();
     void profileOutlivesItsLastView();
+    void privateProfileIsTakenAgainWithoutItsData();
     void clearSiteDataTakesTheCookiesOfTheDomain_data();
     void clearSiteDataTakesTheCookiesOfTheDomain();
 };
@@ -130,6 +131,28 @@ void WindowsDataTest::profileOutlivesItsLastView()
         QVERIFY(loadUrl(backend, server.url("/")));
         QCOMPARE(runJs(backend, script), QStringLiteral("session=open"));
         script = QStringLiteral("document.cookie");
+    }
+}
+
+void WindowsDataTest::privateProfileIsTakenAgainWithoutItsData()
+{
+    QQuickWindow window;
+    PageServer server;
+    server.setPage("/", "page");
+    MobileWebViewBackend stays; // and the engine with it
+    attachToWindow(stays, window);
+    QVERIFY(loadUrl(stays, server.url("/")));
+
+    const QString script = QStringLiteral(
+        "const left = document.cookie + localStorage.kept; document.cookie = localStorage.kept = 'kept=1'; left");
+    for (const int pauseMs : {0, 7000}) {
+        QTest::qWait(pauseMs);
+        MobileWebViewBackend backend;
+        backend.setOffTheRecord(true);
+        attachToWindow(backend, window);
+        QVERIFY(loadUrl(backend, server.url("/")));
+        QCOMPARE(runJs(backend, script), QStringLiteral("undefined"));
+        QCOMPARE(privateFolders().size(), 1);
     }
 }
 

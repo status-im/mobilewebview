@@ -20,6 +20,7 @@ using Ready = std::function<void(HRESULT, std::shared_ptr<WebView2View>)>;
 
 constexpr int kUnusedViewLifeMs = 1000;
 constexpr int kProfileLifeMs = 35000; // new cookies are on the disk after 30 s
+constexpr int kPrivateNameRestMs = 5000; // the engine closes the profile within a second
 
 QString defaultUserAgent;
 
@@ -126,7 +127,7 @@ void createInEnvironment(ICoreWebView2Environment10 *environment, const WebView2
             code = E_FAIL;
         if (SUCCEEDED(code)) {
             // An engine that has ended does not tell it any more.
-            if (profile.endsWithView)
+            if (profile.offTheRecord)
                 view->endingFolder = textOf(view->profile.Get(), &ICoreWebView2Profile::get_ProfilePath);
             view->controller->put_IsVisible(FALSE);
             view->controller->put_ShouldDetectMonitorScaleChanges(FALSE); // the backend sets the scale
@@ -151,12 +152,13 @@ void createInEnvironment(ICoreWebView2Environment10 *environment, const WebView2
         answer->give(code, nullptr);
 }
 
-// Gives the one of the profile, and asks for it when there is none.
-std::shared_ptr<Keeper> keeperOf(ICoreWebView2Environment10 *environment, const WebView2Profile &profile)
+// Gives the one of the profile, and asks for it when there is none. A private profile
+// closes with its view, but its name is not free yet: the next view shall find nothing.
+std::shared_ptr<void> keeperOf(ICoreWebView2Environment10 *environment, const WebView2Profile &profile)
 {
     static QHash<QString, std::weak_ptr<Keeper>> keepers;
     if (profile.offTheRecord)
-        return nullptr;
+        return profile.lease;
     std::shared_ptr<Keeper> keeper = keepers.value(profile.name).lock();
     if (!keeper || keeper->environment.Get() != environment) {
         keeper = std::make_shared<Keeper>();
@@ -196,14 +198,11 @@ WebView2View::~WebView2View()
 {
     if (!controller)
         return;
-    if (!endingFolder.isEmpty()) {
-        // Delete() frees its memory, but leaves the folder of the last view.
+    if (!endingFolder.isEmpty())
         WebView2Runtime::removeAfterEngine(endingFolder);
-        profile->Delete();
-    }
     controller->Close();
     if (keeper)
-        dropLater(std::move(keeper), kProfileLifeMs);
+        dropLater(std::move(keeper), endingFolder.isEmpty() ? kProfileLifeMs : kPrivateNameRestMs);
 }
 
 void closeLater(const std::shared_ptr<WebView2View> &view)

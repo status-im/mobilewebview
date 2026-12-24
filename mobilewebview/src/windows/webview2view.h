@@ -12,7 +12,7 @@ struct WebView2Profile
 {
     QString name; // empty for the default one
     bool offTheRecord = false;
-    bool endsWithView = false; // its folder goes too
+    std::shared_ptr<void> lease; // of the name of a private one
 };
 
 /// A WebView2 with the interfaces this library uses. Closes with the object.
@@ -29,8 +29,8 @@ public:
     Microsoft::WRL::ComPtr<ICoreWebView2_27> web;
     Microsoft::WRL::ComPtr<ICoreWebView2Settings9> settings;
     Microsoft::WRL::ComPtr<ICoreWebView2Profile8> profile;
-    QString endingFolder; // of a profile that goes with the view
-    std::shared_ptr<void> keeper; // of the profile, which stays open for a while longer
+    QString endingFolder; // of a private profile
+    std::shared_ptr<void> keeper; // of the profile, or of the name of a private one; goes a while later
 };
 
 /// Creates a hidden view outside of every window of the host, with what the

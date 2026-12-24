@@ -27,6 +27,7 @@ struct Shared
     ComPtr<ICoreWebView2Environment10> environment;
     std::vector<Ready> waiting;
     QStringList foldersToRemove;
+    QStringList freePrivateProfiles;
 };
 
 Shared &shared()
@@ -141,9 +142,17 @@ QString waitingDownloadsFolder()
     return ownFolder() + QStringLiteral("/Downloads");
 }
 
-QString newPrivateProfile()
+std::shared_ptr<QString> privateProfile()
 {
-    return kPrivatePrefix + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    QStringList &free = shared().freePrivateProfiles;
+    const std::shared_ptr<QString> name(
+        new QString(free.isEmpty() ? kPrivatePrefix + QUuid::createUuid().toString(QUuid::WithoutBraces) : free.takeLast()),
+        [](QString *used) {
+            shared().freePrivateProfiles.append(*used);
+            delete used;
+        });
+    shared().foldersToRemove.removeIf([&name](const QString &folder) { return folder.endsWith(*name); }); // in use again
+    return name;
 }
 
 void removeAfterEngine(const QString &folder)
