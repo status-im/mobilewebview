@@ -1,0 +1,41 @@
+diff --git a/mobilewebview/src/windows/webview2view.cpp b/mobilewebview/src/windows/webview2view.cpp
+index 320234e..0837d07 100644
+--- a/mobilewebview/src/windows/webview2view.cpp
++++ b/mobilewebview/src/windows/webview2view.cpp
+@@ -23,6 +23,7 @@ constexpr int kProfileLifeMs = 35000; // new cookies are on the disk after 30 s
+ constexpr int kPrivateNameRestMs = 5000; // the engine closes the profile within a second
+ 
+ QString defaultUserAgent;
++UINT32 browserPid = 0;
+ 
+ /// Keeps a profile open with an empty view. The engine closes a profile with its last
+ /// view and writes the newest cookies only then: a view that opens it again at once
+@@ -42,8 +43,19 @@ void dropLater(std::shared_ptr<void> object, int ms)
+     static int last = 0;
+     static const bool droppedAtExit = [] {
+         qAddPostRoutine([] {
++            HANDLE browser = OpenProcess(SYNCHRONIZE, FALSE, browserPid);
+             while (!kept.empty())
+                 const auto dropped = kept.extract(kept.begin()); // a view brings its keeper here
++            const ULONGLONG start = GetTickCount64();
++            for (ULONGLONG passed = 0; browser && passed < 5000; passed = GetTickCount64() - start) {
++                if (MsgWaitForMultipleObjects(1, &browser, FALSE, DWORD(5000 - passed), QS_ALLINPUT) != WAIT_OBJECT_0 + 1)
++                    break;
++                MSG message;
++                while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
++                    TranslateMessage(&message);
++                    DispatchMessageW(&message);
++                }
++            }
+         });
+         return true;
+     }();
+@@ -91,6 +103,8 @@ HRESULT fill(WebView2View &view, ICoreWebView2Controller *controller)
+         code = view.web->get_Profile(&profile);
+     if (SUCCEEDED(code))
+         code = profile.As(&view.profile);
++    if (SUCCEEDED(code))
++        view.web->get_BrowserProcessId(&browserPid);
+     return code;
+ }
+ 
