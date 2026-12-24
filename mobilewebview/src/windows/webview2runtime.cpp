@@ -1,6 +1,7 @@
 #include "webview2runtime.h"
 
 #include "webview2support.h"
+#include "webview2view.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -102,9 +103,15 @@ void createEnvironment()
                 ComPtr<ICoreWebView2Environment10> environment;
                 if (created)
                     code = created->QueryInterface(IID_PPV_ARGS(&environment));
-                if (environment)
+                if (!environment) {
+                    giveEnvironment(code);
+                    return S_OK;
+                }
+                // An engine whose first profile has a name may stand still for five seconds.
+                showFirstPage(environment.Get(), [environment]() {
                     useEnvironment(environment.Get());
-                giveEnvironment(code);
+                    giveEnvironment(S_OK);
+                });
                 return S_OK;
             }).Get());
     if (FAILED(code))

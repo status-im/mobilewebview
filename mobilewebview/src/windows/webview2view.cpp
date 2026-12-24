@@ -19,6 +19,7 @@ namespace {
 using Ready = std::function<void(HRESULT, std::shared_ptr<WebView2View>)>;
 
 constexpr int kUnusedViewLifeMs = 1000;
+constexpr int kFirstPageLifeMs = 5000; // the other views do not wait longer for it
 constexpr int kProfileLifeMs = 35000; // new cookies are on the disk after 30 s
 constexpr int kPrivateNameRestMs = 5000; // the engine closes the profile within a second
 
@@ -222,6 +223,19 @@ void createWebView2(const WebView2Profile &profile, Ready ready)
         // The browser process of a known environment may have ended.
         createOnce(profile, ready);
     });
+}
+
+void showFirstPage(ICoreWebView2Environment10 *environment, std::function<void()> shown)
+{
+    createInEnvironment(environment, {}, onEventLoop([shown](HRESULT, const std::shared_ptr<WebView2View> &view) {
+        const auto answer = std::make_shared<Answer<>>([shown](HRESULT) { shown(); });
+        if (!view)
+            return; // the next view tells what is wrong
+        on(view->web.Get(), &ICoreWebView2::add_NavigationCompleted, ViewGuard(QCoreApplication::instance()),
+           [answer](IUnknown *) { answer->give(S_OK); });
+        view->web->Navigate(L"about:blank");
+        dropLater(view, kFirstPageLifeMs);
+    }));
 }
 
 HWND parkingWindow()

@@ -1,0 +1,76 @@
+diff --git a/mobilewebview/src/windows/webview2runtime.cpp b/mobilewebview/src/windows/webview2runtime.cpp
+index 06a63e6..fec3f39 100644
+--- a/mobilewebview/src/windows/webview2runtime.cpp
++++ b/mobilewebview/src/windows/webview2runtime.cpp
+@@ -1,6 +1,7 @@
+ #include "webview2runtime.h"
+ 
+ #include "webview2support.h"
++#include "webview2view.h"
+ 
+ #include <QCoreApplication>
+ #include <QDir>
+@@ -102,9 +103,15 @@ void createEnvironment()
+                 ComPtr<ICoreWebView2Environment10> environment;
+                 if (created)
+                     code = created->QueryInterface(IID_PPV_ARGS(&environment));
+-                if (environment)
++                if (!environment) {
++                    giveEnvironment(code);
++                    return S_OK;
++                }
++                // An engine whose first profile has a name may stand still for five seconds.
++                showFirstPage(environment.Get(), [environment]() {
+                     useEnvironment(environment.Get());
+-                giveEnvironment(code);
++                    giveEnvironment(S_OK);
++                });
+                 return S_OK;
+             }).Get());
+     if (FAILED(code))
+diff --git a/mobilewebview/src/windows/webview2view.cpp b/mobilewebview/src/windows/webview2view.cpp
+index 320234e..207e0e3 100644
+--- a/mobilewebview/src/windows/webview2view.cpp
++++ b/mobilewebview/src/windows/webview2view.cpp
+@@ -19,6 +19,7 @@ namespace {
+ using Ready = std::function<void(HRESULT, std::shared_ptr<WebView2View>)>;
+ 
+ constexpr int kUnusedViewLifeMs = 1000;
++constexpr int kFirstPageLifeMs = 5000; // the other views do not wait longer for it
+ constexpr int kProfileLifeMs = 35000; // new cookies are on the disk after 30 s
+ constexpr int kPrivateNameRestMs = 5000; // the engine closes the profile within a second
+ 
+@@ -224,6 +225,19 @@ void createWebView2(const WebView2Profile &profile, Ready ready)
+     });
+ }
+ 
++void showFirstPage(ICoreWebView2Environment10 *environment, std::function<void()> shown)
++{
++    createInEnvironment(environment, {}, onEventLoop([shown](HRESULT, const std::shared_ptr<WebView2View> &view) {
++        const auto answer = std::make_shared<Answer<>>([shown](HRESULT) { shown(); });
++        if (!view)
++            return; // the next view tells what is wrong
++        on(view->web.Get(), &ICoreWebView2::add_NavigationCompleted, ViewGuard(QCoreApplication::instance()),
++           [answer](IUnknown *) { answer->give(S_OK); });
++        view->web->Navigate(L"about:blank");
++        dropLater(view, kFirstPageLifeMs);
++    }));
++}
++
+ HWND parkingWindow()
+ {
+     static const HWND window = [] {
+diff --git a/mobilewebview/src/windows/webview2view.h b/mobilewebview/src/windows/webview2view.h
+index d447a91..3773f38 100644
+--- a/mobilewebview/src/windows/webview2view.h
++++ b/mobilewebview/src/windows/webview2view.h
+@@ -39,6 +39,9 @@ public:
+ void createWebView2(const WebView2Profile &profile,
+                     std::function<void(HRESULT, std::shared_ptr<WebView2View>)> ready);
+ 
++/// Shows an empty page in the default profile. Answers when it is there, or when it does not come.
++void showFirstPage(ICoreWebView2Environment10 *environment, std::function<void()> shown);
++
+ /// Closes a view that has shown no page after a while. One that closes right
+ /// after it came up can end the engine of Runtime 131, and every other view with it.
+ void closeLater(const std::shared_ptr<WebView2View> &view);

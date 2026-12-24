@@ -39,6 +39,9 @@ public:
 void createWebView2(const WebView2Profile &profile,
                     std::function<void(HRESULT, std::shared_ptr<WebView2View>)> ready);
 
+/// Shows an empty page in the default profile. Answers when it is there, or when it does not come.
+void showFirstPage(ICoreWebView2Environment10 *environment, std::function<void()> shown);
+
 /// Closes a view that has shown no page after a while. One that closes right
 /// after it came up can end the engine of Runtime 131, and every other view with it.
 void closeLater(const std::shared_ptr<WebView2View> &view);
