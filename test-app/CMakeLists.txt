@@ -92,6 +92,7 @@ qt_add_qml_module(MobileWebViewTest
         qml/screens/LinksScreen.qml
         qml/screens/MediaScreen.qml
         qml/screens/LocalFilesScreen.qml
+        qml/screens/WalletScreen.qml
         qml/screens/CapabilitiesScreen.qml
     RESOURCES
         web/test_webchannel.html
@@ -100,6 +101,8 @@ qt_add_qml_module(MobileWebViewTest
         web/local/sibling.js
         web/site/archive.zip
         web/site/clip.mp4
+        web/site/dapp.html
+        web/site/dapp.js
         web/site/downloads.html
         web/site/form.html
         web/site/frame.html
@@ -117,6 +120,7 @@ qt_add_qml_module(MobileWebViewTest
         web/site/windows.html
         js/test_script.js
         js/qwebchannel.js
+        js/wallet.js
         js/isolation_probe_script.js
         js/frame_mark.js
         js/top_mark.js
