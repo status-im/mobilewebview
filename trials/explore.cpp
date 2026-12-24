@@ -26,7 +26,10 @@ static QString outcome(MobileWebViewBackend &backend, const QList<const OriginSe
     const int made = callsMade(backend) - before;
     return QStringLiteral("url %1, on show %2, %3, loading %4, loaded %5, requests %6")
         .arg(siteOf(backend.url().toString(), sites), siteOf(runJs(backend, QStringLiteral("location.href")), sites),
-             calls > 5 ? QStringLiteral("heard") : made > 5 ? QStringLiteral("NOT heard") : QStringLiteral("does not call"))
+             calls > 5 ? QStringLiteral("heard") : made > 5 ? QStringLiteral("NOT heard")
+                 : QStringLiteral("does not call: ") + runJs(backend, QStringLiteral(
+                       "[document.readyState, document.scripts.length + ' scripts', 'bridge ' + typeof window.qt,"
+                       " document.documentElement.outerHTML.length + ' long'].join(' ')")))
         .arg(backend.loading()).arg(backend.loaded()).arg(requests.join(QLatin1Char('+')));
 }
 
@@ -41,7 +44,7 @@ static void count(const QString &what, const QStringList &ends)
 }
 
 static const QString kSites[] = {QStringLiteral("127.0.0.1"), QStringLiteral("localhost")};
-static constexpr int kRounds = 12;
+static constexpr int kRounds = 40;
 
 // The next page is asked for just when the one before it begins.
 void CLASS::whatIfItBeginsMeanwhile()
@@ -60,7 +63,7 @@ void CLASS::whatIfItBeginsMeanwhile()
                 QVERIFY(waitFor([&]() { return backend.loaded(); }));
                 backend.loadUrl(first.url());
                 QVERIFY(waitFor([&]() { return first.requests > 0; }));
-                waitFor([]() { return false; }, n * 3);
+                waitFor([]() { return false; }, n);
                 backend.loadUrl(QUrl(second.origin() + QStringLiteral("/nothing")));
                 if (stopped) {
                     waitFor([]() { return false; }, 5);
@@ -75,21 +78,3 @@ void CLASS::whatIfItBeginsMeanwhile()
     }
 }
 
-// The page on show changes its address without a load.
-void CLASS::whatIfThePageMovesByItself()
-{
-    for (const char *script : {"location.hash = 'part'", "history.pushState(null, '', '/pushed')", "history.replaceState(null, '', '/replaced')"}) {
-        QStringList named;
-        OriginServer first;
-        QQuickWindow window;
-        MobileWebViewBackend backend;
-        attachToWindow(backend, window);
-        backend.loadUrl(first.url());
-        QVERIFY(waitFor([&]() { return backend.loaded(); }));
-        waitFor([]() { return false; }, 500);
-        connect(&backend, &MobileWebViewBackend::urlChanged, this, [&]() { named += backend.url().toString(QUrl::RemoveScheme | QUrl::RemoveAuthority); });
-        runJs(backend, QString::fromLatin1(script));
-        tell(QStringLiteral("the page moves by itself, %1: %2, url named %3")
-                 .arg(QString::fromLatin1(script), outcome(backend, {&first}), named.join(QStringLiteral(", "))));
-    }
-}

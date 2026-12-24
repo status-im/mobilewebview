@@ -49,17 +49,17 @@ jobs:
           cmake --build build --parallel --target tst_mobilewebview_e2e tst_mobilewebviewbackend_common
       - name: What happens
         shell: bash
-        run: build/tests/tst_mobilewebview_e2e whatIfItBeginsMeanwhile whatIfThePageMovesByItself 2>&1 | grep -E 'TELLS|^(PASS|FAIL!|Totals|   (Actual|Expected|Loc))' | sed -E 's/^.*TELLS/TELLS/'
+        run: build/tests/tst_mobilewebview_e2e whatIfItBeginsMeanwhile 2>&1 | grep -E 'TELLS|^(PASS|FAIL!|Totals|   (Actual|Expected|Loc))' | sed -E 's/^.*TELLS/TELLS/'
 
   android:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {api: 29, code: old}
           - {api: 35, code: old}
-          - {api: 29, code: new}
+          - {api: 36, code: old}
           - {api: 35, code: new}
+          - {api: 36, code: new}
     name: Android ${{ matrix.api }}, ${{ matrix.code }}
     env:
       ROOT: ${{ matrix.code == 'old' && 'base' || '.' }}

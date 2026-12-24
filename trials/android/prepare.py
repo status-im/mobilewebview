@@ -27,7 +27,7 @@ assert len(staying) == 7, staying
 if explore:
     # explore.py has put them into the tests.
     staying = [name for name in functions if name.startswith('what')]
-    assert len(staying) > 1, staying
+    assert staying, staying
 if api < 31:
     # No scripts at document start in this WebView: they never come to a frame or to a page that
     # writes itself anew, and a page waits for them.
