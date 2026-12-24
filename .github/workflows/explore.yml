@@ -5,7 +5,7 @@ on:
     branches:
       - ab/silent-page-trials
     paths:
-      - "trials/everything.txt"
+      - "trials/explore.txt"
 
 permissions:
   contents: read

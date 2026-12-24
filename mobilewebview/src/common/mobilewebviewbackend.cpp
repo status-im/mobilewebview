@@ -1276,6 +1276,7 @@ void MobileWebViewBackendPrivate::setSavedState(const QByteArray &state)
 
 void MobileWebViewBackendPrivate::notifyRenderProcessGone(bool crashed, bool willRevive)
 {
+    m_shownUrl.clear();
     setLoading(false);
     setPlayingAudio(false);
     emit q_ptr->renderProcessGone(crashed, willRevive);

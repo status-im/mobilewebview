@@ -753,7 +753,7 @@ void MobileWebViewE2ETest::pageThatStaysIsStillHeard()
     QFETCH(bool, shownAsHtml);
 
     OriginServer first;
-    OriginServer second;
+    OriginServer second(QStringLiteral("localhost"));
     QQuickWindow window;
     MobileWebViewBackend backend;
     attachToWindow(backend, window);
@@ -770,14 +770,14 @@ void MobileWebViewE2ETest::pageThatStaysIsStillHeard()
         backend.loadUrl(target);
     else
         runJs(backend, QStringLiteral("location.href = '%1'").arg(target.toString()));
-    QTRY_VERIFY_WITH_TIMEOUT(second.requests > 0, 10000);
+    QVERIFY(waitFor([&]() { return second.requests > 0; }));
     if (path == QLatin1String("/never")) {
         if (askedByTheApp)
             backend.stop();
         else
             runJs(backend, QStringLiteral("stop()"));
     }
-    QTRY_COMPARE_WITH_TIMEOUT(backend.url(), first.url(), 10000);
+    QVERIFY2(waitFor([&]() { return backend.url() == first.url(); }), qPrintable(backend.url().toString()));
     QVERIFY(pageKeepsCalling(backend, 25));
 
     QVERIFY2(app.servesPage(1), qPrintable(app.state()));
@@ -788,7 +788,7 @@ void MobileWebViewE2ETest::pageThatStaysIsStillHeard()
 void MobileWebViewE2ETest::pageIsStillHeardWhenALoadIsStoppedAtOnce()
 {
     OriginServer first;
-    OriginServer second;
+    OriginServer second(QStringLiteral("localhost"));
     QQuickWindow window;
     MobileWebViewBackend backend;
     attachToWindow(backend, window);
@@ -810,7 +810,7 @@ void MobileWebViewE2ETest::pageIsStillHeardWhenALoadIsStoppedAtOnce()
 void MobileWebViewE2ETest::pageIsStillHeardWhenAnotherCannotBeReached()
 {
     OriginServer first;
-    OriginServer second;
+    OriginServer second(QStringLiteral("localhost"));
     QQuickWindow window;
     MobileWebViewBackend backend;
     attachToWindow(backend, window);
@@ -823,7 +823,7 @@ void MobileWebViewE2ETest::pageIsStillHeardWhenAnotherCannotBeReached()
     app.mayMissCalls = true;
     backend.loadUrl(gone);
 
-    QTRY_COMPARE_WITH_TIMEOUT(backend.url(), first.url(), 10000);
+    QVERIFY2(waitFor([&]() { return backend.url() == first.url(); }), qPrintable(backend.url().toString()));
     QVERIFY2(app.servesPage(1), qPrintable(app.state()));
 }
 
@@ -831,7 +831,7 @@ void MobileWebViewE2ETest::urlDoesNotGoBackWhileANewerLoadIsUnderWay()
 {
     QStringList named;
     OriginServer first;
-    OriginServer second;
+    OriginServer second(QStringLiteral("localhost"));
     OriginServer third;
     QQuickWindow window;
     MobileWebViewBackend backend;
@@ -846,13 +846,13 @@ void MobileWebViewE2ETest::urlDoesNotGoBackWhileANewerLoadIsUnderWay()
     for (const OriginServer *site : {&second, &third}) {
         asked += site->origin() + QStringLiteral("/never");
         backend.loadUrl(QUrl(asked.last()));
-        QTRY_VERIFY_WITH_TIMEOUT(site->requests > 0, 10000);
+        QVERIFY(waitFor([&]() { return site->requests > 0; }));
     }
     QVERIFY(pageKeepsCalling(backend, 25));
     QCOMPARE(named, asked);
 
     backend.stop();
-    QTRY_COMPARE_WITH_TIMEOUT(backend.url(), first.url(), 10000);
+    QCOMPARE(backend.url(), first.url());
     QVERIFY2(app.servesPage(1), qPrintable(app.state()));
 }
 

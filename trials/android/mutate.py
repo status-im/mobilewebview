@@ -15,7 +15,7 @@ MUTATIONS = [
      '                withNativePtr(ptr -> nativeOnNavigationFailed(ptr));'),
     ('html of the app has its address', CPP,
      'url == QLatin1String("about:blank") ? m_shownUrl : QUrl(url)', 'QUrl(url)'),
-    ('a newer load is not the page on show (may survive)', CPP,
+    ('a newer load is not the page on show', CPP,
      'if (extractOrigin(shown) == extractOrigin(m_shownUrl)) {', 'if (true) {'),
     ('stop() goes back by itself', COMMON,
      'say nothing about a load that has not begun.\n    d->loadOpenedNothing();\n', 'say nothing about a load that has not begun.\n'),

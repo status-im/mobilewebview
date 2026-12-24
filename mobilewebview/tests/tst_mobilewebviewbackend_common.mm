@@ -879,7 +879,13 @@ void MobileWebViewBackendCommonTest::stopGoesBackToThePageOnShow()
     QVERIFY(hears(backend, kListed));
     QVERIFY(!hears(backend, kOther));
 
-    // A new native view shows nothing at first.
+    // A view that has lost its renderer shows nothing, nor does a new one.
+    g_lastCreatedPrivate->notifyRenderProcessGone(false, true);
+    backend.loadUrl(next);
+    backend.stop();
+    QCOMPARE(backend.url(), next);
+
+    backend.updateUrlState(shown);
     g_lastCreatedPrivate->m_nativeViewSetup = true;
     backend.setOffTheRecord(true);
     backend.loadUrl(next);

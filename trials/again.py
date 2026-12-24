@@ -8,8 +8,9 @@ for _ in range(times):
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace').stdout
     for word, name in re.findall(r'^(PASS|FAIL!)\s+: \w+::(\w+\([^)]*\))', out, re.M):
         verdicts[word, name] += 1
-        if word == 'FAIL!':
-            print(out[-4000:])
+    if 'FAIL!' in out or 'Totals:' not in out:
+        print('\n'.join(line for line in out.splitlines()
+                        if re.match(r'FAIL!|   (Actual|Expected|Loc)|Totals', line)) or out[-3000:], flush=True)
 for (word, name), count in sorted(verdicts.items()):
     print('%-5s %3d  %s' % (word, count, name))
 sys.exit(any(word == 'FAIL!' for word, _ in verdicts))
