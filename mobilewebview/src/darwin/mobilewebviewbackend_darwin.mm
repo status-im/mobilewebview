@@ -236,6 +236,7 @@ public:
     void clearSiteDataImpl(const QString &origin, std::function<void()> completion) override;
     bool clearSiteDataSupportedImpl() const override;
     void evaluateJavaScript(const QString &script) override;
+    void evaluateInPageWorld(const QString &script) override;
     void updateNativeGeometry(const QRectF &rect) override;
     void updateNativeVisibility(bool visible) override;
     bool installBridgeImpl(const QString &ns, const QStringList &origins, 
@@ -846,6 +847,15 @@ void DarwinWebViewPrivate::evaluateJavaScript(const QString &script)
         }
 
         emit q_ptr->javaScriptResult(qResult, qError);
+    });
+}
+
+void DarwinWebViewPrivate::evaluateInPageWorld(const QString &script)
+{
+    WKWebView *webView = m_webView;
+    NSString *source = script.toNSString();
+    runOnMainThread(^{
+        [webView evaluateJavaScript:source completionHandler:nil];
     });
 }
 

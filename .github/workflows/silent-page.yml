@@ -72,7 +72,7 @@ jobs:
         if: always() && (matrix.code == 'new' || matrix.code == 'same site')
         run: |
           python3 trials/again.py 15 pageThatStaysIsStillHeard pageIsStillHeardWhenAnotherCannotBeReached pageIsStillHeardWhenItCannotBeLoadedAgain urlStaysWhenTheFirstLoadOpensNothing
-          python3 trials/again.py 40 urlDoesNotGoBackWhileANewerLoadIsUnderWay urlDoesNotGoBackOnceANewerLoadIsAskedFor urlDoesNotGoBackWhenTheHostGoesOnAtOnce pageThatFinishesMeanwhileIsStillHeard pageThatAsksAsWellIsStillHeard pageThatMovesMeanwhileIsStillHeard pageIsStillHeardWhenALoadIsStoppedAtOnce urlGoesBackToWhereThePageHasMoved
+          python3 trials/again.py 40 urlDoesNotGoBackWhileANewerLoadIsUnderWay urlDoesNotGoBackOnceANewerLoadIsAskedFor urlDoesNotGoBackWhenTheHostGoesOnAtOnce pageThatFinishesMeanwhileIsStillHeard pageThatAsksAsWellIsStillHeard pageThatMovesMeanwhileIsStillHeard pageIsStillHeardWhenALoadIsStoppedAtOnce urlGoesBackToWhereThePageHasMoved urlStaysWhenAScriptRunsMeanwhile
       - name: Break it
         if: matrix.code == 'broken on purpose'
         run: python3 trials/mutate_apple.py 5

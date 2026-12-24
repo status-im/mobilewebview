@@ -38,7 +38,7 @@ functions.remove('pageIsStillHeardWhenItCannotBeLoadedAgain')
 # A WebView opens the next page all the same.
 functions.remove('pageThatMovesMeanwhileIsStillHeard')
 staying = [name for name in functions if name.startswith(STAYING)]
-assert len(staying) == 9, staying
+assert len(staying) == 10, staying
 if explore:
     # explore.py has put them into the tests.
     staying = [name for name in functions if name.startswith('what')]

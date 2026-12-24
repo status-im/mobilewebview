@@ -16,7 +16,11 @@ MUTATIONS = [
      '            QMetaObject::invokeMethod(backend, [backend, url]() { backend->updateUrlState(url); }, Qt::QueuedConnection);\n'),
     ('a finished page is not the next one', DELEGATE, 'NSURL *currentURL = wv.URL;\n',
      'NSURL *currentURL = wv.URL;\n                if (currentURL) backend->updateUrlState(QUrl::fromNSURL(currentURL));\n'),
-    ('a script opens no page', COMMON, 'return url.scheme() == QLatin1String("javascript");', 'return url.isEmpty();'),
+    ('a script opens no page', COMMON, 'if (url.scheme() != QLatin1String("javascript")) {', 'if (true) {'),
+    ('a script is no load of WebKit', COMMON, 'evaluateInPageWorld(QUrl::fromPercentEncoding(url.toEncoded(QUrl::RemoveScheme)));',
+     'loadUrlImpl(url);'),
+    ('a script runs among those of the page', VIEW, '        [webView evaluateJavaScript:source completionHandler:nil];\n',
+     '        (void)webView; (void)source; evaluateJavaScript(script);\n'),
     ('stop() goes back by itself', COMMON, 'has not begun.\n    d->loadOpenedNothing();\n', 'has not begun.\n'),
     ('a new native view shows nothing', COMMON, '    m_bridgeInstalled = false;\n    m_shownUrl.clear();\n', '    m_bridgeInstalled = false;\n'),
     ('a lost renderer shows nothing', COMMON, '    m_shownUrl.clear();\n    setLoading(false);\n', '    setLoading(false);\n'),
@@ -30,7 +34,8 @@ LIVE = ['pageThatStaysIsStillHeard', 'pageThatFinishesMeanwhileIsStillHeard', 'p
         'pageThatMovesMeanwhileIsStillHeard', 'pageIsStillHeardWhenALoadIsStoppedAtOnce', 'pageIsStillHeardWhenAnotherCannotBeReached',
         'pageIsStillHeardWhenItCannotBeLoadedAgain',
         'urlDoesNotGoBackWhileANewerLoadIsUnderWay', 'urlDoesNotGoBackOnceANewerLoadIsAskedFor',
-        'urlDoesNotGoBackWhenTheHostGoesOnAtOnce', 'urlGoesBackToWhereThePageHasMoved', 'urlStaysWhenTheFirstLoadOpensNothing']
+        'urlDoesNotGoBackWhenTheHostGoesOnAtOnce', 'urlGoesBackToWhereThePageHasMoved', 'urlStaysWhenTheFirstLoadOpensNothing',
+        'urlStaysWhenAScriptRunsMeanwhile']
 
 TELL = re.findall(r'^    void (what\w+)\(\);$', pathlib.Path('mobilewebview/tests/tst_mobilewebview_e2e.mm').read_text(), re.M)
 

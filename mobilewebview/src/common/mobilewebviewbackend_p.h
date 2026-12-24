@@ -82,6 +82,8 @@ public:
     virtual void stopImpl() = 0;
     virtual void clearHistoryImpl() = 0;
     virtual void evaluateJavaScript(const QString &script) = 0;
+    // Like a script of the page: evaluateJavaScript() may have a world of its own.
+    virtual void evaluateInPageWorld(const QString &script) { evaluateJavaScript(script); }
     virtual void updateNativeGeometry(const QRectF &rect) = 0;
     virtual void updateNativeVisibility(bool visible) = 0;
 
@@ -330,6 +332,7 @@ public:
     void updateUrlState(const QUrl &url);
     // The host's last load has opened no page: the view still shows what it did.
     void loadOpenedNothing();
+    bool runScriptOf(const QUrl &url);
     // A URL loadFileUrl() may show: a local file, or a content:// URI where
     // the platform reads those.
     bool isLocalPreviewUrl(const QUrl &url) const;

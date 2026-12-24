@@ -148,11 +148,11 @@ public:
     }
 
     // Answers all that waits for /never. A page at /unfinished finishes then.
-    void answerTheRest()
+    void answerTheRest(const QByteArray &target = "/nothing")
     {
         for (QTcpSocket *socket : findChildren<QTcpSocket *>()) {
             if (socket->state() == QAbstractSocket::ConnectedState) {
-                socket->write(response("/nothing"));
+                socket->write(response(target));
                 socket->flush();
                 socket->disconnectFromHost();
             }
@@ -358,6 +358,7 @@ private slots:
     void urlDoesNotGoBackWhenTheHostGoesOnAtOnce();
     void urlGoesBackToWhereThePageHasMoved();
     void urlStaysWhenTheFirstLoadOpensNothing();
+    void urlStaysWhenAScriptRunsMeanwhile();
     void framesGetTheirScriptsButNoBridge_data();
     void framesGetTheirScriptsButNoBridge();
     void defaultHttpUserAgentIsTheEngineDefault();
@@ -871,7 +872,6 @@ void MobileWebViewE2ETest::pageThatAsksAsWellIsStillHeard()
     QCOMPARE(backend.url(), first.url());
 }
 
-// The engine has not begun the load, and says nothing about it.
 // WebKit gives up a load that has not begun when the page goes to a part of itself.
 void MobileWebViewE2ETest::pageThatMovesMeanwhileIsStillHeard()
 {
@@ -894,6 +894,7 @@ void MobileWebViewE2ETest::pageThatMovesMeanwhileIsStillHeard()
     QVERIFY(backend.url().matches(first.url(), QUrl::RemoveFragment));
 }
 
+// The engine has not begun the load, and says nothing about it.
 void MobileWebViewE2ETest::pageIsStillHeardWhenALoadIsStoppedAtOnce()
 {
     OriginServer first;
@@ -1083,6 +1084,31 @@ void MobileWebViewE2ETest::urlStaysWhenTheFirstLoadOpensNothing()
     // An old WebView reports a download twice.
     QTRY_VERIFY_WITH_TIMEOUT(downloads.count() > 0, 10000);
     QVERIFY(!waitFor([&]() { return backend.url() != file; }, 500));
+}
+
+// A javascript: URL runs in the page on show, among its own scripts.
+void MobileWebViewE2ETest::urlStaysWhenAScriptRunsMeanwhile()
+{
+    OriginServer first;
+    OriginServer second(QStringLiteral("localhost"));
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    attachToWindow(backend, window);
+    Host app(backend);
+    backend.loadUrl(first.url());
+    QVERIFY2(app.servesPage(1), qPrintable(app.state()));
+
+    const QUrl next(second.origin() + QStringLiteral("/never"));
+    app.mayMissCalls = true;
+    backend.loadUrl(next);
+    QVERIFY(waitFor([&]() { return second.requests > 0; }));
+    backend.loadUrl(QUrl(QStringLiteral("javascript:shown.script = calls")));
+    const QString ran = QStringLiteral("document.documentElement.dataset.script");
+    QVERIFY(waitFor([&]() { return runJs(backend, ran).toInt() > 0; }));
+    second.answerTheRest("/");
+
+    QVERIFY2(app.servesPage(2), qPrintable(app.state()));
+    QCOMPARE(backend.url(), next);
 }
 
 void MobileWebViewE2ETest::framesGetTheirScriptsButNoBridge_data()

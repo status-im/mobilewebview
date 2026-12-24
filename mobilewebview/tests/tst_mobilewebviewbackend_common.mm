@@ -905,12 +905,13 @@ void MobileWebViewBackendCommonTest::scriptLeavesThePageOnShow()
     backend.updateUrlState(QUrl(kListed + QStringLiteral("/page")));
     QSignalSpy changes(&backend, &MobileWebViewBackend::urlChanged);
 
-    const QUrl script(QStringLiteral("javascript:go()"));
-    backend.loadUrl(script);
-    backend.setUrl(script);
+    const QString script = QStringLiteral("go('50% of a?', \"#b\")");
+    backend.loadUrl(QUrl(QStringLiteral("javascript:") + script));
+    backend.setUrl(QUrl(QStringLiteral("javascript:") + script));
 
-    QCOMPARE(g_lastCreatedPrivate->loadUrlCalls, 2);
-    QCOMPARE(g_lastCreatedPrivate->lastLoadedUrl, script);
+    QCOMPARE(g_lastCreatedPrivate->evaluateCalls, 2);
+    QCOMPARE(g_lastCreatedPrivate->lastScript, script);
+    QCOMPARE(g_lastCreatedPrivate->loadUrlCalls, 0);
     QCOMPARE(changes.count(), 0);
     QVERIFY(hears(backend, kListed));
 }
