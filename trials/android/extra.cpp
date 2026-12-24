@@ -5,6 +5,24 @@ class Extra : public QObject
     Q_OBJECT
 
 private slots:
+    // The system cannot make out the name, so the view is asked for nothing.
+    void pageIsStillHeardWhenAFileIsRefused()
+    {
+        OriginServer first;
+        QQuickWindow window;
+        MobileWebViewBackend backend;
+        attachToWindow(backend, window);
+        Host app(backend);
+        backend.loadUrl(first.url());
+        QVERIFY2(app.servesPage(1), qPrintable(app.state()));
+
+        app.mayMissCalls = true;
+        backend.loadFileUrl(QStringLiteral("file:///nowhere%00"), QString());
+        QVERIFY(backend.url() != first.url());
+        QVERIFY2(waitFor([&]() { return backend.url() == first.url(); }), qPrintable(backend.url().toString()));
+        QVERIFY2(app.servesPage(1), qPrintable(app.state()));
+    }
+
     void fileThatStaysIsNamedAgain_data()
     {
         QTest::addColumn<QString>("next");
