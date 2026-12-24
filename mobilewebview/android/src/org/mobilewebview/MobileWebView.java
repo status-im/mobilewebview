@@ -469,7 +469,7 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
             }
             if (prepared == null) {
                 mAskedUrl = requestedUrl;
-                notifyPageOnShow();
+                withNativePtr(ptr -> nativeOnPageOnShow(ptr, requestedUrl, null));
                 withNativePtr(ptr -> nativeOnNavigationFailed(ptr));
                 return;
             }

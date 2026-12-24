@@ -9,6 +9,7 @@ private slots:
     void pageIsStillHeardWhenAFileIsRefused()
     {
         OriginServer first;
+        OriginServer second(QStringLiteral("localhost"));
         QQuickWindow window;
         MobileWebViewBackend backend;
         attachToWindow(backend, window);
@@ -16,11 +17,17 @@ private slots:
         backend.loadUrl(first.url());
         QVERIFY2(app.servesPage(1), qPrintable(app.state()));
 
-        app.mayMissCalls = true;
-        backend.loadFileUrl(QStringLiteral("file:///nowhere%00"), QString());
-        QVERIFY(backend.url() != first.url());
-        QVERIFY2(waitFor([&]() { return backend.url() == first.url(); }), qPrintable(backend.url().toString()));
-        QVERIFY2(app.servesPage(1), qPrintable(app.state()));
+        for (const bool anotherWaits : {false, true}) {
+            app.mayMissCalls = true;
+            if (anotherWaits) {
+                backend.loadUrl(QUrl(second.origin() + QStringLiteral("/never")));
+                QVERIFY(waitFor([&]() { return second.requests > 0; }));
+            }
+            backend.loadFileUrl(QStringLiteral("file:///nowhere%00"), QString());
+            QVERIFY(backend.url() != first.url());
+            QVERIFY2(waitFor([&]() { return backend.url() == first.url(); }), qPrintable(backend.url().toString()));
+            QVERIFY2(app.servesPage(1), qPrintable(app.state()));
+        }
     }
 
     // prepare.py answers for the user, run.sh touches the page.

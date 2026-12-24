@@ -1350,8 +1350,8 @@ void AndroidWebViewPrivate::onPageOnShow(const QString &askedUrl, const QString 
     if (!m_askedUrl.isEmpty() && askedUrl != m_askedUrl) {
         return; // The host's last load is still on its way to WebView.
     }
-    if (url == QLatin1String("about:blank")) {
-        // WebView's name for a page of loadHtml().
+    if (url.isEmpty() || url == QLatin1String("about:blank")) {
+        // WebView has no name for a page of loadHtml(), and is not asked about a file that was refused.
         loadOpenedNothing();
     } else {
         updateUrlState(QUrl(url));
