@@ -1,0 +1,54 @@
+name: Trial, the old library on macOS
+
+on:
+  push:
+    branches:
+      - ab/silent-page-trials
+    paths:
+      - "trials/old_library.py"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    name: macOS, old
+    runs-on: macos-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 9901ec05fbab4d56bd05a8645344c4bffec70d27
+          path: base
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: "6.11.0"
+          arch: clang_64
+          modules: qtwebchannel
+      - name: Give the new tests to the old library
+        run: |
+          rm -rf base/mobilewebview/tests && cp -R mobilewebview/tests base/mobilewebview/tests
+          cd base && python3 ../trials/old_library.py
+      - name: Build
+        run: |
+          cmake -S base/mobilewebview -B build -G Ninja -DBUILD_TESTING=ON
+          cmake --build build --parallel --target tst_mobilewebview_e2e tst_mobilewebviewbackend_common
+      - name: The live tests
+        shell: bash
+        run: build/tests/tst_mobilewebview_e2e | grep -E '^(PASS|FAIL!|Totals|   (Actual|Expected|Loc))'
+      - name: The tests without a page
+        if: always()
+        shell: bash
+        run: build/tests/tst_mobilewebviewbackend_common | grep -E '^(FAIL!|Totals|   (Actual|Expected|Loc))'
+      - name: What happens
+        if: always()
+        shell: bash
+        run: |
+          (cd base && python3 ../trials/explore.py)
+          cmake --build build --parallel --target tst_mobilewebview_e2e
+          build/tests/tst_mobilewebview_e2e whatIfItIsStoppedAtOnce whatIfHtmlIsStoppedAtOnce whatIfAnUnfinishedPageIsStopped whatIfItCannotBeAsked whatIfThePageAsksAsWell whatIfTheHostGoesBackMeanwhile whatIfItIsAskedAgain whatIfAFileIsOnShow 2>&1 | grep -E 'TELLS|^(PASS|FAIL!|Totals|   (Actual|Expected|Loc))' | sed -E 's/^.*TELLS/TELLS/'
