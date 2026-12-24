@@ -44,10 +44,16 @@ void giveEnvironment(HRESULT code)
         ready(code, shared().environment.Get());
 }
 
+// Where the engine keeps the profiles.
+QDir engineFolder()
+{
+    return QDir(WebView2Runtime::dataFolder() + QStringLiteral("/EBWebView"));
+}
+
 // What a crash left of private views and of downloads without an answer.
 void removeLeftovers()
 {
-    QDir folder(WebView2Runtime::dataFolder() + QStringLiteral("/EBWebView"));
+    const QDir folder = engineFolder();
     if (folder.exists(QStringLiteral("lockfile")))
         return; // another process of the program uses it
     const QStringList left = folder.entryList({kPrivateFolder + QLatin1Char('*')}, QDir::Dirs);
@@ -95,23 +101,26 @@ void createEnvironment()
     if (SUCCEEDED(options.As(&crashOptions)))
         crashOptions->put_IsCustomCrashReportingEnabled(TRUE);
 
+    const bool isNew = !engineFolder().exists();
     const QString folder = QDir::toNativeSeparators(WebView2Runtime::dataFolder());
     const HRESULT code = CreateCoreWebView2EnvironmentWithOptions(
         nullptr, wide(folder), options.Get(),
         Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(
-            [](HRESULT code, ICoreWebView2Environment *created) -> HRESULT {
+            [isNew](HRESULT code, ICoreWebView2Environment *created) -> HRESULT {
                 ComPtr<ICoreWebView2Environment10> environment;
                 if (created)
                     code = created->QueryInterface(IID_PPV_ARGS(&environment));
-                if (!environment) {
+                const auto give = [environment, code]() {
+                    if (environment)
+                        useEnvironment(environment.Get());
                     giveEnvironment(code);
-                    return S_OK;
-                }
+                };
                 // An engine whose first profile has a name may stand still for five seconds.
-                showFirstPage(environment.Get(), [environment]() {
-                    useEnvironment(environment.Get());
-                    giveEnvironment(S_OK);
-                });
+                // In a new data folder it does so after an empty page.
+                if (environment && !isNew)
+                    showFirstPage(environment.Get(), give);
+                else
+                    give();
                 return S_OK;
             }).Get());
     if (FAILED(code))

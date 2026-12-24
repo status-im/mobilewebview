@@ -21,32 +21,45 @@ env:
   AQT_SOURCE: git+https://github.com/miurahr/aqtinstall@4c759852b1108cc801d8e24979136b895b5155d4
 
 jobs:
-  bare:
-    name: ${{ matrix.kind }} (${{ matrix.os }}, ${{ matrix.order }}, ${{ matrix.part }})
+  starts:
+    name: ${{ matrix.cold && 'cold' || 'warm' }} (${{ matrix.os }}, ${{ matrix.kind }}, ${{ matrix.part }})
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {os: windows-latest, kind: cold and new, order: n, part: 1, fresh: 1}
-          - {os: windows-latest, kind: cold and new, order: n, part: 2, fresh: 1}
-          - {os: windows-latest, kind: cold and new, order: d.n, part: 1, fresh: 1}
-          - {os: windows-latest, kind: cold and new, order: d.n, part: 2, fresh: 1}
-          - {os: windows-latest, kind: cold, order: n, part: 3}
-          - {os: windows-latest, kind: cold, order: d.n, part: 3}
-          - {os: windows-2022, kind: cold, order: n, part: 1}
-          - {os: windows-2022, kind: cold, order: d.n, part: 1}
-          - {os: windows-2022, kind: cold and new, order: n, part: 1, fresh: 1}
-          - {os: windows-2022, kind: cold and new, order: d.n, part: 1, fresh: 1}
+          - {os: windows-latest, kind: before, part: 1, cold: 1}
+          - {os: windows-latest, kind: before, part: 2, cold: 1}
+          - {os: windows-latest, kind: now, part: 1, cold: 1}
+          - {os: windows-latest, kind: now, part: 2, cold: 1}
+          - {os: windows-latest, kind: before, part: 1}
+          - {os: windows-latest, kind: now, part: 1}
+          - {os: windows-latest, kind: now, part: 2}
+          - {os: windows-2022, kind: before, part: 1, cold: 1}
+          - {os: windows-2022, kind: now, part: 1, cold: 1}
+          - {os: windows-2022, kind: now, part: 1}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
+    env:
+      MOBILEWEBVIEW_ENGINE_REQUIRED: 1
+      QTEST_FUNCTION_TIMEOUT: 1200000
     steps:
       - uses: actions/checkout@v4
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          aqtsource: ${{ env.AQT_SOURCE }}
+          arch: win64_msvc2022_64
+          modules: qthttpserver qtwebchannel qtwebsockets
+          cache: true
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - if: matrix.kind == 'before'
+        run: git apply -R --ignore-whitespace trials/repeats/first-page.patch
       - run: |
-          cmake -S trials/bare -B build
-          cmake --build build --config Release
-      - name: Start it over and over
+          cp trials/repeats/tst_exit_probe.cpp mobilewebview/tests/
+          sed -i 's/tst_windows_first_view/tst_windows_first_view tst_exit_probe/' mobilewebview/tests/CMakeLists.txt
+          cmake -S test-app -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+          cmake --build build --config Release --parallel --target tst_exit_probe
+      - name: Repeat
         env:
-          COLD: 1
-          FRESH: ${{ matrix.fresh }}
-        run: uv run --no-project --with psutil python trials/bare/starts.py build/Release/bare.exe 6 ${{ matrix.order }}
+          COLD: ${{ matrix.cold }}
+        run: uv run --no-project --with psutil python trials/repeats/exits.py build/bin/Release/tst_exit_probe.exe 15 1 1 waits

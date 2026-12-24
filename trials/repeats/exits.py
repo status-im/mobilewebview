@@ -14,6 +14,8 @@ from pathlib import Path
 
 import psutil
 
+from cold import empty_the_file_cache
+
 program, minutes, profiles, shown = sys.argv[1], float(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4])
 waits = sys.argv[5] == "waits"
 name = " ".join(sys.argv[3:])
@@ -96,6 +98,10 @@ good: dict[str, list[tuple[int, int]]] = collections.defaultdict(list)
 network_last = known = 0
 while time.monotonic() < deadline:
     rounds += 1
+    if os.environ.get("COLD"):
+        emptied = empty_the_file_cache()
+        if rounds == 1:
+            print("emptied the file cache:", emptied)
     value = f"v{time.time_ns()}"
     env = os.environ | {"PROFILES": str(profiles), "SHOWN": str(shown), "EXPECT": expected, "WRITE": value}
     app = subprocess.Popen([program], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
