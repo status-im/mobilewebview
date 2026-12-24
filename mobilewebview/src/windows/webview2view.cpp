@@ -20,6 +20,7 @@ using Ready = std::function<void(HRESULT, std::shared_ptr<WebView2View>)>;
 
 constexpr int kUnusedViewLifeMs = 1000;
 constexpr int kProfileLifeMs = 35000; // new cookies are on the disk after 30 s
+constexpr int kPrivateNameRestMs = 5000; // the engine closes the profile within a second
 
 QString defaultUserAgent;
 
@@ -201,7 +202,7 @@ WebView2View::~WebView2View()
         WebView2Runtime::removeAfterEngine(endingFolder);
     controller->Close();
     if (keeper)
-        dropLater(std::move(keeper), kProfileLifeMs);
+        dropLater(std::move(keeper), endingFolder.isEmpty() ? kProfileLifeMs : kPrivateNameRestMs);
 }
 
 void closeLater(const std::shared_ptr<WebView2View> &view)

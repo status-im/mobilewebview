@@ -51,11 +51,11 @@ empty view, which comes up before the first one of the host and is never shown, 
 profile open. It costs one process more for each Storage Profile in use, with some 20 MB
 of its own. Session cookies stay as long.
 
-**An incognito profile** closes with its view, and all that it kept goes. After the same
-35 seconds another incognito view gets its name, so there are only as many as were in use
-at a time. With a new name for each view the engine would hold 4 MB for every closed one.
+**An incognito profile** closes with its view, and all that it kept goes. Another
+incognito view gets its name five seconds later, since the engine may need one to close a
+profile. With a new name for each view the engine would hold 4 MB for every closed one.
 And if it deletes the profile of a closed view, the page of the next one has to wait: over
-3 s one time in ten, and up to a minute.
+3 s one time in seven, and a minute or more at worst.
 
 **What a browser does by itself is shut** before the first load: SmartScreen, crash
 reports, autofill, password saving, browser and zoom keys, swipe navigation, the
@@ -129,4 +129,4 @@ the view and the running Downloads with it, and the next load makes a new view.
 - QML shortcuts do not fire while the page has the keyboard, as on macOS.
 - The first view of a program takes longest, since it starts the browser process: 2 s
   were usual on a CI machine, and 23 s the most on one that had never run the engine.
-  A next one takes some 0.1 s, an incognito one 0.2 s, or up to 1 s if its profile is new.
+  A next one takes some 0.1 s, an incognito one 0.2 s, or 1 to 2 s if its profile is new.

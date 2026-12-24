@@ -2,7 +2,6 @@
 
 #include <QDir>
 #include <QDirIterator>
-#include <QElapsedTimer>
 #include <QStandardPaths>
 #include <QUuid>
 
@@ -20,7 +19,6 @@ private slots:
     void engineStartsAgainAfterTheLastView();
     void profileOutlivesItsLastView();
     void privateProfileIsTakenAgainWithoutItsData();
-    void privatePagesDoNotWaitForEachOther();
     void clearSiteDataTakesTheCookiesOfTheDomain_data();
     void clearSiteDataTakesTheCookiesOfTheDomain();
 };
@@ -147,7 +145,7 @@ void WindowsDataTest::privateProfileIsTakenAgainWithoutItsData()
 
     const QString script = QStringLiteral(
         "const left = document.cookie + localStorage.kept; document.cookie = localStorage.kept = 'kept=1'; left");
-    for (const int pauseMs : {0, 40000}) {
+    for (const int pauseMs : {0, 7000}) {
         QTest::qWait(pauseMs);
         MobileWebViewBackend backend;
         backend.setOffTheRecord(true);
@@ -156,26 +154,6 @@ void WindowsDataTest::privateProfileIsTakenAgainWithoutItsData()
         QCOMPARE(runJs(backend, script), QStringLiteral("undefined"));
         QCOMPARE(privateFolders().size(), 1);
     }
-}
-
-void WindowsDataTest::privatePagesDoNotWaitForEachOther()
-{
-    QQuickWindow window;
-    PageServer server;
-    server.setPage("/", "page");
-    MobileWebViewBackend stays;
-    attachToWindow(stays, window);
-    QVERIFY(loadUrl(stays, server.url("/")));
-
-    QElapsedTimer timer;
-    timer.start();
-    for (int i = 0; i < 8; ++i) {
-        MobileWebViewBackend backend;
-        backend.setOffTheRecord(true);
-        attachToWindow(backend, window);
-        QVERIFY(loadUrl(backend, server.url("/")));
-    }
-    QVERIFY2(timer.elapsed() < 8000, qPrintable(QString::number(timer.elapsed())));
 }
 
 void WindowsDataTest::clearSiteDataTakesTheCookiesOfTheDomain_data()

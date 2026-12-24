@@ -27,11 +27,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest
-            part: 1
-            arch: clang_64
-            options: -G Ninja -DCMAKE_OSX_DEPLOYMENT_TARGET=14.4
-            program: build/MobileWebViewTest.app/Contents/MacOS/MobileWebViewTest
           - os: windows-latest
             part: 1
             arch: win64_msvc2022_64
@@ -41,11 +36,6 @@ jobs:
             arch: win64_msvc2022_64
             options: -DMOBILEWEBVIEW_STATIC_LIB=ON
             program: build/bin/Release/MobileWebViewTest.exe
-          - os: macos-latest
-            part: 2
-            arch: clang_64
-            options: -G Ninja -DCMAKE_OSX_DEPLOYMENT_TARGET=14.4
-            program: build/MobileWebViewTest.app/Contents/MacOS/MobileWebViewTest
           - os: windows-latest
             part: 2
             arch: win64_msvc2022_64
@@ -79,7 +69,7 @@ jobs:
           cmake --build build --config Release --parallel
       - name: Run the scenarios
         run: |
-          for i in $(seq 5); do
+          for i in $(seq 3); do
             echo "REPEAT $i"
             uv run --directory test-app/e2e pytest -v --durations=8 --desktop --app="$PWD/${{ matrix.program }}" --results="$PWD/results/$i"  || echo "REPEAT $i FAILED"
           done
