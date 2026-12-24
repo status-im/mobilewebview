@@ -21,26 +21,44 @@ env:
   AQT_SOURCE: git+https://github.com/miurahr/aqtinstall@4c759852b1108cc801d8e24979136b895b5155d4
 
 jobs:
-  stall:
+  starts:
+    name: starts (${{ matrix.os }}, ${{ matrix.kind }})
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {os: windows-latest, part: 1}
-          - {os: windows-latest, part: 2}
-          - {os: windows-2022, part: 1}
+          - {os: windows-latest, kind: a pause of 20 s, pause: 20}
+          - {os: windows-latest, kind: a pause of 20 s again, pause: 20}
+          - {os: windows-latest, kind: no background network, pause: 0, options: --disable-background-networking}
+          - {os: windows-latest, kind: with a log, pause: 0, log: engine.log}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 60
+    env:
+      MOBILEWEBVIEW_ENGINE_REQUIRED: 1
+      QTEST_FUNCTION_TIMEOUT: 1200000
     steps:
       - uses: actions/checkout@v4
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          aqtsource: ${{ env.AQT_SOURCE }}
+          arch: win64_msvc2022_64
+          modules: qthttpserver qtwebchannel qtwebsockets
+          cache: true
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - name: Watch
-        run: uv run --no-project --with psutil python trials/repeats/stall.py 14
-      - name: Tasks that Windows has started
-        if: always()
-        shell: pwsh
-        run: |
-          Get-WinEvent -FilterHashtable @{LogName='Microsoft-Windows-TaskScheduler/Operational'; Id=100,102,129,200,201} -ErrorAction SilentlyContinue |
-            Sort-Object TimeCreated | ForEach-Object { 'TASK {0:HH:mm:ss} {1} {2}' -f $_.TimeCreated.ToUniversalTime(), $_.Id, ($_.Message -replace '\s+', ' ').Substring(0, [Math]::Min(170, ($_.Message -replace '\s+', ' ').Length)) }
-          Get-WinEvent -FilterHashtable @{LogName='System','Application'; StartTime=(Get-Date).AddMinutes(-15)} -ErrorAction SilentlyContinue |
-            Sort-Object TimeCreated | ForEach-Object { 'EVENT {0:HH:mm:ss} {1} {2} {3}' -f $_.TimeCreated.ToUniversalTime(), $_.ProviderName, $_.Id, ("$($_.Message)" -replace '\s+', ' ').Substring(0, [Math]::Min(150, ("$($_.Message)" -replace '\s+', ' ').Length)) }
+      - run: |
+          cp trials/repeats/tst_exit_probe.cpp mobilewebview/tests/
+          sed -i 's/tst_windows_first_view/tst_windows_first_view tst_exit_probe/' mobilewebview/tests/CMakeLists.txt
+          cmake -S test-app -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+          cmake --build build --config Release --parallel --target tst_exit_probe
+      - name: Repeat
+        env:
+          PAUSE: ${{ matrix.pause }}
+          ENGINE_LOG: ${{ matrix.log }}
+          WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: ${{ matrix.options }}
+        run: uv run --no-project --with psutil python trials/repeats/exits.py build/bin/Release/tst_exit_probe.exe 25 1 1 waits
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.log
+        with:
+          name: engine-logs
+          path: "*.log"

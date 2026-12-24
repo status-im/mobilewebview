@@ -4,16 +4,23 @@ was lost, and how the processes of the engine ended after the run that wrote it.
 import collections
 import ctypes
 import os
+import re
+import shutil
 import subprocess
 import sys
 import time
 from ctypes import wintypes
+from pathlib import Path
 
 import psutil
 
 program, minutes, profiles, shown = sys.argv[1], float(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4])
 waits = sys.argv[5] == "waits"
 name = " ".join(sys.argv[3:])
+pause = float(os.environ.get("PAUSE", "0"))
+engine_log = Path(os.environ["ENGINE_LOG"]).resolve() if os.environ.get("ENGINE_LOG") else None
+if engine_log:
+    os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = f"--enable-logging --v=1 --log-file={engine_log}"
 
 k32 = ctypes.WinDLL("kernel32", use_last_error=True)
 k32.OpenProcess.restype = wintypes.HANDLE
@@ -65,6 +72,21 @@ def ends(processes: list[tuple[str, int]], app_end: float) -> dict[str, tuple[in
     return told
 
 
+def longest_silence(log: Path) -> list[str]:
+    """The lines around the longest pause in a log of the engine."""
+    lines = log.read_text("utf-8", "replace").splitlines()
+    times = []
+    for i, line in enumerate(lines):
+        if m := re.match(r"\[[\d:]*\d{4}/(\d\d)(\d\d)(\d\d)\.(\d+)", line):
+            hours, minutes, seconds, part = m.groups()
+            times.append((3600 * int(hours) + 60 * int(minutes) + int(seconds) + float("0." + part), i))
+    if len(times) < 2:
+        return [f"{len(lines)} lines, {len(times)} with a time"]
+    gap, at = max((b[0] - a[0], b[1]) for a, b in zip(times, times[1:], strict=False))
+    return [f"{gap:.2f} s of silence before line {at} of {len(lines)}"] + [l[:260] for l in lines[max(0, at - 14):at + 8]]
+
+
+told_logs = 0
 deadline = time.monotonic() + 60 * minutes
 expected, before = "", None
 rounds = cookies = lost = lost_rounds = failed = 0
@@ -119,7 +141,19 @@ while time.monotonic() < deadline:
     if waits:
         for _, handle in processes:
             k32.WaitForSingleObject(handle, 30000)
+    if engine_log and engine_log.exists():
+        if firsts[-1] > 2500 and told_logs < 6:
+            told_logs += 1
+            shutil.copy(engine_log, f"slow-{rounds}.log")
+            print(f"SLOW {rounds}: the first view took {firsts[-1]} ms", flush=True)
+            for line in longest_silence(engine_log):
+                print("   ", line, flush=True)
+        elif firsts[-1] < 1500 and not Path("quick.log").exists():
+            shutil.copy(engine_log, "quick.log")
+        engine_log.unlink()
+    time.sleep(pause)
 
+print(f"TOTAL all first views {firsts}")
 firsts.sort()
 print(f"TOTAL exits {name}: {lost} of {cookies} cookies lost in {lost_rounds} of {rounds} rounds, {failed} failed; "
       f"the first view took {firsts[len(firsts) // 2]} ms, at most {firsts[-5:]}, over 2.5 s {sum(f > 2500 for f in firsts)}")
