@@ -27,6 +27,7 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         action="store_true",
         help="let scenarios look at the screen, move the mouse and type: only on a machine nobody uses",
     )
+    parser.addoption("--live", action="store_true", help="let scenarios open sites of others")
 
 
 def known_gaps() -> dict[tuple[str, str], str]:
@@ -55,8 +56,9 @@ def app(launcher: Launcher, request: pytest.FixtureRequest) -> Iterator[App]:
     """The test-app on its home screen."""
     scenario = request.node
     shutil.rmtree(folder_of(launcher, scenario.name), ignore_errors=True)
-    if scenario.get_closest_marker("desktop") and not request.config.getoption("--desktop"):
-        pytest.skip("needs --desktop")
+    for name in ("desktop", "live"):
+        if scenario.get_closest_marker(name) and not request.config.getoption(f"--{name}"):
+            pytest.skip(f"needs --{name}")
     app = launcher.app()
     for marker in scenario.iter_markers("needs"):
         if not app.capabilities[marker.args[0]]:

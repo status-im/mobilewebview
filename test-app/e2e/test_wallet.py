@@ -1,10 +1,13 @@
-"""A dApp and the wallet of the app."""
+"""dApps and the wallet of the app: on a page of the app, and with --live on sites of others."""
 
 from typing import Any
 
+import pytest
 from testapp import App, wait_until
 
 HELLO = "0x68656c6c6f"
+# What the test dApp of MetaMask wants signed.
+EXAMPLE = "0x" + b"Example `personal_sign` message".hex()
 
 
 def asked(app: App, method: str) -> dict[str, Any]:
@@ -45,3 +48,38 @@ def test_dapp_connects_and_gets_a_signature(app: App) -> None:
     asked(app, "personal_sign")
     app.invoke("approve")
     expect_text(app, "signature", app.screen["signatures"][HELLO])
+
+
+@pytest.mark.live
+def test_dapp_of_metamask_accepts_the_signature(app: App) -> None:
+    """It is made for tests of wallets, and finds out by itself who has signed."""
+    app.open("wallet")
+    account = app.screen["account"]
+    app.set(isMetaMask=True)
+    app.go("https://metamask.github.io/test-dapp/")
+
+    press(app, "connectButton")
+    assert asked(app, "eth_requestAccounts")["site"] == "https://metamask.github.io"
+    app.invoke("approve")
+    expect_text(app, "accounts", account)
+
+    press(app, "personalSign")
+    assert asked(app, "personal_sign")["params"][:2] == [EXAMPLE, account]
+    app.invoke("approve")
+    expect_text(app, "personalSignResult", app.screen["signatures"][EXAMPLE])
+
+    press(app, "personalSignVerify")
+    expect_text(app, "personalSignVerifySigUtilResult", account)
+
+
+@pytest.mark.live
+def test_infura_asks_the_wallet_to_sign_in(app: App) -> None:
+    """Infura signs in over a Snap, which MetaMask alone has. The person refuses, so no account is made."""
+    app.open("wallet")
+    app.set(isMetaMask=True)
+    app.go("https://app.infura.io/login")
+
+    press(app, "mm-auth-button")
+    assert asked(app, "wallet_requestSnaps")["site"] == "https://app.infura.io"
+    app.invoke("reject")
+    wait_until(lambda: "The person has refused" in app.js("document.body.innerText"), "the refusal on the page")
