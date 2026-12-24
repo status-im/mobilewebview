@@ -32,6 +32,9 @@ void OriginUtilsTest::testExtractOrigin_data()
     QTest::newRow("missing host") << QStringLiteral("https:///path") << QString();
     QTest::newRow("missing scheme") << QStringLiteral("//example.com/path") << QString();
     QTest::newRow("invalid url") << QStringLiteral("not-a-url") << QString();
+    QTest::newRow("page made by another") << QStringLiteral("blob:https://example.com:8080/9c4a")
+                                          << QStringLiteral("https://example.com:8080");
+    QTest::newRow("page made by one without an origin") << QStringLiteral("blob:null/9c4a") << QString();
 }
 
 void OriginUtilsTest::testExtractOrigin()
