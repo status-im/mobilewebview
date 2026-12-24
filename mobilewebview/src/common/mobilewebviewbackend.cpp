@@ -392,9 +392,11 @@ void MobileWebViewBackendPrivate::updateUrlState(const QUrl &url)
 
 void MobileWebViewBackendPrivate::loadOpenedNothing()
 {
-    if (!m_shownUrl.isEmpty()) {
-        updateUrlState(m_shownUrl);
+    if (m_shownUrl.isEmpty()) {
+        return;
     }
+    // An engine may not tell that it has gone to another part of the page on show.
+    updateUrlState(m_url.matches(m_shownUrl, QUrl::RemoveFragment) ? m_url : m_shownUrl);
 }
 
 bool MobileWebViewBackendPrivate::isLocalPreviewUrl(const QUrl &url) const

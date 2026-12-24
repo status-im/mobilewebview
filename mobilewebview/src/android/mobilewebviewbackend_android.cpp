@@ -1343,7 +1343,7 @@ void AndroidWebViewPrivate::onUrlSettled(const QString &url)
 {
     // WebView calls a page of loadHtml() about:blank, and names a newer load before it opens.
     const QUrl shown = url == QLatin1String("about:blank") ? m_shownUrl : QUrl(url);
-    if (extractOrigin(shown) == extractOrigin(m_shownUrl)) {
+    if (shown != m_url && extractOrigin(shown) == extractOrigin(m_shownUrl)) {
         updateUrlState(shown);
     }
 }

@@ -19,27 +19,30 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        code: [old, new]
+        code: [before, new, one look]
     name: macOS, ${{ matrix.code }}
     env:
-      ROOT: ${{ matrix.code == 'old' && 'base' || '.' }}
+      ROOT: ${{ matrix.code == 'before' && 'base' || '.' }}
     runs-on: macos-latest
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
-        if: matrix.code == 'old'
+        if: matrix.code == 'before'
         with:
-          ref: 9901ec05fbab4d56bd05a8645344c4bffec70d27
+          ref: 6266d540e9dc86fb19d14245c070a30e58504302
           path: base
       - uses: jurplel/install-qt-action@v4
         with:
           version: "6.11.0"
           arch: clang_64
           modules: qtwebchannel
-      - name: Give the new tests to the old library
-        if: matrix.code == 'old'
+      - name: Give the new tests to the library before
+        if: matrix.code == 'before'
         run: rm -rf base/mobilewebview/tests && cp -R mobilewebview/tests base/mobilewebview/tests
+      - name: Do not look at the page on show again when a load has failed
+        if: matrix.code == 'one look'
+        run: python3 trials/one_look.py
       - name: Build
         run: |
           (cd "$ROOT" && python3 "$GITHUB_WORKSPACE/trials/explore.py")
@@ -47,30 +50,31 @@ jobs:
           cmake --build build --parallel --target tst_mobilewebview_e2e tst_mobilewebviewbackend_common
       - name: What happens
         shell: bash
-        run: build/tests/tst_mobilewebview_e2e whatIfItIsStoppedAtOnce whatIfHtmlIsStoppedAtOnce whatIfAnUnfinishedPageIsStopped whatIfItCannotBeAsked whatIfThePageAsksAsWell whatIfTheHostGoesBackMeanwhile whatIfItIsAskedAgain whatIfAFileIsOnShow 2>&1 | grep -E 'TELLS|^(PASS|FAIL!|Totals|   (Actual|Expected|Loc))' | sed -E 's/^.*TELLS/TELLS/'
+        run: build/tests/tst_mobilewebview_e2e whatIfItFinishesMeanwhile whatIfItBeginsMeanwhile whatIfItIsAPartOfThePage whatIfItIsTheSameOrigin 2>&1 | grep -E 'TELLS|^(PASS|FAIL!|Totals|   (Actual|Expected|Loc))' | sed -E 's/^.*TELLS/TELLS/'
 
   android:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {api: 35, code: old}
+          - {api: 35, code: before}
           - {api: 29, code: new}
           - {api: 30, code: new}
           - {api: 35, code: new}
           - {api: 36, code: new}
     name: Android ${{ matrix.api }}, ${{ matrix.code }}
     env:
-      ROOT: ${{ matrix.code == 'old' && 'base' || '.' }}
+      ROOT: ${{ matrix.code == 'before' && 'base' || '.' }}
       SHORT: explore
+      TAPS: 1
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
-        if: matrix.code == 'old'
+        if: matrix.code == 'before'
         with:
-          ref: 9901ec05fbab4d56bd05a8645344c4bffec70d27
+          ref: 6266d540e9dc86fb19d14245c070a30e58504302
           path: base
       - uses: actions/setup-java@v4
         with:
@@ -85,8 +89,12 @@ jobs:
           echo "QTDIR=$RUNNER_TEMP/qt/6.11.0/android_x86_64" >> "$GITHUB_ENV"
           echo "QT_HOST_PATH=$RUNNER_TEMP/qt/6.11.0/gcc_64" >> "$GITHUB_ENV"
           echo "$RUNNER_TEMP/qt/6.11.0/gcc_64/bin" >> "$GITHUB_PATH"
-      - name: Add the cases
-        run: python3 trials/explore.py
+      - name: Add the cases, let the library say what WebView tells it
+        run: |
+          python3 trials/explore.py
+          cd "$ROOT"
+          python3 "$GITHUB_WORKSPACE/trials/say.py" android
+          python3 "$GITHUB_WORKSPACE/trials/android/stay.py"
       - name: Build the app
         run: |
           python3 trials/android/prepare.py "$ROOT" ${{ matrix.api }} $SHORT

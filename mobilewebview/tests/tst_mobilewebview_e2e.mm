@@ -146,6 +146,17 @@ public:
         return page;
     }
 
+    // Answers all that waits for /never. A page at /unfinished finishes then.
+    void answerTheRest()
+    {
+        for (QTcpSocket *socket : findChildren<QTcpSocket *>()) {
+            if (socket->state() == QAbstractSocket::ConnectedState) {
+                socket->write(response("/nothing"));
+                socket->disconnectFromHost();
+            }
+        }
+    }
+
     int requests = 0;
 
 private:

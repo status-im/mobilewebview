@@ -129,7 +129,7 @@ API_AVAILABLE(macos(11.3), ios(14.5))
                 backend->setLoadProgress(100);
                 // The page may have changed its URL since the commit (history.pushState).
                 NSURL *currentURL = wv.URL;
-                if (currentURL) {
+                if (currentURL && !wv.loading) {
                     backend->updateUrlState(QUrl::fromNSURL(currentURL));
                 }
                 // Fetch favicon URL via JavaScript
@@ -185,6 +185,10 @@ API_AVAILABLE(macos(11.3), ios(14.5))
                 // A load that makes way for a newer one leaves the URL to it.
                 if (navigation == self.askedLoad) {
                     backend->loadOpenedNothing();
+                    // The page on show may have opened after this load was asked for.
+                    if (webView.URL && !webView.loading) {
+                        backend->updateUrlState(QUrl::fromNSURL(webView.URL));
+                    }
                 }
                 backend->setLoadingState(false);
                 backend->setLoadedState(false);

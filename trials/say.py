@@ -16,17 +16,23 @@ if sys.argv[1] == 'apple':
         text = swap(text, (head, head + say % (word, more)))
     file.write_text(text)
 else:
-    file = pathlib.Path('mobilewebview/android/src/org/mobilewebview/MobileWebView.java')
-    log = 'android.util.Log.i("LIVE", "SAYS " + %s);'
-    file.write_text(swap(
-        file.read_text(),
+    host = pathlib.Path('mobilewebview/android/src/org/mobilewebview/MobileWebView.java')
+    say = 'say(%s);'
+    host.write_text(swap(
+        host.read_text(),
         ('contentLength) -> {\n            notifyUrlSettled();',
-         'contentLength) -> {\n            ' + log % '"download of " + url' + '\n            notifyUrlSettled();'),
+         'contentLength) -> {\n            ' + say % '"download " + url' + '\n            notifyUrlSettled();'),
         ('    public void onNavigationStarted(String url) {\n',
-         '    public void onNavigationStarted(String url) {\n        ' + log % '"start " + url' + '\n'),
-        ('        final String url = mWebView != null ? mWebView.getUrl() : null;\n        if (url != null) {\n',
-         '        final String url = mWebView != null ? mWebView.getUrl() : null;\n        ' + log % '"getUrl " + url'
-         + '\n        if (url != null) {\n')))
-    client = pathlib.Path('mobilewebview/android/src/org/mobilewebview/MobileWebViewClient.java')
-    client.write_text(swap(client.read_text(), (
-        '        Log.d(TAG, "onPageFinished: " + url);', '        ' + log % '"finish " + url')))
+         '    public void onNavigationStarted(String url) {\n        ' + say % '"start " + url' + '\n'),
+        ('    public void onNavigationFinished() {\n',
+         '    public void onNavigationFinished() {\n        ' + say % '"finish"' + '\n'),
+        ('    public void onProgressChanged(int progress) {\n',
+         '    public void onProgressChanged(int progress) {\n        ' + say % '"progress " + progress' + '\n'),
+        ('    /** A load is over, and one that opened no page', '''    private void say(String what) {
+        final android.webkit.WebHistoryItem item = mWebView != null ? mWebView.copyBackForwardList().getCurrentItem() : null;
+        android.util.Log.i("LIVE", "SAYS " + what + " | getUrl " + (mWebView != null ? mWebView.getUrl() : null)
+                + " | progress " + (mWebView != null ? mWebView.getProgress() : -1)
+                + " | opened " + (item != null ? item.getUrl() : null));
+    }
+
+    /** A load is over, and one that opened no page''')))
