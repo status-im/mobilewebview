@@ -34,7 +34,8 @@ private slots:
         Host app(backend);
         backend.loadUrl(first.url());
         QVERIFY2(app.servesPage(1), qPrintable(app.state()));
-        runJs(backend, QStringLiteral("onpointerdown = () => document.documentElement.dataset.touched = 1;"
+        // WebView asks only about a page that the user has touched, and takes the end of a touch for one.
+        runJs(backend, QStringLiteral("onclick = () => document.documentElement.dataset.touched = 1;"
                                       "onbeforeunload = event => { event.preventDefault(); return 'x'; }; 1"));
         QVERIFY(waitFor([&]() {
             return runJs(backend, QStringLiteral("document.documentElement.dataset.touched || ''")) == QLatin1String("1");

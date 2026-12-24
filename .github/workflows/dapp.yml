@@ -1,0 +1,93 @@
+name: Trial, dApps
+
+on:
+  push:
+    branches: [ab/silent-page-trials]
+    paths: ['trials/dapp/**', '.github/workflows/dapp.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dapp
+  cancel-in-progress: true
+
+env:
+  AQT_SOURCE: git+https://github.com/miurahr/aqtinstall@4c759852b1108cc801d8e24979136b895b5155d4
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  dapp:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            arch: clang_64
+            options: -G Ninja -DCMAKE_OSX_DEPLOYMENT_TARGET=14.4
+            program: build/MobileWebViewTest.app/Contents/MacOS/MobileWebViewTest
+          - os: windows-latest
+            arch: win64_msvc2022_64
+            program: build/bin/Release/MobileWebViewTest.exe
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          path: harness
+      - uses: actions/checkout@v4
+        with:
+          ref: 1da5e3dad60fa3e9fc504309e61fa37915883a15
+          path: code
+      - name: Put the change in
+        run: |
+          git -C code apply --whitespace=nowarn "$PWD/harness/trials/dapp/dapp.patch"
+          git -C code status --short
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: "6.12.1"
+          aqtsource: ${{ env.AQT_SOURCE }}
+          arch: ${{ matrix.arch }}
+          modules: qthttpserver qtwebchannel qtwebsockets
+          cache: true
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - id: built
+        uses: actions/cache@v4
+        with:
+          path: code/build
+          key: dapp-${{ matrix.os }}-${{ hashFiles('code/mobilewebview/**', 'code/test-app/*.*', 'code/test-app/qml/**', 'code/test-app/js/**', 'code/test-app/web/**') }}
+      - if: steps.built.outputs.cache-hit != 'true'
+        working-directory: code
+        run: |
+          cmake -S test-app -B build ${{ matrix.options }} -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+          cmake --build build --config Release --parallel
+      - name: On a page of the app
+        working-directory: code
+        run: |
+          uv run --directory test-app/e2e pytest -v test_screens.py test_scripts.py test_messages.py test_wallet.py --app="$PWD/${{ matrix.program }}" --results="$PWD/results/own" || echo "TOTAL own page FAILED"
+          bad=0
+          for i in $(seq 20); do
+            uv run --directory test-app/e2e pytest -q test_wallet.py --app="$PWD/${{ matrix.program }}" --results="$PWD/results/again-$i" > out.txt 2>&1 || { bad=$((bad + 1)); tail -40 out.txt; }
+          done
+          echo "TOTAL own page, $bad bad of 20 more runs"
+      - name: A look at sites of others
+        if: hashFiles('harness/trials/dapp/test_look.py') != ''
+        working-directory: code
+        run: |
+          cp ../harness/trials/dapp/test_look.py test-app/e2e/
+          uv run --directory test-app/e2e pytest -v -s test_look.py --app="$PWD/${{ matrix.program }}" --results="$PWD/results/look" || echo "TOTAL look FAILED"
+          tail -c 6000 results/look/app.log || true
+      - name: On sites of others
+        working-directory: code
+        run: |
+          uv run --directory test-app/e2e pytest -v --live -m live --app="$PWD/${{ matrix.program }}" --results="$PWD/results/live" || echo "TOTAL live FAILED"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dapp-${{ matrix.os }}
+          path: code/results
