@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - ab/silent-page-trials
+    paths:
+      - "trials/everything.txt"
 
 permissions:
   contents: read

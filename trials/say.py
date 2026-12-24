@@ -6,7 +6,7 @@ from neutral import swap
 if sys.argv[1] == 'apple':
     file = pathlib.Path('mobilewebview/src/darwin/navigationdelegate.mm')
     text = file.read_text()
-    say = '    NSLog(@"SAYS %s url %%@ loading %%d %%@", webView.URL, webView.loading, %s);\n'
+    say = '    NSLog(@"SAYS %s %%p url %%@ loading %%d %%@", navigation, webView.URL, webView.loading, %s);\n'
     for head, word, more in (
             ('didStartProvisionalNavigation:(WKNavigation *)navigation {\n', 'start ', '@""'),
             ('didCommitNavigation:(WKNavigation *)navigation {\n', 'commit', '@""'),
