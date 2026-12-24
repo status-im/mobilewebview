@@ -1,0 +1,90 @@
+diff --git a/mobilewebview/src/windows/mobilewebviewbackend_windows.cpp b/mobilewebview/src/windows/mobilewebviewbackend_windows.cpp
+index a7a13b5..aa2de8c 100644
+--- a/mobilewebview/src/windows/mobilewebviewbackend_windows.cpp
++++ b/mobilewebview/src/windows/mobilewebviewbackend_windows.cpp
+@@ -247,6 +247,7 @@ void WindowsWebViewPrivate::onViewCreated(HRESULT code, const std::shared_ptr<We
+         return;
+     }
+ 
++    STAGE("the view at the backend");
+     // The host may answer with an override, which the first request carries, or
+     // by asking for another profile.
+     const ViewGuard guard = m_guard;
+@@ -444,6 +445,7 @@ void WindowsWebViewPrivate::startWaitingLoad()
+     if (!m_page || !m_scriptsInstalled || !m_load)
+         return;
+     const Load load = std::exchange(m_load, nullptr);
++    STAGE("the scripts are in, the load begins");
+     m_page->empty = false;
+     if (!load(*m_page))
+         m_page->navigation.failLoad();
+diff --git a/mobilewebview/src/windows/webview2navigation.cpp b/mobilewebview/src/windows/webview2navigation.cpp
+index c7b5387..54a4ce6 100644
+--- a/mobilewebview/src/windows/webview2navigation.cpp
++++ b/mobilewebview/src/windows/webview2navigation.cpp
+@@ -88,6 +88,7 @@ void WebView2Navigation::failLoad()
+ 
+ void WebView2Navigation::onStarting(ICoreWebView2NavigationStartingEventArgs *args)
+ {
++    STAGE("a navigation starts");
+     const UINT64 navigation = valueOf(args, &ICoreWebView2NavigationStartingEventArgs::get_NavigationId);
+     const QString address = textOf(args, &ICoreWebView2NavigationStartingEventArgs::get_Uri);
+     ComPtr<ICoreWebView2NavigationStartingEventArgs3> more;
+@@ -149,6 +150,7 @@ void WebView2Navigation::onContentLoading(ICoreWebView2ContentLoadingEventArgs *
+ 
+ void WebView2Navigation::onCompleted(ICoreWebView2NavigationCompletedEventArgs *args)
+ {
++    STAGE("a navigation is complete");
+     const UINT64 navigation = valueOf(args, &ICoreWebView2NavigationCompletedEventArgs::get_NavigationId);
+     if (navigation == m_document) {
+         ComPtr<ICoreWebView2NavigationCompletedEventArgs2> more;
+diff --git a/mobilewebview/src/windows/webview2runtime.cpp b/mobilewebview/src/windows/webview2runtime.cpp
+index 06a63e6..006b2f2 100644
+--- a/mobilewebview/src/windows/webview2runtime.cpp
++++ b/mobilewebview/src/windows/webview2runtime.cpp
+@@ -85,6 +85,7 @@ void useEnvironment(ICoreWebView2Environment10 *environment)
+ void createEnvironment()
+ {
+     // Qt does this for its windows platform, but not for the offscreen one.
++    STAGE("environment asked");
+     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+     removeLeftovers();
+ 
+@@ -99,6 +100,7 @@ void createEnvironment()
+         nullptr, wide(folder), options.Get(),
+         Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(
+             [](HRESULT code, ICoreWebView2Environment *created) -> HRESULT {
++                STAGE("environment ready");
+                 ComPtr<ICoreWebView2Environment10> environment;
+                 if (created)
+                     code = created->QueryInterface(IID_PPV_ARGS(&environment));
+diff --git a/mobilewebview/src/windows/webview2support.h b/mobilewebview/src/windows/webview2support.h
+index a28692b..f9441ee 100644
+--- a/mobilewebview/src/windows/webview2support.h
++++ b/mobilewebview/src/windows/webview2support.h
+@@ -6,10 +6,13 @@
+ #include <QObject>
+ #include <QString>
+ 
++#include <cstdio>
+ #include <functional>
+ #include <memory>
+ #include <utility>
+ 
++#define STAGE(what) (std::printf("STAGE %llu %s\n", GetTickCount64(), what), std::fflush(stdout))
++
+ /// The text in the form that Windows calls take. Lives as long as the string.
+ inline LPCWSTR wide(const QString &text)
+ {
+diff --git a/mobilewebview/src/windows/webview2view.cpp b/mobilewebview/src/windows/webview2view.cpp
+index 320234e..0cc5ea4 100644
+--- a/mobilewebview/src/windows/webview2view.cpp
++++ b/mobilewebview/src/windows/webview2view.cpp
+@@ -119,6 +119,7 @@ void createInEnvironment(ICoreWebView2Environment10 *environment, const WebView2
+ 
+     const auto created = [environment = ComPtr<ICoreWebView2Environment10>(environment), profile,
+                           ready](HRESULT code, ICoreWebView2Controller *controller) {
++        STAGE("a controller ready");
+         const auto view = std::make_shared<WebView2View>();
+         view->environment = environment;
+         if (controller)

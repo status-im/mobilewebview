@@ -87,6 +87,7 @@ def longest_silence(log: Path) -> list[str]:
 
 
 told_logs = 0
+told_stages = [0, 0]
 deadline = time.monotonic() + 60 * minutes
 expected, before = "", None
 rounds = cookies = lost = lost_rounds = failed = 0
@@ -137,6 +138,11 @@ while time.monotonic() < deadline:
     if expected:
         cookies += profiles
     firsts.append(int(lines[-1].split()[3]))
+    stages = [line.split(" ", 2)[1:] for line in lines if line.startswith("STAGE ")]
+    if stages and (firsts[-1] > 2500 and told_stages[1] < 12 or firsts[-1] <= 2500 and told_stages[0] < 3):
+        told_stages[firsts[-1] > 2500] += 1
+        print(f"STAGES of a first view in {firsts[-1]} ms: "
+              + "; ".join(f"+{int(at) - int(stages[0][0])} {what}" for at, what in stages), flush=True)
     expected, before = value, (processes, end_of(int(app._handle))[1])
     if waits:
         for _, handle in processes:
