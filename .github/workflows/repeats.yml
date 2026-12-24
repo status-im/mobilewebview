@@ -21,13 +21,23 @@ env:
   AQT_SOURCE: git+https://github.com/miurahr/aqtinstall@4c759852b1108cc801d8e24979136b895b5155d4
 
 jobs:
-  private:
+  flakes:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, windows-2022]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+        include:
+          - {library: fixed, part: 1}
+          - {library: fixed, part: 2}
+          - {library: fixed, part: 3}
+          - {library: fixed, part: 4}
+          - {library: base, part: 1}
+          - {library: base, part: 2}
+          - {library: base, part: 3}
+          - {library: base, part: 4}
+    runs-on: windows-latest
+    timeout-minutes: 75
+    env:
+      LIMIT: 900
     steps:
       - uses: actions/checkout@v4
       - uses: jurplel/install-qt-action@v4
@@ -38,14 +48,14 @@ jobs:
           modules: qthttpserver qtwebchannel qtwebsockets
           cache: true
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - run: git apply --ignore-whitespace trials/repeats/fixed.patch
+      - run: git apply --ignore-whitespace trials/repeats/${{ matrix.library }}.patch
       - run: |
           cmake -S test-app -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
           cmake --build build --config Release --parallel
-      - name: Memory
-        run: |
-          memory() { uv run --directory test-app/e2e python "$PWD/trials/repeats/private_memory.py" "$PWD/build/bin/Release/MobileWebViewTest.exe" "$PWD/results/$1" 200; }
-          echo WITH DELETE; memory with
-          echo WITHOUT DELETE; NO_DELETE=1 memory without
-          echo WITH DELETE; memory with2
-          echo WITHOUT DELETE; NO_DELETE=1 memory without2
+      - name: Repeat
+        run: uv run --directory test-app/e2e python "$PWD/trials/repeats/flakes.py" cookies "$PWD/build/bin/Release/MobileWebViewTest.exe" "$PWD/results" 35
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stalls-${{ matrix.library }}-${{ matrix.part }}
+          path: results

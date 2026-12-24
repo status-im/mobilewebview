@@ -17,7 +17,15 @@ results.mkdir(parents=True, exist_ok=True)
 def cookies(app: App) -> None:
     app.open("profile-isolation")
     app.invoke("run_test")
-    wait_until(lambda: app.screen["phase"] == "done", "the verdict")
+    start = time.monotonic()
+    try:
+        wait_until(lambda: app.screen["phase"] == "done", "the verdict", timeout=30)
+    except AssertionError:
+        print(f"STALL in round {runs}: {[event for event in app.events()[-60:] if 'load' in event][-4:]}", flush=True)
+        try:
+            wait_until(lambda: app.screen["phase"] == "done", "the verdict", timeout=float(os.environ.get("LIMIT", 30)))
+        finally:
+            print(f"STALL in round {runs} took {time.monotonic() - start:.0f} s", flush=True)
     assert app.screen["verdict"] == "pass", app.screen["detail"]
 
 

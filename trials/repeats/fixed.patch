@@ -18,7 +18,7 @@ index c05042e..9767760 100644
      });
  }
 diff --git a/mobilewebview/src/windows/webview2view.cpp b/mobilewebview/src/windows/webview2view.cpp
-index 37199c3..3543b3a 100644
+index bc1368b..69f2e05 100644
 --- a/mobilewebview/src/windows/webview2view.cpp
 +++ b/mobilewebview/src/windows/webview2view.cpp
 @@ -6,6 +6,7 @@
@@ -67,7 +67,7 @@ index 37199c3..3543b3a 100644
              if (!environment) {
 @@ -197,7 +215,8 @@ WebView2View::~WebView2View()
      if (!endingFolder.isEmpty()) {
-         // Delete() alone leaves the folder of the last view.
+         // Delete() frees its memory, but leaves the folder of the last view.
          WebView2Runtime::removeAfterEngine(endingFolder);
 -        profile->Delete();
 +        if (!qEnvironmentVariableIsSet("NO_DELETE"))
