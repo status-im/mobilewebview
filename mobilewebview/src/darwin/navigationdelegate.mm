@@ -16,12 +16,6 @@ static NSURL *urlOnShow(WKWebView *webView)
 
 @implementation NavigationDelegate
 
-- (void)dealloc
-{
-    [_askedLoad release];
-    [super dealloc];
-}
-
 - (void)webView:(WKWebView *)webView
     decidePolicyForNavigationAction:(WKNavigationAction *)navigationAction
                     decisionHandler:(void (^)(WKNavigationActionPolicy))decisionHandler
@@ -188,11 +182,9 @@ API_AVAILABLE(macos(11.3), ios(14.5))
         runOnMainThread(^{
             MobileWebViewBackend *backend = self.owner;
             if (backend) {
+                // The load has opened no page. The URL stays when a newer load is under way.
                 if (NSURL *shown = urlOnShow(webView)) {
                     backend->updateUrlState(QUrl::fromNSURL(shown));
-                } else if (navigation == self.askedLoad) {
-                    // An older load of the host leaves the URL to the newer one.
-                    backend->loadOpenedNothing();
                 }
                 backend->setLoadingState(false);
                 backend->setLoadedState(false);

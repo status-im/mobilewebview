@@ -79,24 +79,29 @@ private slots:
 
     void urlFollowsThePage_data()
     {
+        QTest::addColumn<QString>("open");
         QTest::addColumn<QString>("script");
         QTest::addColumn<QString>("path");
+        const QString push = QStringLiteral("history.pushState(null, '', '%1')");
         // As before this change.
-        QTest::newRow("to a part") << QStringLiteral("location.hash = 'part'") << QStringLiteral("/#part");
-        QTest::newRow("to a place of its own") << QStringLiteral("history.pushState(null, '', '/moved')") << QStringLiteral("/moved");
+        QTest::newRow("to a part") << QStringLiteral("/") << QStringLiteral("location.hash = 'part'") << QStringLiteral("/#part");
+        QTest::newRow("to a place of its own") << QStringLiteral("/") << push.arg(QStringLiteral("/moved")) << QStringLiteral("/moved");
+        QTest::newRow("to the address that led to it") << QStringLiteral("/to?/") << push.arg(QStringLiteral("/to?/")) << QStringLiteral("/to?/");
     }
 
     void urlFollowsThePage()
     {
+        QFETCH(QString, open);
         QFETCH(QString, script);
         QFETCH(QString, path);
         OriginServer site;
         QQuickWindow window;
         MobileWebViewBackend backend;
         attachToWindow(backend, window);
-        backend.loadUrl(site.url());
+        backend.loadUrl(QUrl(site.origin() + open));
         QVERIFY(waitFor([&]() { return backend.loaded(); }));
         QTest::qWait(500);
+        QCOMPARE(backend.url(), site.url());
 
         runJs(backend, script);
 
@@ -173,26 +178,28 @@ private slots:
         QCOMPARE(named, expected);
     }
 
-    void urlFollowsThePageBack_data()
+    void urlFollowsAPageThatStillLoads()
     {
-        QTest::addColumn<QString>("open");
-        QTest::addColumn<QString>("asked");
-        QTest::newRow("to a part the app has asked for") << QStringLiteral("/") << QStringLiteral("/#one");
-        QTest::newRow("to a page that waits for an image") << QString() << QStringLiteral("/unfinished");
-    }
-
-    void urlFollowsThePageBack()
-    {
-        QFETCH(QString, open);
-        QFETCH(QString, asked);
         OriginServer site;
         QQuickWindow window;
         MobileWebViewBackend backend;
         attachToWindow(backend, window);
-        for (const QString &path : {open, asked}) {
-            if (path.isEmpty())
-                continue;
-            backend.loadUrl(QUrl(site.origin() + path));
+        backend.loadUrl(QUrl(site.origin() + QStringLiteral("/unfinished")));
+        QVERIFY(waitFor([&]() { return callsMade(backend) > 1; }));
+
+        runJs(backend, QStringLiteral("location.hash = 'part'"));
+        QVERIFY2(waitFor([&]() { return backend.url().fragment() == QLatin1String("part"); }), qPrintable(backend.url().toString()));
+    }
+
+    void urlFollowsThePageBackToAPartTheAppHasAskedFor()
+    {
+        OriginServer site;
+        QQuickWindow window;
+        MobileWebViewBackend backend;
+        attachToWindow(backend, window);
+        const QUrl asked(site.origin() + QStringLiteral("/#one"));
+        for (const QUrl &url : {site.url(), asked}) {
+            backend.loadUrl(url);
             QVERIFY(waitFor([&]() { return callsMade(backend) > 1; }));
             QTest::qWait(500);
         }
@@ -200,9 +207,7 @@ private slots:
         runJs(backend, QStringLiteral("location.hash = 'two'"));
         QVERIFY2(waitFor([&]() { return backend.url().fragment() == QLatin1String("two"); }), qPrintable(backend.url().toString()));
         runJs(backend, QStringLiteral("history.back()"));
-
-        const QUrl back(site.origin() + asked);
-        QVERIFY2(waitFor([&]() { return backend.url() == back; }), qPrintable(backend.url().toString()));
+        QVERIFY2(waitFor([&]() { return backend.url() == asked; }), qPrintable(backend.url().toString()));
     }
 
     void fileDoesNotOpenAfterStop()

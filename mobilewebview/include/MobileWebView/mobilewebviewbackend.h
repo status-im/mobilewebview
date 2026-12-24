@@ -126,8 +126,6 @@ public:
 
     // Internal methods (used by private implementation and platform delegates)
     void updateUrlState(const QUrl &url);
-    /// The host's last load has opened no page: the view still shows what it did.
-    void loadOpenedNothing();
     void updateAllowedOrigins(const QStringList &origins);
     void setLoadingState(bool loading);
     void setLoadedState(bool loaded);

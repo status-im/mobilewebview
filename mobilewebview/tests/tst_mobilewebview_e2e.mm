@@ -111,10 +111,7 @@ public:
                     if (answer.isEmpty())
                         return;
                     socket->write(answer);
-                    socket->flush();
                     socket->disconnectFromHost();
-                    if (answered)
-                        answered();
                 });
             }
         });
@@ -156,13 +153,13 @@ public:
         for (QTcpSocket *socket : findChildren<QTcpSocket *>()) {
             if (socket->state() == QAbstractSocket::ConnectedState) {
                 socket->write(response("/nothing"));
+                socket->flush();
                 socket->disconnectFromHost();
             }
         }
     }
 
     int requests = 0;
-    std::function<void()> answered;
 
 private:
     static QByteArray response(const QByteArray &target)
@@ -834,9 +831,12 @@ void MobileWebViewE2ETest::pageThatFinishesMeanwhileIsStillHeard()
             backend.stop();
     });
 
+    // The page finishes, and the view hears of it after the host has asked for the next one.
+    QVERIFY(waitFor([&]() { return first.requests > 1; }));
+    first.answerTheRest();
+    QThread::msleep(500);
     app.mayMissCalls = true;
     backend.loadUrl(QUrl(second.origin() + QStringLiteral("/nothing")));
-    first.answerTheRest();
     QVERIFY(waitFor([&]() { return finished; }));
 
     QVERIFY2(waitFor([&]() { return backend.url() == shown; }), qPrintable(backend.url().toString()));
@@ -992,14 +992,16 @@ void MobileWebViewE2ETest::urlDoesNotGoBackOnceANewerLoadIsAskedFor()
     QVERIFY2(app.servesPage(1), qPrintable(app.state()));
     connect(&backend, &MobileWebViewBackend::urlChanged, this, [&]() { named += backend.url().toString(); });
 
-    const QStringList asked{second.origin() + QStringLiteral("/nothing"), third.origin() + QStringLiteral("/never")};
-    second.answered = [&]() {
-        QThread::msleep(500);
-        backend.loadUrl(QUrl(asked.last()));
-    };
+    const QStringList asked{second.origin() + QStringLiteral("/never"), third.origin() + QStringLiteral("/never")};
     app.mayMissCalls = true;
     backend.loadUrl(QUrl(asked.first()));
+    QVERIFY(waitFor([&]() { return second.requests > 0; }));
+    QVERIFY(pageKeepsCalling(backend, 25));
 
+    // The load opens nothing, and the view hears of it after the host has asked for another page.
+    second.answerTheRest();
+    QThread::msleep(500);
+    backend.loadUrl(QUrl(asked.last()));
     QVERIFY(waitFor([&]() { return third.requests > 0; }));
     QVERIFY(pageKeepsCalling(backend, 25));
     QCOMPARE(named, asked);

@@ -934,12 +934,6 @@ void MobileWebViewBackend::updateUrlState(const QUrl &url)
     d->updateUrlState(url);
 }
 
-void MobileWebViewBackend::loadOpenedNothing()
-{
-    Q_D(MobileWebViewBackend);
-    d->loadOpenedNothing();
-}
-
 void MobileWebViewBackend::updateAllowedOrigins(const QStringList &origins)
 {
     Q_D(MobileWebViewBackend);

@@ -328,6 +328,7 @@ public:
     void setLoadProgress(int progress);
     void setFavicon(const QString &favicon);
     void updateUrlState(const QUrl &url);
+    // The host's last load has opened no page: the view still shows what it did.
     void loadOpenedNothing();
     // A URL loadFileUrl() may show: a local file, or a content:// URI where
     // the platform reads those.

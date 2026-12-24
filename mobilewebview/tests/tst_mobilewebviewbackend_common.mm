@@ -318,7 +318,6 @@ private slots:
     void updateUrlStateKeepsAllowedOriginsOnSameOriginNavigation();
     void updateUrlStateAtNavigationStartRefreshesOriginsBeforeFinish();
     void stopGoesBackToThePageOnShow();
-    void loadThatMakesWayForANewerOneLeavesTheUrlToIt();
     void hostOriginsHoldWhateverTheViewOpens();
     void hostOriginsHoldForAChannelSetBeforeOrAfter();
     void hostOriginsMayBePatterns();
@@ -897,35 +896,6 @@ void MobileWebViewBackendCommonTest::stopGoesBackToThePageOnShow()
     backend.loadUrl(next);
     backend.stop();
     QCOMPARE(backend.url(), next);
-}
-
-void MobileWebViewBackendCommonTest::loadThatMakesWayForANewerOneLeavesTheUrlToIt()
-{
-    MobileWebViewBackend backend;
-    const QUrl shown(kListed + QStringLiteral("/page"));
-    const QUrl next(kOther + QStringLiteral("/page"));
-    backend.updateUrlState(shown);
-    backend.loadUrl(next);
-
-    // WebKit gives out navigations of its own only; the delegate compares them.
-    WKNavigation *older = (WKNavigation *)[[NSObject alloc] init];
-    WKNavigation *newer = (WKNavigation *)[[NSObject alloc] init];
-    NavigationDelegate *delegate = [[NavigationDelegate alloc] init];
-    delegate.owner = &backend;
-    delegate.askedLoad = newer;
-    WKWebView *webView = [[WKWebView alloc] initWithFrame:CGRectZero];
-    NSError *error = [NSError errorWithDomain:@"test" code:1 userInfo:nil];
-
-    [delegate webView:webView didFailProvisionalNavigation:older withError:error];
-    QCOMPARE(backend.url(), next);
-
-    [delegate webView:webView didFailProvisionalNavigation:newer withError:error];
-    QCOMPARE(backend.url(), shown);
-
-    [webView release];
-    [delegate release];
-    [newer release];
-    [older release];
 }
 
 void MobileWebViewBackendCommonTest::hostOriginsHoldWhateverTheViewOpens()

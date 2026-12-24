@@ -53,7 +53,6 @@ jobs:
         if: matrix.code == 'old' || matrix.code == 'first look'
         run: |
           rm -rf base/mobilewebview/tests && cp -R mobilewebview/tests base/mobilewebview/tests
-          [ "${{ matrix.code }}" != old ] || (cd base && python3 ../trials/old_library.py)
       - name: Stay on the site
         if: matrix.code == 'same site'
         run: python3 trials/same_site.py

@@ -7,16 +7,10 @@ asked = sys.argv[2:]
 
 COMMON = 'mobilewebview/src/common/mobilewebviewbackend.cpp'
 DELEGATE = 'mobilewebview/src/darwin/navigationdelegate.mm'
-VIEW = 'mobilewebview/src/darwin/mobilewebviewbackend_darwin.mm'
 MUTATIONS = [
-    ('a load is told of while something loads', DELEGATE, 'else if (navigation == self.askedLoad) {', 'else if (false) {'),
-    ('only the last load counts then', DELEGATE, 'else if (navigation == self.askedLoad) {', 'else if (true) {'),
-    ('any load that failed counts otherwise', DELEGATE, 'if (NSURL *shown = urlOnShow(webView)) {',
-     'if (NSURL *shown = navigation == self.askedLoad ? urlOnShow(webView) : nil) {'),
-    ('the page may have moved', DELEGATE, 'if (NSURL *shown = urlOnShow(webView)) {', 'if (NSURL *shown = nil) {'),
+    ('a load that fails is told of', DELEGATE, 'if (NSURL *shown = urlOnShow(webView)) {', 'if (NSURL *shown = nil) {'),
     ('something else may load by then', DELEGATE, 'if (NSURL *shown = urlOnShow(webView)) {', 'if (NSURL *shown = webView.URL) {'),
     ('a finished page is not the next one', DELEGATE, 'NSURL *currentURL = urlOnShow(wv);', 'NSURL *currentURL = wv.URL;'),
-    ('the newest load is known', VIEW, 'delegate.askedLoad = [webView loadRequest:request];', '[webView loadRequest:request];'),
     ('stop() goes back by itself', COMMON, 'has not begun.\n    d->loadOpenedNothing();\n', 'has not begun.\n'),
     ('a new native view shows nothing', COMMON, '    m_bridgeInstalled = false;\n    m_shownUrl.clear();\n', '    m_bridgeInstalled = false;\n'),
     ('a lost renderer shows nothing', COMMON, '    m_shownUrl.clear();\n    setLoading(false);\n', '    setLoading(false);\n'),
@@ -47,7 +41,7 @@ def check(until_red=False):
                    for name, row in re.findall(r'^FAIL!\s+: \w+::(\w+)\(([^)]*)\)', out, re.M))
         if 'Totals:' not in out:
             red['no end: ' + out[-500:]] += 1
-        said += re.findall(r'TELLS.*', out)
+        said += re.findall(r'TELLS.*', out) + re.findall(r'^(?:FAIL!|   (?:Actual|Expected)).*', out, re.M)
         if red and until_red:
             break
     return [name if times == 1 else '%s x%d' % (name, count) for name, count in red.items()], '\n'.join(said)
