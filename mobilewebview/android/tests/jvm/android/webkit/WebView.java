@@ -9,9 +9,8 @@ import java.util.Map;
 
 /** Fake WebView for JVM unit tests; not used on device. */
 public class WebView {
-    private final List<String> mEvaluatedScripts = new ArrayList<>();
     private final List<String> mDocumentStartScripts = new ArrayList<>();
-    private final Map<String, String> mScriptResponses = new HashMap<>();
+    private final Map<String, Object> mWebMessageListeners = new HashMap<>();
     private final WebSettings mSettings = new WebSettings();
 
     private static int sClearCacheCount = 0;
@@ -51,51 +50,23 @@ public class WebView {
         sReloadCount = 0;
     }
 
-    public void evaluateJavascript(String script, ValueCallback<String> callback) {
-        mEvaluatedScripts.add(script);
-        if (callback != null) {
-            String response = mScriptResponses.get(script);
-            if (response == null) {
-                for (Map.Entry<String, String> e : mScriptResponses.entrySet()) {
-                    if (script.contains(e.getKey())) {
-                        response = e.getValue();
-                        break;
-                    }
-                }
-            }
-            if (response == null) {
-                response = "false";
-            }
-            callback.onReceiveValue(response);
-        }
-    }
+    public void evaluateJavascript(String script, ValueCallback<String> callback) {}
 
-    public List<String> evaluatedScripts() {
-        return mEvaluatedScripts;
-    }
-
-    public void clearEvaluatedScripts() {
-        mEvaluatedScripts.clear();
-    }
-
-    public void setScriptResponse(String scriptSubstring, String response) {
-        mScriptResponses.put(scriptSubstring, response);
-    }
-
-    public Object addDocumentStartJavaScript(String script) {
+    /** Returns what removes the script. */
+    public Runnable addDocumentStartJavaScript(String script) {
         mDocumentStartScripts.add(script);
-        return new DocumentStartScriptHandler();
+        return () -> mDocumentStartScripts.remove(script);
     }
 
     public List<String> documentStartScripts() {
         return mDocumentStartScripts;
     }
 
-    private static final class DocumentStartScriptHandler {
-        boolean removed;
+    public void addWebMessageListener(String jsObjectName, Object listener) {
+        mWebMessageListeners.put(jsObjectName, listener);
+    }
 
-        public void remove() {
-            removed = true;
-        }
+    public Object webMessageListener(String jsObjectName) {
+        return mWebMessageListeners.get(jsObjectName);
     }
 }

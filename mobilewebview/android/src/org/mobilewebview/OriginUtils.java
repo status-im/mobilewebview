@@ -1,7 +1,6 @@
 package org.mobilewebview;
 
 import java.net.URI;
-import java.util.List;
 
 final class OriginUtils {
     private OriginUtils() {
@@ -36,28 +35,11 @@ final class OriginUtils {
         }
     }
 
-    static boolean isOriginAllowed(String origin, List<String> allowedOrigins) {
-        if (allowedOrigins == null || allowedOrigins.isEmpty()) {
-            return false;
-        }
-
-        if (origin == null || origin.isEmpty()) {
-            return false;
-        }
-
-        if (allowedOrigins.contains(origin) || allowedOrigins.contains("*")) {
-            return true;
-        }
-
-        for (String pattern : allowedOrigins) {
-            if (pattern != null && pattern.contains("*")) {
-                String regex = pattern.replace(".", "\\.").replace("*", ".*");
-                if (origin.matches(regex)) {
-                    return true;
-                }
-            }
-        }
-
-        return false;
+    /**
+     * The origin of whoever sent a message, from what the browser calls it. Outside the web the
+     * browser leaves out the host, "myapp://", and the page on show completes it.
+     */
+    static String ofSender(String named, String pageOrigin) {
+        return named.endsWith("://") && pageOrigin.startsWith(named) ? pageOrigin : named;
     }
 }
