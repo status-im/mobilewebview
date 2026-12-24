@@ -27,10 +27,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {part: 1, cases: 'n dn dn+'}
-          - {part: 2, cases: 'dn+ n dn'}
-          - {part: 3, cases: 'p dp nm'}
+          - {part: 1, cases: 'dn d.n d.2n'}
+          - {part: 2, cases: 'd.n d.2n dn'}
+          - {part: 3, cases: 'd.2n dn d.n'}
+          - {part: 4, cases: 'd5n d.5n dn'}
+          - {part: 5, cases: 'd.5n dn d5n'}
           - {part: traced, cases: 'n', trace: 1}
+          - {part: stacks, cases: 'n', stacks: 1}
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -42,7 +45,8 @@ jobs:
       - name: Start it over and over
         env:
           TRACE: ${{ matrix.trace }}
-        run: uv run --no-project --with psutil python trials/bare/starts.py build/Release/bare.exe 4 ${{ matrix.cases }}
+          STACKS: ${{ matrix.stacks }}
+        run: uv run --no-project --with psutil python trials/bare/starts.py build/Release/bare.exe 5 ${{ matrix.cases }}
       - uses: actions/upload-artifact@v4
         if: always() && matrix.trace
         with:

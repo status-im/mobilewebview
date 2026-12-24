@@ -1,7 +1,8 @@
 """Starts the bare program over and over and tells which step of a slow start is slow.
 
-starts.py <program> <minutes> <order of the profiles>[+]|<options of the engine>...
-A plus sign: ask for all profiles at once. With TRACE=1 it reads the trace of the first slow starts."""
+starts.py <program> <minutes> <steps>|<options of the engine>...
+With TRACE=1 it reads the trace of the first slow starts, with STACKS=1 it shows what the threads of
+the browser wait for in one."""
 
 import collections
 import http.server
@@ -83,26 +84,58 @@ threading.Thread(target=server.serve_forever, daemon=True).start()
 address = f"http://127.0.0.1:{server.server_port}/"
 trace = Path("trace.json").resolve()
 
+
+def stacks() -> None:
+    """The stacks of the browser process while it keeps the program waiting."""
+    for process in psutil.process_iter(["name"]):
+        if process.info["name"] == "msedgewebview2.exe" and not any(a.startswith("--type=") for a in process.cmdline()):
+            print(f"STACKS of {process.pid}", flush=True)
+            symbols = "srv*C:\\symbols*https://msdl.microsoft.com/download/symbols"
+            cdb = r"C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe"
+            try:
+                subprocess.run([cdb, "-pv", "-p", str(process.pid), "-y", symbols, "-c", ".lines -d; ~*kc 48; q"], timeout=420)
+            except subprocess.TimeoutExpired:
+                print("STACKS took too long")
+            sys.stdout.flush()
+
+
+def run(env: dict[str, str], folder: str, look: bool) -> tuple[int, list[str], bool]:
+    """Starts the program once; looks at a slow start when asked to."""
+    app = subprocess.Popen([program, folder, address], env=env, stdout=subprocess.PIPE, text=True)
+    lines: list[str] = []
+    reader = threading.Thread(target=lambda: lines.extend(app.stdout), daemon=True)
+    reader.start()
+    looked = False
+    if look:
+        time.sleep(2.2)
+        if app.poll() is None and not any(line.startswith("page") for line in lines):
+            looked = True
+            stacks()
+    code = app.wait(600)
+    reader.join(10)
+    return code, lines, looked
+
+
 program, minutes = os.path.abspath(sys.argv[1]), float(sys.argv[2])
 for number, case in enumerate(sys.argv[3:]):
     order, _, options = case.partition("|")
     folder = os.path.join(os.environ["LOCALAPPDATA"], f"bare-{number}")
-    env = os.environ | {"ORDER": order.rstrip("+")}
-    if order.endswith("+"):
-        env["TOGETHER"] = "1"
+    env = os.environ | {"ORDER": order}
     if os.environ.get("TRACE"):
-        options += f" --trace-startup --trace-startup-format=json --trace-startup-file={trace} --trace-startup-duration=30"
+        env["HOLD"] = "6000"
+        options += f" --trace-startup --trace-startup-format=json --trace-startup-file={trace} --trace-startup-duration=8"
     if options:
         env["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = options.strip()
     rounds: list[dict[str, int]] = []
-    bad = traces = 0
+    bad = traces = looks = 0
     deadline = time.monotonic() + 60 * minutes
     while time.monotonic() < deadline:
-        done = subprocess.run([program, folder, address], env=env, stdout=subprocess.PIPE, text=True, timeout=120)
-        steps = [(line.split()[0], int(line.split()[1])) for line in done.stdout.splitlines() if len(line.split()) == 2]
+        code, lines, looked = run(env, folder, bool(os.environ.get("STACKS")) and len(rounds) > 1 and looks < 2)
+        looks += looked
+        steps = [(line.split()[0], int(line.split()[1])) for line in lines if len(line.split()) == 2]
         engine = [p for p in psutil.process_iter(["name"]) if p.info["name"] == "msedgewebview2.exe"]
         psutil.wait_procs(engine, timeout=60)
-        if done.returncode or not steps or steps[-1][0] != "page":
+        if code or not steps or steps[-1][0] != "page":
             bad += 1
             continue
         took = {"all": steps[-1][1]}

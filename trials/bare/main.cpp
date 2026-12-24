@@ -1,6 +1,7 @@
 // A program with WebView2 and nothing else: how long does each step of its start take?
-// ORDER names the profiles to open, one after the other: d default, n and m named, p private.
-// With TOGETHER=1 it asks for all of them at once. The last one shows the page.
+// ORDER has the steps, one after the other: open a view in a profile (d default, n and m named,
+// p private), a dot = the last view goes to about:blank, a digit = wait so many 100 ms.
+// The last view shows the page. HOLD keeps the program for so many ms.
 #include <windows.h>
 #include <wrl.h>
 #include <WebView2.h>
@@ -16,7 +17,6 @@ using namespace Microsoft::WRL;
 static ULONGLONG start;
 static HWND window;
 static std::string order;
-static bool together;
 static const wchar_t *address;
 static ComPtr<ICoreWebView2Environment10> environment;
 static std::vector<ComPtr<ICoreWebView2Controller>> controllers;
@@ -41,6 +41,8 @@ static HRESULT show(ICoreWebView2Controller *controller)
     return web->Navigate(address);
 }
 
+static HRESULT step(size_t at);
+
 static HRESULT create(size_t at)
 {
     const char kind = order[at];
@@ -59,16 +61,38 @@ static HRESULT create(size_t at)
                 const char name[] = {kind, 0};
                 told(name);
                 controllers.push_back(created);
-                if (at + 1 == order.size())
-                    return show(created);
-                return together ? S_OK : create(at + 1);
+                return step(at + 1);
             }).Get());
+}
+
+static size_t waiting;
+
+static HRESULT step(size_t at)
+{
+    if (at == order.size())
+        return show(controllers.back().Get());
+    if (order[at] == '.') {
+        ComPtr<ICoreWebView2> last;
+        controllers.back()->get_CoreWebView2(&last);
+        EventRegistrationToken token;
+        last->add_NavigationCompleted(Callback<ICoreWebView2NavigationCompletedEventHandler>(
+            [at](ICoreWebView2 *, ICoreWebView2NavigationCompletedEventArgs *) -> HRESULT { return step(at + 1); }).Get(), &token);
+        return last->Navigate(L"about:blank");
+    }
+    if (order[at] >= '0' && order[at] <= '9') {
+        waiting = at;
+        SetTimer(nullptr, 0, 100 * (order[at] - '0'), [](HWND, UINT, UINT_PTR id, DWORD) {
+            KillTimer(nullptr, id);
+            step(waiting + 1);
+        });
+        return S_OK;
+    }
+    return create(at);
 }
 
 int wmain(int, wchar_t **argv)
 {
     order = std::getenv("ORDER");
-    together = std::getenv("TOGETHER") != nullptr;
     address = argv[2];
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     WNDCLASSW type = {};
@@ -88,10 +112,7 @@ int wmain(int, wchar_t **argv)
                     ExitProcess(2);
                 told("environment");
                 created->QueryInterface(IID_PPV_ARGS(&environment));
-                HRESULT code = create(0);
-                for (size_t i = 1; together && i < order.size(); ++i)
-                    code = create(i);
-                return code;
+                return step(0);
             }).Get());
     if (FAILED(asked))
         return 4;
@@ -99,6 +120,11 @@ int wmain(int, wchar_t **argv)
     while (GetMessageW(&message, nullptr, 0, 0) > 0) {
         TranslateMessage(&message);
         DispatchMessageW(&message);
+    }
+    if (const char *hold = std::getenv("HOLD")) {
+        SetTimer(nullptr, 0, std::atoi(hold), [](HWND, UINT, UINT_PTR, DWORD) { PostQuitMessage(0); });
+        while (GetMessageW(&message, nullptr, 0, 0) > 0)
+            DispatchMessageW(&message);
     }
     for (const auto &controller : controllers)
         controller->Close();
