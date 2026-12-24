@@ -21,24 +21,15 @@ env:
   AQT_SOURCE: git+https://github.com/miurahr/aqtinstall@4c759852b1108cc801d8e24979136b895b5155d4
 
 jobs:
-  starts:
-    name: ${{ matrix.cold && 'cold' || 'warm' }} (${{ matrix.os }}, ${{ matrix.kind }}, ${{ matrix.part }})
+  pairs:
+    name: pairs (${{ matrix.os }}, ${{ matrix.part }})
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {os: windows-latest, kind: before, part: 1, cold: 1}
-          - {os: windows-latest, kind: before, part: 2, cold: 1}
-          - {os: windows-latest, kind: now, part: 1, cold: 1}
-          - {os: windows-latest, kind: now, part: 2, cold: 1}
-          - {os: windows-latest, kind: before, part: 1}
-          - {os: windows-latest, kind: now, part: 1}
-          - {os: windows-latest, kind: now, part: 2}
-          - {os: windows-2022, kind: before, part: 1, cold: 1}
-          - {os: windows-2022, kind: now, part: 1, cold: 1}
-          - {os: windows-2022, kind: now, part: 1}
+        os: [windows-latest, windows-2022]
+        part: [1, 2, 3, 4]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 80
     env:
       MOBILEWEBVIEW_ENGINE_REQUIRED: 1
       QTEST_FUNCTION_TIMEOUT: 1200000
@@ -52,14 +43,17 @@ jobs:
           modules: qthttpserver qtwebchannel qtwebsockets
           cache: true
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - if: matrix.kind == 'before'
-        run: git apply -R --ignore-whitespace trials/repeats/first-page.patch
       - run: |
           cp trials/repeats/tst_exit_probe.cpp mobilewebview/tests/
           sed -i 's/tst_windows_first_view/tst_windows_first_view tst_exit_probe/' mobilewebview/tests/CMakeLists.txt
-          cmake -S test-app -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
-          cmake --build build --config Release --parallel --target tst_exit_probe
-      - name: Repeat
+          cmake -S test-app -B build-now -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+          cmake --build build-now --config Release --parallel --target tst_exit_probe
+          git apply -R --ignore-whitespace trials/repeats/first-page.patch
+          cmake -S test-app -B build-before -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+          cmake --build build-before --config Release --parallel --target tst_exit_probe
+      - name: As after a boot
         env:
-          COLD: ${{ matrix.cold }}
-        run: uv run --no-project --with psutil python trials/repeats/exits.py build/bin/Release/tst_exit_probe.exe 15 1 1 waits
+          COLD: 1
+        run: uv run --no-project --with psutil python trials/repeats/pairs.py 14 before=build-before/bin/Release/tst_exit_probe.exe now=build-now/bin/Release/tst_exit_probe.exe
+      - name: One after the other
+        run: uv run --no-project --with psutil python trials/repeats/pairs.py 10 before=build-before/bin/Release/tst_exit_probe.exe now=build-now/bin/Release/tst_exit_probe.exe
