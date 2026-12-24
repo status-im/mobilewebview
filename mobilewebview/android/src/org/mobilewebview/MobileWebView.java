@@ -319,6 +319,7 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
         mWebView.setWebViewClient(new MobileWebViewClient(this));
         mWebView.setWebChromeClient(new MobileWebChromeClient(this));
         mWebView.setDownloadListener((url, userAgent, contentDisposition, mimeType, contentLength) -> {
+            notifyUrlSettled();
             if (LocalReadGrant.isLocal(url)) {
                 // Only the host's Save copies a previewed file (downloadUrl).
                 Log.w(TAG, "Dropped a local download the page started");
@@ -458,6 +459,7 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
                 return;
             }
             if (prepared == null) {
+                notifyUrlSettled();
                 withNativePtr(ptr -> nativeOnNavigationFailed(ptr));
                 return;
             }
@@ -1152,12 +1154,21 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
     }
 
     @Override
-    public void onNavigationFinished(String url) {
+    public void onNavigationFinished() {
         if (mWebView != null) {
             mDataClearManager.onPageFinished(mWebView);
         }
         mProfileManager.flushCookiesIfPersistent(mOffTheRecord);
-        withNativePtr(ptr -> nativeOnNavigationFinished(ptr, url));
+        notifyUrlSettled();
+        withNativePtr(MobileWebView.this::nativeOnNavigationFinished);
+    }
+
+    /** A load is over, and one that opened no page leaves the page before it on show. */
+    private void notifyUrlSettled() {
+        final String url = mWebView != null ? mWebView.getUrl() : null;
+        if (url != null) {
+            withNativePtr(ptr -> nativeOnUrlSettled(ptr, url));
+        }
     }
 
     @Override
@@ -1440,7 +1451,8 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
         withNativePtr(ptr -> nativeOnLinkLongPressed(ptr, linkUrl, imageUrl, x, y));
     }
 
-    private native void nativeOnNavigationFinished(long nativePtr, String url);
+    private native void nativeOnNavigationFinished(long nativePtr);
+    private native void nativeOnUrlSettled(long nativePtr, String url);
     private native void nativeOnNavigationFailed(long nativePtr);
     private native void nativeOnJavaScriptResult(long nativePtr, String result, String error);
     private native void nativeOnTitleChanged(long nativePtr, String title);

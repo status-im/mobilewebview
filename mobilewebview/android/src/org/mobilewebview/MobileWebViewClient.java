@@ -37,7 +37,7 @@ final class MobileWebViewClient extends WebViewClient {
     public void onPageFinished(WebView view, String url) {
         Log.d(TAG, "onPageFinished: " + url);
         mHost.onNavigationLifecycle(view, false, ScriptInjectionPhase.NONE);
-        mHost.onNavigationFinished(url);
+        mHost.onNavigationFinished();
     }
 
     @Override

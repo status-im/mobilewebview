@@ -342,6 +342,7 @@ private slots:
     void loadFileUrlDefaultsReadAccessToOwnDirectory();
     void loadFileUrlContentSurvivesStoreRecreateAsFileLoad();
     void loadFileUrlReplayDroppedAfterNavigatingAwayFromFile();
+    void loadFileUrlReplayedWhenTheViewIsBackAtTheFile();
     void loadFileUrlRefusesAGrantThatDoesNotCoverTheFile();
     void loadFileUrlTakesContentUrisWhereThePlatformReadsThem();
     void loadFileUrlContentPreviewReplaysAsFileLoadAfterAFragmentChange();
@@ -1486,6 +1487,32 @@ void MobileWebViewBackendCommonTest::loadFileUrlReplayDroppedAfterNavigatingAway
     QCOMPARE(d->loadFileUrlCalls, loadFileUrlBefore);
     QCOMPARE(d->loadUrlCalls, loadUrlBefore + 1);
     QCOMPARE(d->lastLoadedUrl, webUrl);
+}
+
+void MobileWebViewBackendCommonTest::loadFileUrlReplayedWhenTheViewIsBackAtTheFile()
+{
+    // The host asked for a page, no page opened, and the file is still on show.
+    g_lastCreatedPrivate = nullptr;
+    MobileWebViewBackend backend;
+    QVERIFY(g_lastCreatedPrivate != nullptr);
+    auto *d = g_lastCreatedPrivate;
+
+    const QUrl fileUrl = QUrl::fromLocalFile(QStringLiteral("/tmp/mwv-downloads/page.html"));
+    const QUrl readAccessDir = QUrl::fromLocalFile(QStringLiteral("/tmp/mwv-downloads"));
+    backend.loadFileUrl(fileUrl, readAccessDir);
+    d->m_nativeViewSetup = true;
+    backend.loadUrl(QUrl(QStringLiteral("https://example.com/report.zip")));
+    backend.updateUrlState(fileUrl);
+
+    const int loadFileUrlBefore = d->loadFileUrlCalls;
+    const int loadUrlBefore = d->loadUrlCalls;
+
+    backend.setOffTheRecord(true);
+
+    QCOMPARE(d->loadFileUrlCalls, loadFileUrlBefore + 1);
+    QCOMPARE(d->loadUrlCalls, loadUrlBefore);
+    QCOMPARE(d->lastLoadedFileUrl, fileUrl);
+    QCOMPARE(d->lastFileReadAccessUrl, readAccessDir);
 }
 
 void MobileWebViewBackendCommonTest::loadFileUrlRefusesAGrantThatDoesNotCoverTheFile()

@@ -176,6 +176,11 @@ API_AVAILABLE(macos(11.3), ios(14.5))
         runOnMainThread(^{
             MobileWebViewBackend *backend = self.owner;
             if (backend) {
+                // The page before is still on show, unless a newer load is under way.
+                NSURL *currentURL = webView.URL;
+                if (currentURL && !webView.loading) {
+                    backend->updateUrlState(QUrl::fromNSURL(currentURL));
+                }
                 backend->setLoadingState(false);
                 backend->setLoadedState(false);
                 backend->setLoadProgress(0);

@@ -377,16 +377,14 @@ void MobileWebViewBackendPrivate::updateUrlState(const QUrl &url)
     m_url = url;
     // Keep the file-load replay pointing at whatever the view actually shows:
     // a navigation to another local file stays a file load (the granted
-    // directory still covers it); leaving file:// drops the recorded load so a
-    // later recreate replays the live URL instead of the stale file.
+    // directory still covers it), and so does the way back to one; leaving
+    // file:// drops the recorded load so a later recreate replays the live URL
+    // instead of the stale file.
     // A fragment change keeps the recorded URL, spelled as the host named it.
+    m_hasLastFileUrl = isLocalPreviewUrl(url) && !m_lastFileUrl.isEmpty();
     if (m_hasLastFileUrl
         && QUrl(m_lastFileUrl).adjusted(QUrl::RemoveFragment) != url.adjusted(QUrl::RemoveFragment)) {
-        if (isLocalPreviewUrl(url)) {
-            m_lastFileUrl = url.toString(QUrl::FullyEncoded);
-        } else {
-            m_hasLastFileUrl = false;
-        }
+        m_lastFileUrl = url.toString(QUrl::FullyEncoded);
     }
     emit q_ptr->urlChanged();
 }

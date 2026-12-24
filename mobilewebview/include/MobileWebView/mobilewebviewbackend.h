@@ -160,6 +160,8 @@ public:
     void reportDownloadFinished(quint64 downloadId, bool ok, const QString &error = QString());
 
 public slots:
+    /// \a url becomes the view's URL at once. When it opens no page (a download, an answer
+    /// without content, stop()), the URL goes back to that of the page on show.
     void loadUrl(const QUrl &url);
 
     /// Load a local file (e.g. a finished download) as the top-level document.

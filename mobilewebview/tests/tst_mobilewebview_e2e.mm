@@ -15,6 +15,7 @@
 #include "MobileWebView/mobilewebviewdownload.h"
 
 #include <functional>
+#include <utility>
 
 #if defined(Q_OS_MACOS) || defined(Q_OS_IOS)
 
@@ -284,6 +285,8 @@ public:
     }
 
     QStringList wrong;
+    // Nobody hears the page on show while the app opens another: this allows for one such gap.
+    bool mayMissCalls = false;
 
 private:
     void hear(const QString &message, const QString &origin)
@@ -292,7 +295,7 @@ private:
         const int call = envelope.value(QStringLiteral("data")).toString().toInt();
         if (call == 1)
             ++m_pages;
-        else if (call != m_calls + 1)
+        else if (call != m_calls + 1 && !std::exchange(mayMissCalls, false))
             wrong.append(QStringLiteral("call %1 came after call %2").arg(call).arg(m_calls));
         m_calls = call;
         if (!m_backend.url().toString().startsWith(origin + QLatin1Char('/')))
@@ -329,6 +332,9 @@ private slots:
     void pageThatWritesItselfAnewIsHeard();
     void pageThatStaysIsStillHeard_data();
     void pageThatStaysIsStillHeard();
+    void pageIsStillHeardWhenAnotherCannotBeReached();
+    void urlDoesNotGoBackWhileANewerLoadIsUnderWay();
+    void urlStaysWhenTheFirstLoadOpensNothing();
     void framesGetTheirScriptsButNoBridge_data();
     void framesGetTheirScriptsButNoBridge();
     void defaultHttpUserAgentIsTheEngineDefault();
@@ -726,17 +732,60 @@ void MobileWebViewE2ETest::pageThatWritesItselfAnewIsHeard()
 
 void MobileWebViewE2ETest::pageThatStaysIsStillHeard_data()
 {
-    QTest::addColumn<QString>("script");
+    QTest::addColumn<bool>("askedByTheApp");
+    QTest::addColumn<QString>("path");
+    QTest::addColumn<bool>("shownAsHtml");
 
-    QTest::newRow("no content") << QStringLiteral("location.href = '%1/nothing'");
-    QTest::newRow("a download") << QStringLiteral("location.href = '%1/file'");
-    QTest::newRow("a load given up") << QStringLiteral("location.href = '%1/never'; setTimeout(() => stop(), 200)");
+    for (const bool askedByTheApp : {false, true}) {
+        const char *who = askedByTheApp ? "the app" : "the page";
+        QTest::addRow("%s, no content", who) << askedByTheApp << QStringLiteral("/nothing") << false;
+        QTest::addRow("%s, a download", who) << askedByTheApp << QStringLiteral("/file") << false;
+        QTest::addRow("%s, a load given up", who) << askedByTheApp << QStringLiteral("/never") << false;
+    }
+    QTest::newRow("the app, no content after its own html") << true << QStringLiteral("/nothing") << true;
 }
 
 void MobileWebViewE2ETest::pageThatStaysIsStillHeard()
 {
-    QFETCH(QString, script);
+    QFETCH(bool, askedByTheApp);
+    QFETCH(QString, path);
+    QFETCH(bool, shownAsHtml);
 
+    OriginServer first;
+    OriginServer second;
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    attachToWindow(backend, window);
+    Host app(backend);
+    if (shownAsHtml)
+        backend.loadHtml(QString::fromUtf8(OriginServer::page()), first.url());
+    else
+        backend.loadUrl(first.url());
+    QVERIFY2(app.servesPage(1), qPrintable(app.state()));
+
+    const QUrl target(second.origin() + path);
+    app.mayMissCalls = askedByTheApp;
+    if (askedByTheApp)
+        backend.loadUrl(target);
+    else
+        runJs(backend, QStringLiteral("location.href = '%1'").arg(target.toString()));
+    QTRY_VERIFY_WITH_TIMEOUT(second.requests > 0, 10000);
+    if (path == QLatin1String("/never")) {
+        if (askedByTheApp)
+            backend.stop();
+        else
+            runJs(backend, QStringLiteral("stop()"));
+    }
+    QTRY_COMPARE_WITH_TIMEOUT(backend.url(), first.url(), 10000);
+    QVERIFY(pageKeepsCalling(backend, 25));
+
+    QVERIFY2(app.servesPage(1), qPrintable(app.state()));
+    QCOMPARE(backend.url(), first.url());
+}
+
+// WebKit has no page to show about an error, so the one before it stays.
+void MobileWebViewE2ETest::pageIsStillHeardWhenAnotherCannotBeReached()
+{
     OriginServer first;
     OriginServer second;
     QQuickWindow window;
@@ -746,12 +795,57 @@ void MobileWebViewE2ETest::pageThatStaysIsStillHeard()
     backend.loadUrl(first.url());
     QVERIFY2(app.servesPage(1), qPrintable(app.state()));
 
-    runJs(backend, script.arg(second.origin()));
-    QTRY_VERIFY_WITH_TIMEOUT(second.requests > 0, 10000);
-    QVERIFY(pageKeepsCalling(backend, 25));
+    const QUrl gone = second.url();
+    second.close();
+    app.mayMissCalls = true;
+    backend.loadUrl(gone);
 
+    QTRY_COMPARE_WITH_TIMEOUT(backend.url(), first.url(), 10000);
     QVERIFY2(app.servesPage(1), qPrintable(app.state()));
-    QCOMPARE(backend.url(), first.url());
+}
+
+void MobileWebViewE2ETest::urlDoesNotGoBackWhileANewerLoadIsUnderWay()
+{
+    QStringList named;
+    OriginServer first;
+    OriginServer second;
+    OriginServer third;
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    attachToWindow(backend, window);
+    Host app(backend);
+    backend.loadUrl(first.url());
+    QVERIFY2(app.servesPage(1), qPrintable(app.state()));
+    connect(&backend, &MobileWebViewBackend::urlChanged, this, [&]() { named += backend.url().toString(); });
+
+    QStringList asked;
+    app.mayMissCalls = true;
+    for (const OriginServer *site : {&second, &third}) {
+        asked += site->origin() + QStringLiteral("/never");
+        backend.loadUrl(QUrl(asked.last()));
+        QTRY_VERIFY_WITH_TIMEOUT(site->requests > 0, 10000);
+    }
+    QVERIFY(pageKeepsCalling(backend, 25));
+    QCOMPARE(named, asked);
+
+    backend.stop();
+    QTRY_COMPARE_WITH_TIMEOUT(backend.url(), first.url(), 10000);
+    QVERIFY2(app.servesPage(1), qPrintable(app.state()));
+}
+
+void MobileWebViewE2ETest::urlStaysWhenTheFirstLoadOpensNothing()
+{
+    OriginServer site;
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    attachToWindow(backend, window);
+    QSignalSpy downloads(&backend, &MobileWebViewBackend::downloadRequested);
+    const QUrl file(site.origin() + QStringLiteral("/file"));
+
+    backend.loadUrl(file);
+
+    QTRY_COMPARE_WITH_TIMEOUT(downloads.count(), 1, 10000);
+    QVERIFY(!waitFor([&]() { return backend.url() != file; }, 500));
 }
 
 void MobileWebViewE2ETest::framesGetTheirScriptsButNoBridge_data()

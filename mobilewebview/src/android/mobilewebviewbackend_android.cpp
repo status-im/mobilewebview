@@ -104,7 +104,8 @@ public:
     void requestUrlDownloadImpl(const QUrl &url, const QString &suggestedFileName,
                                 const QString &token) override;
     void onNavigationStarted(const QString &url);
-    void onNavigationFinished(const QString &url);
+    void onNavigationFinished();
+    void onUrlSettled(const QString &url);
     void onNavigationFailed();
     void onTitleChanged(const QString &title);
     void onNavigationStateChanged(bool canGoBack, bool canGoForward);
@@ -1334,14 +1335,19 @@ void AndroidWebViewPrivate::onNavigationStarted(const QString &url)
     setFavicon(QString());
 }
 
-void AndroidWebViewPrivate::onNavigationFinished(const QString &url)
+void AndroidWebViewPrivate::onNavigationFinished()
 {
     setLoading(false);
     setLoaded(true);
     setLoadProgress(100);
-    // WebView also reports a load that was given up, and the page before it is still on show.
-    if (extractOrigin(QUrl(url)) == extractOrigin(m_startedPage)) {
-        updateUrlState(QUrl(url));
+}
+
+void AndroidWebViewPrivate::onUrlSettled(const QString &url)
+{
+    // WebView calls a page of loadHtml() about:blank, and names a newer load before it opens.
+    const QUrl shown = url == QLatin1String("about:blank") ? m_startedPage : QUrl(url);
+    if (extractOrigin(shown) == extractOrigin(m_startedPage)) {
+        updateUrlState(shown);
     }
 }
 
@@ -1500,12 +1506,20 @@ Java_org_mobilewebview_MobileWebView_nativeOnNavigationStarted(JNIEnv *env, jobj
 }
 
 JNIEXPORT void JNICALL
-Java_org_mobilewebview_MobileWebView_nativeOnNavigationFinished(JNIEnv *env, jobject,
+Java_org_mobilewebview_MobileWebView_nativeOnNavigationFinished(JNIEnv *, jobject, jlong nativePtr)
+{
+    dispatchToBackend(nativePtr, [](AndroidWebViewPrivate *backend) {
+        backend->onNavigationFinished();
+    });
+}
+
+JNIEXPORT void JNICALL
+Java_org_mobilewebview_MobileWebView_nativeOnUrlSettled(JNIEnv *env, jobject,
                                                         jlong nativePtr, jstring url)
 {
     const QString qUrl = toQString(env, url);
     dispatchToBackend(nativePtr, [qUrl](AndroidWebViewPrivate *backend) {
-        backend->onNavigationFinished(qUrl);
+        backend->onUrlSettled(qUrl);
     });
 }
 
