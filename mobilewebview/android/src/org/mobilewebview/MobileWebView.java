@@ -1117,6 +1117,17 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
         notifyUrlSettled();
     }
 
+    /** Names the page on show once nothing loads any more: the last load may have opened none. */
+    private void notifyUrlSettled() {
+        if (mWebView == null || mWebView.getProgress() < 100) {
+            return;
+        }
+        final String url = mWebView.getUrl();
+        if (url != null) {
+            withNativePtr(ptr -> nativeOnUrlSettled(ptr, url));
+        }
+    }
+
     @Override
     public void onFavicon(Bitmap icon) {
         if (icon == null) {
@@ -1161,17 +1172,6 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
         }
         mProfileManager.flushCookiesIfPersistent(mOffTheRecord);
         withNativePtr(MobileWebView.this::nativeOnNavigationFinished);
-    }
-
-    /** Names the page on show once nothing loads any more: the last load may have opened none. */
-    private void notifyUrlSettled() {
-        if (mWebView == null || mWebView.getProgress() < 100) {
-            return;
-        }
-        final String url = mWebView.getUrl();
-        if (url != null) {
-            withNativePtr(ptr -> nativeOnUrlSettled(ptr, url));
-        }
     }
 
     @Override

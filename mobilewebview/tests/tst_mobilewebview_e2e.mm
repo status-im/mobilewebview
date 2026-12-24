@@ -910,7 +910,7 @@ void MobileWebViewE2ETest::pageIsStillHeardWhenAnotherCannotBeReached()
 void MobileWebViewE2ETest::pageIsStillHeardWhenItCannotBeLoadedAgain()
 {
     OriginServer first;
-    OriginServer second(QStringLiteral("localhost"));
+    OriginServer second;
     QQuickWindow window;
     MobileWebViewBackend backend;
     attachToWindow(backend, window);

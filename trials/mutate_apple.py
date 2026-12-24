@@ -1,5 +1,5 @@
 """Breaks one piece of the Apple side at a time and names the tests that notice:
-mutate_apple.py [how many times to run the live tests] [part of a breakage's name]..."""
+mutate_apple.py [how many times to run the live tests at most] [part of a breakage's name]..."""
 import collections, pathlib, re, subprocess, sys
 
 times = int(sys.argv[1]) if len(sys.argv) > 1 else 1
@@ -11,9 +11,9 @@ VIEW = 'mobilewebview/src/darwin/mobilewebviewbackend_darwin.mm'
 MUTATIONS = [
     ('a load that failed is told of', DELEGATE, 'if (navigation == self.askedLoad) {', 'if (false) {'),
     ('only the newest load counts', DELEGATE, 'if (navigation == self.askedLoad) {', 'if (true) {'),
-    ('the page may have moved', DELEGATE, 'if (webView.URL && !webView.loading) {', 'if (false) {'),
-    ('something else may load by then', DELEGATE, 'if (webView.URL && !webView.loading) {', 'if (webView.URL) {'),
-    ('a finished page is not the next one', DELEGATE, 'if (currentURL && !wv.loading) {', 'if (currentURL) {'),
+    ('the page may have moved', DELEGATE, 'if (NSURL *shown = urlOnShow(webView)) {', 'if (NSURL *shown = nil) {'),
+    ('something else may load by then', DELEGATE, 'if (NSURL *shown = urlOnShow(webView)) {', 'if (NSURL *shown = webView.URL) {'),
+    ('a finished page is not the next one', DELEGATE, 'NSURL *currentURL = urlOnShow(wv);', 'NSURL *currentURL = wv.URL;'),
     ('the newest load is known', VIEW, 'delegate.askedLoad = [webView loadRequest:request];', '[webView loadRequest:request];'),
     ('stop() goes back by itself', COMMON, 'has not begun.\n    d->loadOpenedNothing();\n', 'has not begun.\n'),
     ('a new native view shows nothing', COMMON, '    m_bridgeInstalled = false;\n    m_shownUrl.clear();\n', '    m_bridgeInstalled = false;\n'),
@@ -32,7 +32,7 @@ LIVE = ['pageThatStaysIsStillHeard', 'pageThatFinishesMeanwhileIsStillHeard', 'p
 TELL = re.findall(r'^    void (what\w+)\(\);$', pathlib.Path('mobilewebview/tests/tst_mobilewebview_e2e.mm').read_text(), re.M)
 
 
-def check():
+def check(until_red=False):
     build = subprocess.run(['cmake', '--build', 'build', '--parallel', '--target', 'tst_mobilewebview_e2e',
                             'tst_mobilewebviewbackend_common'], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     if build.returncode:
@@ -46,6 +46,8 @@ def check():
         if 'Totals:' not in out:
             red['no end: ' + out[-500:]] += 1
         said += re.findall(r'TELLS.*', out)
+        if red and until_red:
+            break
     return [name if times == 1 else '%s x%d' % (name, count) for name, count in red.items()], '\n'.join(said)
 
 
@@ -57,7 +59,7 @@ for name, path, old, new in MUTATIONS:
     if asked and not any(part in name for part in asked):
         continue
     pathlib.Path(path).write_text(source.replace(old, new))
-    red, log = check()
+    red, log = check(until_red=not TELL)
     pathlib.Path(path).write_text(source)
     word = 'NO BUILD' if red is None else 'caught  ' if red else 'SURVIVED'
     print('%s  %-40s %s' % (word, name, ', '.join(red or [])), flush=True)

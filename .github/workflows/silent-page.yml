@@ -36,7 +36,7 @@ jobs:
     env:
       ROOT: ${{ matrix.code == 'old' && 'base' || '.' }}
     runs-on: macos-latest
-    timeout-minutes: 50
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
@@ -72,11 +72,11 @@ jobs:
       - name: Again and again
         if: always() && (matrix.code == 'new' || matrix.code == 'same site')
         run: |
-          python3 trials/again.py 15 pageThatStaysIsStillHeard pageIsStillHeardWhenAnotherCannotBeReached urlStaysWhenTheFirstLoadOpensNothing
+          python3 trials/again.py 15 pageThatStaysIsStillHeard pageIsStillHeardWhenAnotherCannotBeReached pageIsStillHeardWhenItCannotBeLoadedAgain urlStaysWhenTheFirstLoadOpensNothing
           python3 trials/again.py 40 urlDoesNotGoBackWhileANewerLoadIsUnderWay pageThatFinishesMeanwhileIsStillHeard pageThatAsksAsWellIsStillHeard pageIsStillHeardWhenALoadIsStoppedAtOnce urlGoesBackToWhereThePageHasMoved
       - name: Break it
         if: matrix.code == 'broken on purpose'
-        run: python3 trials/mutate_apple.py
+        run: python3 trials/mutate_apple.py 5
 
   android:
     strategy:
