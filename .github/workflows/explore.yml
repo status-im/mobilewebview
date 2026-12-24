@@ -19,92 +19,23 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        code: [old, new]
-    name: macOS, ${{ matrix.code }}
-    env:
-      ROOT: ${{ matrix.code == 'old' && 'base' || '.' }}
+        site: [another, same]
+    name: macOS, ${{ matrix.site }} site
     runs-on: macos-latest
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
-        if: matrix.code == 'old'
-        with:
-          ref: 9901ec05fbab4d56bd05a8645344c4bffec70d27
-          path: base
       - uses: jurplel/install-qt-action@v4
         with:
           version: "6.11.0"
           arch: clang_64
           modules: qtwebchannel
-      - name: Give the new tests to the old library
-        if: matrix.code == 'old'
-        run: |
-          rm -rf base/mobilewebview/tests && cp -R mobilewebview/tests base/mobilewebview/tests
-          cd base && python3 ../trials/old_library.py
-      - name: Build
-        run: |
-          (cd "$ROOT" && python3 "$GITHUB_WORKSPACE/trials/explore.py")
-          cmake -S "$ROOT/mobilewebview" -B build -G Ninja -DBUILD_TESTING=ON
-          cmake --build build --parallel --target tst_mobilewebview_e2e tst_mobilewebviewbackend_common
-      - name: What happens
-        shell: bash
-        run: build/tests/tst_mobilewebview_e2e whatIfItBeginsMeanwhile 2>&1 | grep -E 'TELLS|^(PASS|FAIL!|Totals|   (Actual|Expected|Loc))' | sed -E 's/^.*TELLS/TELLS/'
-
-  android:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - {api: 35, code: old}
-          - {api: 36, code: old}
-          - {api: 35, code: new}
-          - {api: 36, code: new}
-    name: Android ${{ matrix.api }}, ${{ matrix.code }}
-    env:
-      ROOT: ${{ matrix.code == 'old' && 'base' || '.' }}
-      SHORT: explore
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
-        if: matrix.code == 'old'
-        with:
-          ref: 9901ec05fbab4d56bd05a8645344c4bffec70d27
-          path: base
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
-      - name: Install Qt
-        run: |
-          python3 -m venv "$RUNNER_TEMP/aqt"
-          "$RUNNER_TEMP/aqt/bin/pip" install -q aqtinstall
-          "$RUNNER_TEMP/aqt/bin/aqt" install-qt linux android 6.11.0 android_x86_64 -m qtwebchannel -O "$RUNNER_TEMP/qt" --autodesktop
-          chmod +x "$RUNNER_TEMP"/qt/6.11.0/android_x86_64/bin/* || true
-          echo "QTDIR=$RUNNER_TEMP/qt/6.11.0/android_x86_64" >> "$GITHUB_ENV"
-          echo "QT_HOST_PATH=$RUNNER_TEMP/qt/6.11.0/gcc_64" >> "$GITHUB_ENV"
-          echo "$RUNNER_TEMP/qt/6.11.0/gcc_64/bin" >> "$GITHUB_PATH"
-      - name: Add the cases, let the library say what WebView tells it
-        run: |
-          python3 trials/explore.py
-          cd "$ROOT"
-          python3 "$GITHUB_WORKSPACE/trials/say.py" android
-      - name: Build the app
-        run: |
-          python3 trials/android/prepare.py "$ROOT" ${{ matrix.api }} $SHORT
-          make -C "$ROOT" build TARGET_OS=android-emulator
-      - name: Let the emulator use KVM
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-      - name: Run the tests
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: ${{ matrix.api }}
-          target: google_apis
-          arch: x86_64
-          disable-animations: true
-          script: trials/android/run.sh "$ROOT"
+      - name: Add the cases
+        run: python3 trials/explore.py
+      - name: Stay on the site
+        if: matrix.site == 'same'
+        run: python3 trials/same_site.py
+      - name: Configure
+        run: cmake -S mobilewebview -B build -G Ninja -DBUILD_TESTING=ON
+      - name: Break it
+        run: python3 trials/mutate_apple.py 10 'something else' 'finished page'

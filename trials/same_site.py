@@ -13,5 +13,5 @@ if __name__ == '__main__':
             assert part.count('OriginServer second(QStringLiteral("localhost"));') == 1, part[:80]
             parts[n] = part.replace('OriginServer second(QStringLiteral("localhost"));', 'OriginServer second;')
             count += 1
-    assert count == 7, count
+    assert count == 8, count
     file.write_text(''.join(parts))

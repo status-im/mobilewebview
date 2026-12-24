@@ -7,9 +7,6 @@ COMMON = 'mobilewebview/src/common/mobilewebviewbackend.cpp'
 MUTATIONS = [
     ('the progress is reported', JAVA + 'MobileWebView.java',
      'chosen to stay on.\n        notifyUrlSettled();\n', 'chosen to stay on.\n'),
-    ('the end of a load is reported', JAVA + 'MobileWebView.java',
-     '        notifyUrlSettled();\n        withNativePtr(MobileWebView.this::nativeOnNavigationFinished);',
-     '        withNativePtr(MobileWebView.this::nativeOnNavigationFinished);'),
     ('a file that does not open is reported', JAVA + 'MobileWebView.java',
      '                notifyUrlSettled();\n                withNativePtr(ptr -> nativeOnNavigationFailed(ptr));',
      '                withNativePtr(ptr -> nativeOnNavigationFailed(ptr));'),

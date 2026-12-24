@@ -1160,7 +1160,6 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
             mDataClearManager.onPageFinished(mWebView);
         }
         mProfileManager.flushCookiesIfPersistent(mOffTheRecord);
-        notifyUrlSettled();
         withNativePtr(MobileWebView.this::nativeOnNavigationFinished);
     }
 

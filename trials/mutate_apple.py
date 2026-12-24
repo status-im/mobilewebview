@@ -1,5 +1,9 @@
-"""Breaks one piece of the Apple side at a time and names the tests that notice"""
-import pathlib, re, subprocess
+"""Breaks one piece of the Apple side at a time and names the tests that notice:
+mutate_apple.py [how many times to run the live tests] [part of a breakage's name]..."""
+import collections, pathlib, re, subprocess, sys
+
+times = int(sys.argv[1]) if len(sys.argv) > 1 else 1
+asked = sys.argv[2:]
 
 COMMON = 'mobilewebview/src/common/mobilewebviewbackend.cpp'
 DELEGATE = 'mobilewebview/src/darwin/navigationdelegate.mm'
@@ -22,7 +26,10 @@ MUTATIONS = [
 ]
 LIVE = ['pageThatStaysIsStillHeard', 'pageThatFinishesMeanwhileIsStillHeard', 'pageThatAsksAsWellIsStillHeard',
         'pageIsStillHeardWhenALoadIsStoppedAtOnce', 'pageIsStillHeardWhenAnotherCannotBeReached',
+        'pageIsStillHeardWhenItCannotBeLoadedAgain',
         'urlDoesNotGoBackWhileANewerLoadIsUnderWay', 'urlGoesBackToWhereThePageHasMoved', 'urlStaysWhenTheFirstLoadOpensNothing']
+
+TELL = re.findall(r'^    void (what\w+)\(\);$', pathlib.Path('mobilewebview/tests/tst_mobilewebview_e2e.mm').read_text(), re.M)
 
 
 def check():
@@ -30,22 +37,29 @@ def check():
                             'tst_mobilewebviewbackend_common'], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     if build.returncode:
         return None, build.stdout[-3000:]
-    red = []
-    for command in (['build/tests/tst_mobilewebviewbackend_common'], ['build/tests/tst_mobilewebview_e2e', *LIVE]):
+    red, said = collections.Counter(), []
+    for command in [['build/tests/tst_mobilewebviewbackend_common']] + [['build/tests/tst_mobilewebview_e2e', *LIVE]] * times \
+            + [['build/tests/tst_mobilewebview_e2e', name] for name in TELL]:
         out = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace').stdout
-        red += [name + (':' + row if row else '') for name, row in re.findall(r'^FAIL!\s+: \w+::(\w+)\(([^)]*)\)', out, re.M)]
+        red.update(name + (':' + row if row else '')
+                   for name, row in re.findall(r'^FAIL!\s+: \w+::(\w+)\(([^)]*)\)', out, re.M))
         if 'Totals:' not in out:
-            red.append('no end: ' + out[-500:])
-    return red, ''
+            red['no end: ' + out[-500:]] += 1
+        said += re.findall(r'TELLS.*', out)
+    return [name if times == 1 else '%s x%d' % (name, count) for name, count in red.items()], '\n'.join(said)
 
 
 red, log = check()
-print('as it is: %s %s' % (red or 'green', log), flush=True)
+print('as it is: %s\n%s' % (red or 'green', log), flush=True)
 for name, path, old, new in MUTATIONS:
     source = pathlib.Path(path).read_text()
     assert source.count(old) == 1, (name, source.count(old))
+    if asked and not any(part in name for part in asked):
+        continue
     pathlib.Path(path).write_text(source.replace(old, new))
     red, log = check()
     pathlib.Path(path).write_text(source)
     word = 'NO BUILD' if red is None else 'caught  ' if red else 'SURVIVED'
-    print('%s  %-40s %s' % (word, name, log if red is None else ', '.join(red)), flush=True)
+    print('%s  %-40s %s' % (word, name, ', '.join(red or [])), flush=True)
+    if log:
+        print(log, flush=True)

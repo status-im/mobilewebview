@@ -44,37 +44,33 @@ static void count(const QString &what, const QStringList &ends)
 }
 
 static const QString kSites[] = {QStringLiteral("127.0.0.1"), QStringLiteral("localhost")};
-static constexpr int kRounds = 40;
+static constexpr int kRounds = 20;
 
-// The next page is asked for just when the one before it begins.
-void CLASS::whatIfItBeginsMeanwhile()
+// The page on show finishes while the next one waits, and the app stops all then.
+void CLASS::whatAFinishedPageTells()
 {
-    for (const bool stopped : {true}) {
-        for (const QString &host : kSites) {
-            QStringList ends;
-            for (int n = 0; n < kRounds; ++n) {
-                OriginServer before;
-                OriginServer first;
-                OriginServer second(host);
-                QQuickWindow window;
-                MobileWebViewBackend backend;
-                attachToWindow(backend, window);
-                backend.loadUrl(before.url());
-                QVERIFY(waitFor([&]() { return backend.loaded(); }));
-                backend.loadUrl(first.url());
-                QVERIFY(waitFor([&]() { return first.requests > 0; }));
-                waitFor([]() { return false; }, n);
-                backend.loadUrl(QUrl(second.origin() + QStringLiteral("/nothing")));
-                if (stopped) {
-                    waitFor([]() { return false; }, 5);
-                    backend.stop();
-                } else {
-                    waitFor([&]() { return second.requests > 0; });
-                }
-                ends += outcome(backend, {&before, &first, &second}, 500);
-            }
-            count(QStringLiteral("it begins meanwhile, %1%2").arg(host, stopped ? ", then stop()" : ""), ends);
+    for (const QString &host : kSites) {
+        QStringList ends;
+        for (int n = 0; n < kRounds; ++n) {
+            OriginServer first;
+            OriginServer second(host);
+            QQuickWindow window;
+            MobileWebViewBackend backend;
+            attachToWindow(backend, window);
+            backend.loadUrl(QUrl(first.origin() + QStringLiteral("/unfinished")));
+            QVERIFY(waitFor([&]() { return callsMade(backend) > 1; }));
+            QString told = QStringLiteral("it did not finish in time");
+            connect(&backend, &MobileWebViewBackend::loadedChanged, &backend, [&]() {
+                if (!backend.loaded())
+                    return;
+                told = QStringLiteral("it finished after %1 requests of the next").arg(second.requests);
+                backend.stop();
+            });
+            backend.loadUrl(QUrl(second.origin() + QStringLiteral("/nothing")));
+            first.answerTheRest();
+            waitFor([&]() { return second.requests > 0; }, 500);
+            ends += told + QStringLiteral(", ") + outcome(backend, {&first, &second}, 500);
         }
+        count(QStringLiteral("it finishes meanwhile, %1, then stop()").arg(host), ends);
     }
 }
-

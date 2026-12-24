@@ -76,9 +76,19 @@ private slots:
         QCOMPARE(backend.url(), site.url());
     }
 
-    // As before this change.
-    void pageNamesItsOwnPart()
+    void urlFollowsThePage_data()
     {
+        QTest::addColumn<QString>("script");
+        QTest::addColumn<QString>("path");
+        // As before this change.
+        QTest::newRow("to a part") << QStringLiteral("location.hash = 'part'") << QStringLiteral("/#part");
+        QTest::newRow("to a place of its own") << QStringLiteral("history.pushState(null, '', '/moved')") << QStringLiteral("/moved");
+    }
+
+    void urlFollowsThePage()
+    {
+        QFETCH(QString, script);
+        QFETCH(QString, path);
         OriginServer site;
         QQuickWindow window;
         MobileWebViewBackend backend;
@@ -87,10 +97,10 @@ private slots:
         QVERIFY(waitFor([&]() { return backend.loaded(); }));
         QTest::qWait(500);
 
-        runJs(backend, QStringLiteral("location.hash = 'part'"));
+        runJs(backend, script);
 
-        const QUrl part(site.origin() + QStringLiteral("/#part"));
-        QVERIFY2(waitFor([&]() { return backend.url() == part; }), qPrintable(backend.url().toString()));
+        const QUrl moved(site.origin() + path);
+        QVERIFY2(waitFor([&]() { return backend.url() == moved; }), qPrintable(backend.url().toString()));
     }
 
     void fileThatStaysIsNamedAgain_data()

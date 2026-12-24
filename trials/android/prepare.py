@@ -22,6 +22,7 @@ live = live[:live.index('\nQTEST_')]
 functions = functions_of(live)
 # A WebView has a page of its own about an error.
 functions.remove('pageIsStillHeardWhenAnotherCannotBeReached')
+functions.remove('pageIsStillHeardWhenItCannotBeLoadedAgain')
 staying = [name for name in functions if name.startswith(STAYING)]
 assert len(staying) == 7, staying
 if explore:

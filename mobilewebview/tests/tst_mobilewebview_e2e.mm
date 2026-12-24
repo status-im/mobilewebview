@@ -348,6 +348,7 @@ private slots:
     void pageThatAsksAsWellIsStillHeard();
     void pageIsStillHeardWhenALoadIsStoppedAtOnce();
     void pageIsStillHeardWhenAnotherCannotBeReached();
+    void pageIsStillHeardWhenItCannotBeLoadedAgain();
     void urlDoesNotGoBackWhileANewerLoadIsUnderWay();
     void urlGoesBackToWhereThePageHasMoved();
     void urlStaysWhenTheFirstLoadOpensNothing();
@@ -903,6 +904,31 @@ void MobileWebViewE2ETest::pageIsStillHeardWhenAnotherCannotBeReached()
 
     QVERIFY2(waitFor([&]() { return backend.url() == first.url(); }), qPrintable(backend.url().toString()));
     QVERIFY2(app.servesPage(1), qPrintable(app.state()));
+}
+
+// Until the reload begins, WebKit names the load that makes way for it.
+void MobileWebViewE2ETest::pageIsStillHeardWhenItCannotBeLoadedAgain()
+{
+    OriginServer first;
+    OriginServer second(QStringLiteral("localhost"));
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    attachToWindow(backend, window);
+    Host app(backend);
+    const QUrl shown = first.url();
+    backend.loadUrl(shown);
+    QVERIFY2(app.servesPage(1), qPrintable(app.state()));
+
+    first.close();
+    app.mayMissCalls = true;
+    backend.loadUrl(QUrl(second.origin() + QStringLiteral("/never")));
+    QVERIFY(waitFor([&]() { return second.requests > 0; }));
+    backend.reload();
+
+    QVERIFY2(waitFor([&]() { return backend.url() == shown; }), qPrintable(backend.url().toString()));
+    QVERIFY(pageKeepsCalling(backend, 25));
+    QVERIFY2(app.servesPage(1), qPrintable(app.state()));
+    QCOMPARE(backend.url(), shown);
 }
 
 void MobileWebViewE2ETest::urlDoesNotGoBackWhileANewerLoadIsUnderWay()
