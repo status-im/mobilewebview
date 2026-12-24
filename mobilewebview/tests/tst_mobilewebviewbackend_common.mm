@@ -317,6 +317,8 @@ private slots:
     void updateUrlStateRefreshesAllowedOriginsOnCrossOriginNavigation();
     void updateUrlStateKeepsAllowedOriginsOnSameOriginNavigation();
     void updateUrlStateAtNavigationStartRefreshesOriginsBeforeFinish();
+    void stopGoesBackToThePageOnShow();
+    void scriptLeavesThePageOnShow();
     void hostOriginsHoldWhateverTheViewOpens();
     void hostOriginsHoldForAChannelSetBeforeOrAfter();
     void hostOriginsMayBePatterns();
@@ -342,6 +344,7 @@ private slots:
     void loadFileUrlDefaultsReadAccessToOwnDirectory();
     void loadFileUrlContentSurvivesStoreRecreateAsFileLoad();
     void loadFileUrlReplayDroppedAfterNavigatingAwayFromFile();
+    void loadFileUrlReplayedWhenTheViewIsBackAtTheFile();
     void loadFileUrlRefusesAGrantThatDoesNotCoverTheFile();
     void loadFileUrlTakesContentUrisWhereThePlatformReadsThem();
     void loadFileUrlContentPreviewReplaysAsFileLoadAfterAFragmentChange();
@@ -856,6 +859,61 @@ static bool sends(MobileWebViewBackend &backend)
     const int before = g_lastCreatedPrivate->postMessageCalls;
     backend.postMessageToJavaScript(QStringLiteral("{}"));
     return g_lastCreatedPrivate->postMessageCalls == before + 1;
+}
+
+void MobileWebViewBackendCommonTest::stopGoesBackToThePageOnShow()
+{
+    MobileWebViewBackend backend;
+    const QUrl shown(kListed + QStringLiteral("/page"));
+    const QUrl next(kOther + QStringLiteral("/page"));
+
+    // Nothing is on show yet.
+    backend.loadUrl(next);
+    backend.stop();
+    QCOMPARE(backend.url(), next);
+
+    backend.updateUrlState(shown);
+    backend.loadUrl(next);
+    backend.stop();
+    QCOMPARE(backend.url(), shown);
+    QVERIFY(hears(backend, kListed));
+    QVERIFY(!hears(backend, kOther));
+
+    // Another part of the page on show is on show too.
+    const QUrl part(kListed + QStringLiteral("/page#part"));
+    backend.loadUrl(part);
+    backend.stop();
+    QCOMPARE(backend.url(), part);
+
+    // A view that has lost its renderer shows nothing, nor does a new one.
+    g_lastCreatedPrivate->notifyRenderProcessGone(false, true);
+    backend.loadUrl(next);
+    backend.stop();
+    QCOMPARE(backend.url(), next);
+
+    backend.updateUrlState(shown);
+    g_lastCreatedPrivate->m_nativeViewSetup = true;
+    backend.setOffTheRecord(true);
+    backend.loadUrl(next);
+    backend.stop();
+    QCOMPARE(backend.url(), next);
+}
+
+void MobileWebViewBackendCommonTest::scriptLeavesThePageOnShow()
+{
+    MobileWebViewBackend backend;
+    backend.updateUrlState(QUrl(kListed + QStringLiteral("/page")));
+    QSignalSpy changes(&backend, &MobileWebViewBackend::urlChanged);
+
+    const QString script = QStringLiteral("go('50% of a?', \"#b\")");
+    backend.loadUrl(QUrl(QStringLiteral("javascript:") + script));
+    backend.setUrl(QUrl(QStringLiteral("javascript:") + script));
+
+    QCOMPARE(g_lastCreatedPrivate->evaluateCalls, 2);
+    QCOMPARE(g_lastCreatedPrivate->lastScript, script);
+    QCOMPARE(g_lastCreatedPrivate->loadUrlCalls, 0);
+    QCOMPARE(changes.count(), 0);
+    QVERIFY(hears(backend, kListed));
 }
 
 void MobileWebViewBackendCommonTest::hostOriginsHoldWhateverTheViewOpens()
@@ -1495,6 +1553,32 @@ void MobileWebViewBackendCommonTest::loadFileUrlReplayDroppedAfterNavigatingAway
     QCOMPARE(d->loadFileUrlCalls, loadFileUrlBefore);
     QCOMPARE(d->loadUrlCalls, loadUrlBefore + 1);
     QCOMPARE(d->lastLoadedUrl, webUrl);
+}
+
+void MobileWebViewBackendCommonTest::loadFileUrlReplayedWhenTheViewIsBackAtTheFile()
+{
+    // The host asked for a page, no page opened, and the file is still on show.
+    g_lastCreatedPrivate = nullptr;
+    MobileWebViewBackend backend;
+    QVERIFY(g_lastCreatedPrivate != nullptr);
+    auto *d = g_lastCreatedPrivate;
+
+    const QUrl fileUrl = QUrl::fromLocalFile(QStringLiteral("/tmp/mwv-downloads/page.html"));
+    const QUrl readAccessDir = QUrl::fromLocalFile(QStringLiteral("/tmp/mwv-downloads"));
+    backend.loadFileUrl(fileUrl, readAccessDir);
+    d->m_nativeViewSetup = true;
+    backend.loadUrl(QUrl(QStringLiteral("https://example.com/report.zip")));
+    backend.updateUrlState(fileUrl);
+
+    const int loadFileUrlBefore = d->loadFileUrlCalls;
+    const int loadUrlBefore = d->loadUrlCalls;
+
+    backend.setOffTheRecord(true);
+
+    QCOMPARE(d->loadFileUrlCalls, loadFileUrlBefore + 1);
+    QCOMPARE(d->loadUrlCalls, loadUrlBefore);
+    QCOMPARE(d->lastLoadedFileUrl, fileUrl);
+    QCOMPARE(d->lastFileReadAccessUrl, readAccessDir);
 }
 
 void MobileWebViewBackendCommonTest::loadFileUrlRefusesAGrantThatDoesNotCoverTheFile()

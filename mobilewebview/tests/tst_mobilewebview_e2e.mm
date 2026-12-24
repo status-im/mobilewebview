@@ -8,6 +8,7 @@
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
+#include <QThread>
 #include <QVariantMap>
 #include <QWebChannel>
 
@@ -15,6 +16,7 @@
 #include "MobileWebView/mobilewebviewdownload.h"
 
 #include <functional>
+#include <utility>
 
 #if defined(Q_OS_MACOS) || defined(Q_OS_IOS)
 
@@ -143,6 +145,18 @@ public:
             page += "<script>onmessage = event => shown.framed = event.data;</script>"
                     "<iframe src='" + query(target) + "'></iframe>";
         return page;
+    }
+
+    // Answers all that waits for /never. A page at /unfinished finishes then.
+    void answerTheRest(const QByteArray &target = "/nothing")
+    {
+        for (QTcpSocket *socket : findChildren<QTcpSocket *>()) {
+            if (socket->state() == QAbstractSocket::ConnectedState) {
+                socket->write(response(target));
+                socket->flush();
+                socket->disconnectFromHost();
+            }
+        }
     }
 
     int requests = 0;
@@ -284,6 +298,8 @@ public:
     }
 
     QStringList wrong;
+    // Nobody hears the page on show while the app opens another: this allows for one such gap.
+    bool mayMissCalls = false;
 
 private:
     void hear(const QString &message, const QString &origin)
@@ -292,7 +308,7 @@ private:
         const int call = envelope.value(QStringLiteral("data")).toString().toInt();
         if (call == 1)
             ++m_pages;
-        else if (call != m_calls + 1)
+        else if (call != m_calls + 1 && !std::exchange(mayMissCalls, false))
             wrong.append(QStringLiteral("call %1 came after call %2").arg(call).arg(m_calls));
         m_calls = call;
         if (!m_backend.url().toString().startsWith(origin + QLatin1Char('/')))
@@ -329,6 +345,20 @@ private slots:
     void pageThatWritesItselfAnewIsHeard();
     void pageThatStaysIsStillHeard_data();
     void pageThatStaysIsStillHeard();
+    void pageThatFinishesMeanwhileIsStillHeard_data();
+    void pageThatFinishesMeanwhileIsStillHeard();
+    void pageThatAsksAsWellIsStillHeard();
+    void pageThatMovesMeanwhileIsStillHeard();
+    void pageIsStillHeardWhenALoadIsStoppedAtOnce();
+    void pageIsStillHeardWhenAnotherCannotBeReached();
+    void pageIsStillHeardWhenItCannotBeLoadedAgain_data();
+    void pageIsStillHeardWhenItCannotBeLoadedAgain();
+    void urlDoesNotGoBackWhileANewerLoadIsUnderWay();
+    void urlDoesNotGoBackOnceANewerLoadIsAskedFor();
+    void urlDoesNotGoBackWhenTheHostGoesOnAtOnce();
+    void urlGoesBackToWhereThePageHasMoved();
+    void urlStaysWhenTheFirstLoadOpensNothing();
+    void urlStaysWhenAScriptRunsMeanwhile();
     void framesGetTheirScriptsButNoBridge_data();
     void framesGetTheirScriptsButNoBridge();
     void defaultHttpUserAgentIsTheEngineDefault();
@@ -733,17 +763,125 @@ void MobileWebViewE2ETest::pageThatWritesItselfAnewIsHeard()
 
 void MobileWebViewE2ETest::pageThatStaysIsStillHeard_data()
 {
-    QTest::addColumn<QString>("script");
+    QTest::addColumn<QString>("page");
+    QTest::addColumn<QString>("next");
 
-    QTest::newRow("no content") << QStringLiteral("location.href = '%1/nothing'");
-    QTest::newRow("a download") << QStringLiteral("location.href = '%1/file'");
-    QTest::newRow("a load given up") << QStringLiteral("location.href = '%1/never'; setTimeout(() => stop(), 200)");
+    const QString html;
+    const QString page = QStringLiteral("/");
+    const QString withoutAnImage = QStringLiteral("/unfinished");
+    const QString withoutAFrame = QStringLiteral("/framing?/never");
+    const QString nothing = QStringLiteral("/nothing");
+    const QString file = QStringLiteral("/file");
+    QTest::newRow("no content") << page << nothing;
+    QTest::newRow("a download") << page << file;
+    QTest::newRow("a download after a redirect") << page << QStringLiteral("/to?/file");
+    QTest::newRow("a load given up") << page << QStringLiteral("/never");
+    QTest::newRow("no content, the page waits for an image") << withoutAnImage << nothing;
+    QTest::newRow("a download, the page waits for an image") << withoutAnImage << file;
+    QTest::newRow("no content, the page waits for a frame") << withoutAFrame << nothing;
+    QTest::newRow("no content, html of the app is on show") << html << nothing;
 }
 
 void MobileWebViewE2ETest::pageThatStaysIsStillHeard()
 {
-    QFETCH(QString, script);
+    QFETCH(QString, page);
+    QFETCH(QString, next);
 
+    OriginServer first;
+    OriginServer second(QStringLiteral("localhost"));
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    attachToWindow(backend, window);
+    Host app(backend);
+    const QUrl shown = page.isEmpty() ? first.url() : QUrl(first.origin() + page);
+    if (page.isEmpty())
+        backend.loadHtml(QString::fromUtf8(OriginServer::page()), shown);
+    else
+        backend.loadUrl(shown);
+    QVERIFY2(app.servesPage(1), qPrintable(app.state()));
+
+    app.mayMissCalls = true;
+    backend.loadUrl(QUrl(second.origin() + next));
+    QVERIFY(waitFor([&]() { return second.requests > 0; }));
+    if (next == QLatin1String("/never"))
+        backend.stop();
+    QVERIFY2(waitFor([&]() { return backend.url() == shown; }), qPrintable(backend.url().toString()));
+    QVERIFY(pageKeepsCalling(backend, 25));
+
+    QVERIFY2(app.servesPage(1), qPrintable(app.state()));
+    QCOMPARE(backend.url(), shown);
+}
+
+void MobileWebViewE2ETest::pageThatFinishesMeanwhileIsStillHeard_data()
+{
+    QTest::addColumn<bool>("stopped");
+
+    QTest::newRow("before one that opens nothing") << false;
+    QTest::newRow("before one that is stopped") << true;
+}
+
+// The page on show finishes loading while the next one waits for its turn.
+void MobileWebViewE2ETest::pageThatFinishesMeanwhileIsStillHeard()
+{
+    QFETCH(bool, stopped);
+
+    OriginServer first;
+    OriginServer second(QStringLiteral("localhost"));
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    attachToWindow(backend, window);
+    Host app(backend);
+    const QUrl shown(first.origin() + QStringLiteral("/unfinished"));
+    backend.loadUrl(shown);
+    QVERIFY2(app.servesPage(1), qPrintable(app.state()));
+    bool finished = false;
+    connect(&backend, &MobileWebViewBackend::loadedChanged, this, [&]() {
+        finished |= backend.loaded();
+        if (stopped && backend.loaded())
+            backend.stop();
+    });
+
+    // The page finishes, and the view hears of it after the host has asked for the next one.
+    QVERIFY(waitFor([&]() { return first.requests > 1; }));
+    first.answerTheRest();
+    QThread::msleep(500);
+    app.mayMissCalls = true;
+    backend.loadUrl(QUrl(second.origin() + QStringLiteral("/nothing")));
+    QVERIFY(waitFor([&]() { return finished; }));
+
+    QVERIFY2(waitFor([&]() { return backend.url() == shown; }), qPrintable(backend.url().toString()));
+    QVERIFY(pageKeepsCalling(backend, 25));
+    QVERIFY2(app.servesPage(1), qPrintable(app.state()));
+    QCOMPARE(backend.url(), shown);
+}
+
+// The app's load makes way for that of the page.
+void MobileWebViewE2ETest::pageThatAsksAsWellIsStillHeard()
+{
+    OriginServer first;
+    OriginServer second(QStringLiteral("localhost"));
+    OriginServer third;
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    attachToWindow(backend, window);
+    Host app(backend);
+    backend.loadUrl(first.url());
+    QVERIFY2(app.servesPage(1), qPrintable(app.state()));
+
+    app.mayMissCalls = true;
+    backend.loadUrl(QUrl(second.origin() + QStringLiteral("/never")));
+    QVERIFY(waitFor([&]() { return second.requests > 0; }));
+    runJs(backend, QStringLiteral("location.href = '%1/never'").arg(third.origin()));
+
+    QVERIFY2(waitFor([&]() { return backend.url() == first.url(); }), qPrintable(backend.url().toString()));
+    QVERIFY(pageKeepsCalling(backend, 25));
+    QVERIFY2(app.servesPage(1), qPrintable(app.state()));
+    QCOMPARE(backend.url(), first.url());
+}
+
+// WebKit gives up a load that has not begun when the page goes to a part of itself.
+void MobileWebViewE2ETest::pageThatMovesMeanwhileIsStillHeard()
+{
     OriginServer first;
     OriginServer second;
     QQuickWindow window;
@@ -753,12 +891,231 @@ void MobileWebViewE2ETest::pageThatStaysIsStillHeard()
     backend.loadUrl(first.url());
     QVERIFY2(app.servesPage(1), qPrintable(app.state()));
 
-    runJs(backend, script.arg(second.origin()));
-    QTRY_VERIFY_WITH_TIMEOUT(second.requests > 0, 10000);
-    QVERIFY(pageKeepsCalling(backend, 25));
+    app.mayMissCalls = true;
+    runJs(backend, QStringLiteral("var part = 0; setInterval(() => { location.hash = ++part; }, 10); 1"));
+    backend.loadUrl(second.url());
+    QThread::msleep(500);
 
+    QVERIFY(pageKeepsCalling(backend, 25));
+    QVERIFY2(app.servesPage(1), qPrintable(app.state()));
+    QVERIFY(backend.url().matches(first.url(), QUrl::RemoveFragment));
+}
+
+// The engine has not begun the load, and says nothing about it.
+void MobileWebViewE2ETest::pageIsStillHeardWhenALoadIsStoppedAtOnce()
+{
+    OriginServer first;
+    OriginServer second(QStringLiteral("localhost"));
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    attachToWindow(backend, window);
+    Host app(backend);
+    backend.loadUrl(first.url());
+    QVERIFY2(app.servesPage(1), qPrintable(app.state()));
+
+    app.mayMissCalls = true;
+    backend.loadUrl(second.url());
+    backend.stop();
+
+    QCOMPARE(backend.url(), first.url());
+    QVERIFY(pageKeepsCalling(backend, 25));
     QVERIFY2(app.servesPage(1), qPrintable(app.state()));
     QCOMPARE(backend.url(), first.url());
+}
+
+// WebKit has no page to show about an error, so the one before it stays.
+void MobileWebViewE2ETest::pageIsStillHeardWhenAnotherCannotBeReached()
+{
+    OriginServer first;
+    OriginServer second(QStringLiteral("localhost"));
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    attachToWindow(backend, window);
+    Host app(backend);
+    backend.loadUrl(first.url());
+    QVERIFY2(app.servesPage(1), qPrintable(app.state()));
+
+    const QUrl gone = second.url();
+    second.close();
+    app.mayMissCalls = true;
+    backend.loadUrl(gone);
+
+    QVERIFY2(waitFor([&]() { return backend.url() == first.url(); }), qPrintable(backend.url().toString()));
+    QVERIFY2(app.servesPage(1), qPrintable(app.state()));
+}
+
+void MobileWebViewE2ETest::pageIsStillHeardWhenItCannotBeLoadedAgain_data()
+{
+    QTest::addColumn<bool>("underWay");
+
+    // Until the reload begins, WebKit names the load that makes way for it.
+    QTest::newRow("instead of a load under way") << true;
+    // WebKit says nothing about that load.
+    QTest::newRow("instead of a load that has not begun") << false;
+}
+
+void MobileWebViewE2ETest::pageIsStillHeardWhenItCannotBeLoadedAgain()
+{
+    QFETCH(bool, underWay);
+
+    OriginServer first;
+    OriginServer second;
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    attachToWindow(backend, window);
+    Host app(backend);
+    const QUrl shown = first.url();
+    backend.loadUrl(shown);
+    QVERIFY2(app.servesPage(1), qPrintable(app.state()));
+
+    first.close();
+    app.mayMissCalls = true;
+    backend.loadUrl(QUrl(second.origin() + QStringLiteral("/never")));
+    QVERIFY(!underWay || waitFor([&]() { return second.requests > 0; }));
+    backend.reload();
+
+    QVERIFY2(waitFor([&]() { return backend.url() == shown; }), qPrintable(backend.url().toString()));
+    QVERIFY(pageKeepsCalling(backend, 25));
+    QVERIFY2(app.servesPage(1), qPrintable(app.state()));
+    QCOMPARE(backend.url(), shown);
+}
+
+void MobileWebViewE2ETest::urlDoesNotGoBackWhileANewerLoadIsUnderWay()
+{
+    QStringList named;
+    OriginServer first;
+    OriginServer second(QStringLiteral("localhost"));
+    OriginServer third;
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    attachToWindow(backend, window);
+    Host app(backend);
+    backend.loadUrl(first.url());
+    QVERIFY2(app.servesPage(1), qPrintable(app.state()));
+    connect(&backend, &MobileWebViewBackend::urlChanged, this, [&]() { named += backend.url().toString(); });
+
+    QStringList asked;
+    app.mayMissCalls = true;
+    for (const OriginServer *site : {&second, &third}) {
+        asked += site->origin() + QStringLiteral("/never");
+        backend.loadUrl(QUrl(asked.last()));
+        QVERIFY(waitFor([&]() { return site->requests > 0; }));
+    }
+    QVERIFY(pageKeepsCalling(backend, 25));
+    QCOMPARE(named, asked);
+
+    backend.stop();
+    QCOMPARE(backend.url(), first.url());
+    QVERIFY2(app.servesPage(1), qPrintable(app.state()));
+}
+
+// The engine finds out that nothing opens, and the app asks for the next page before it can be told.
+void MobileWebViewE2ETest::urlDoesNotGoBackOnceANewerLoadIsAskedFor()
+{
+    QStringList named;
+    OriginServer first;
+    OriginServer second(QStringLiteral("localhost"));
+    OriginServer third;
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    attachToWindow(backend, window);
+    Host app(backend);
+    backend.loadUrl(first.url());
+    QVERIFY2(app.servesPage(1), qPrintable(app.state()));
+    connect(&backend, &MobileWebViewBackend::urlChanged, this, [&]() { named += backend.url().toString(); });
+
+    const QStringList asked{second.origin() + QStringLiteral("/never"), third.origin() + QStringLiteral("/never")};
+    app.mayMissCalls = true;
+    backend.loadUrl(QUrl(asked.first()));
+    QVERIFY(waitFor([&]() { return second.requests > 0; }));
+    QVERIFY(pageKeepsCalling(backend, 25));
+
+    // The load opens nothing, and the view hears of it after the host has asked for another page.
+    second.answerTheRest();
+    QThread::msleep(500);
+    backend.loadUrl(QUrl(asked.last()));
+    QVERIFY(waitFor([&]() { return third.requests > 0; }));
+    QVERIFY(pageKeepsCalling(backend, 25));
+    QCOMPARE(named, asked);
+}
+
+void MobileWebViewE2ETest::urlDoesNotGoBackWhenTheHostGoesOnAtOnce()
+{
+    QStringList named;
+    OriginServer first;
+    OriginServer second(QStringLiteral("localhost"));
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    attachToWindow(backend, window);
+    const QStringList asked{first.url().toString(), second.origin() + QStringLiteral("/never")};
+    connect(&backend, &MobileWebViewBackend::urlChanged, this, [&]() { named += backend.url().toString(); });
+    connect(&backend, &MobileWebViewBackend::loadedChanged, this, [&]() {
+        if (backend.loaded())
+            backend.loadUrl(QUrl(asked.last()));
+    });
+
+    backend.loadUrl(first.url());
+    QVERIFY(waitFor([&]() { return second.requests > 0; }));
+    QVERIFY(pageKeepsCalling(backend, 25));
+    QCOMPARE(named, asked);
+}
+
+void MobileWebViewE2ETest::urlGoesBackToWhereThePageHasMoved()
+{
+    OriginServer first;
+    OriginServer second(QStringLiteral("localhost"));
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    attachToWindow(backend, window);
+    backend.loadUrl(first.url());
+    QVERIFY(waitFor([&]() { return backend.loaded(); }));
+    runJs(backend, QStringLiteral("history.pushState(null, '', '/moved')"));
+
+    backend.loadUrl(QUrl(second.origin() + QStringLiteral("/nothing")));
+
+    const QUrl moved(first.origin() + QStringLiteral("/moved"));
+    QVERIFY2(waitFor([&]() { return backend.url() == moved; }), qPrintable(backend.url().toString()));
+}
+
+void MobileWebViewE2ETest::urlStaysWhenTheFirstLoadOpensNothing()
+{
+    OriginServer site;
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    attachToWindow(backend, window);
+    QSignalSpy downloads(&backend, &MobileWebViewBackend::downloadRequested);
+    const QUrl file(site.origin() + QStringLiteral("/file"));
+
+    backend.loadUrl(file);
+
+    // An old WebView reports a download twice.
+    QTRY_VERIFY_WITH_TIMEOUT(downloads.count() > 0, 10000);
+    QVERIFY(!waitFor([&]() { return backend.url() != file; }, 500));
+}
+
+// A javascript: URL runs in the page on show, among its own scripts.
+void MobileWebViewE2ETest::urlStaysWhenAScriptRunsMeanwhile()
+{
+    OriginServer first;
+    OriginServer second(QStringLiteral("localhost"));
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    attachToWindow(backend, window);
+    Host app(backend);
+    backend.loadUrl(first.url());
+    QVERIFY2(app.servesPage(1), qPrintable(app.state()));
+
+    const QUrl next(second.origin() + QStringLiteral("/never"));
+    app.mayMissCalls = true;
+    backend.loadUrl(next);
+    QVERIFY(waitFor([&]() { return second.requests > 0; }));
+    backend.loadUrl(QUrl(QStringLiteral("javascript:shown.script = calls")));
+    const QString ran = QStringLiteral("document.documentElement.dataset.script");
+    QVERIFY(waitFor([&]() { return runJs(backend, ran).toInt() > 0; }));
+    second.answerTheRest("/");
+
+    QVERIFY2(app.servesPage(2), qPrintable(app.state()));
+    QCOMPARE(backend.url(), next);
 }
 
 void MobileWebViewE2ETest::framesGetTheirScriptsButNoBridge_data()

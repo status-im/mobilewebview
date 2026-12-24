@@ -140,9 +140,12 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
     // Read Grant and PDF of this view (ADR 0007, 0008); a browsing view has neither.
     private final PreviewDocuments mDocuments;
     private final LocalPreview mPreview;
-    // Counts load requests, so a preview that finishes opening after a later
-    // load does not replace it.
+    // Counts loads and stops, so a preview that finishes opening after a later
+    // one stays away.
     private final AtomicInteger mLoadGeneration = new AtomicInteger();
+    // The host's last load: the host's name for it, and WebView's until it names anything else.
+    private String mAskedUrl = "";
+    private String mWaitingUrl = null;
 
     // WebView-local px; HitTestResult has no coordinates.
     private float mLastTouchX = 0f;
@@ -412,7 +415,14 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
             if (mWebView == null) return;
             mLoadIssued = true;
             mWebView.loadUrl(url);
+            waitForPage(url);
         });
+    }
+
+    /** To be called once WebView has a load of the host. */
+    private void waitForPage(String askedUrl) {
+        mAskedUrl = askedUrl;
+        mWaitingUrl = mWebView.getUrl();
     }
 
     /** The PDF viewer page's script (pdf_viewer.js); the host sets it once, before any load. */
@@ -458,6 +468,8 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
                 return;
             }
             if (prepared == null) {
+                mAskedUrl = requestedUrl;
+                withNativePtr(ptr -> nativeOnPageOnShow(ptr, requestedUrl, null));
                 withNativePtr(ptr -> nativeOnNavigationFailed(ptr));
                 return;
             }
@@ -478,6 +490,7 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
                 mRendererRecovery.onLoadUrl();
                 mWebView.loadUrl(prepared.url);
             }
+            waitForPage(requestedUrl);
         });
     }
 
@@ -502,6 +515,7 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
             if (mWebView == null) return;
             mLoadIssued = true;
             mWebView.loadDataWithBaseURL(baseUrl, html, "text/html", "UTF-8", null);
+            waitForPage(baseUrl);
         });
     }
 
@@ -542,6 +556,7 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
     }
 
     public void stop() {
+        mLoadGeneration.incrementAndGet();
         runOnMainThread(() -> {
             if (mWebView != null) {
                 mWebView.stopLoading();
@@ -1112,6 +1127,19 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
     @Override
     public void onProgressChanged(int progress) {
         withNativePtr(ptr -> nativeOnLoadProgressChanged(ptr, progress));
+        notifyPageOnShow();
+    }
+
+    /**
+     * A load of the host may open no page: a download, an answer without content, a page the
+     * user stays on. WebView then names the page on show again instead of the load.
+     */
+    private void notifyPageOnShow() {
+        final String url = mWebView != null ? mWebView.getUrl() : null;
+        if (url != null && !url.equals(mWaitingUrl)) {
+            mWaitingUrl = null;
+            withNativePtr(ptr -> nativeOnPageOnShow(ptr, mAskedUrl, url));
+        }
     }
 
     @Override
@@ -1153,11 +1181,12 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
 
     @Override
     public void onNavigationFinished(String url) {
+        notifyPageOnShow();
         if (mWebView != null) {
             mDataClearManager.onPageFinished(mWebView);
         }
         mProfileManager.flushCookiesIfPersistent(mOffTheRecord);
-        withNativePtr(ptr -> nativeOnNavigationFinished(ptr, url));
+        withNativePtr(MobileWebView.this::nativeOnNavigationFinished);
     }
 
     @Override
@@ -1440,7 +1469,8 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
         withNativePtr(ptr -> nativeOnLinkLongPressed(ptr, linkUrl, imageUrl, x, y));
     }
 
-    private native void nativeOnNavigationFinished(long nativePtr, String url);
+    private native void nativeOnNavigationFinished(long nativePtr);
+    private native void nativeOnPageOnShow(long nativePtr, String askedUrl, String url);
     private native void nativeOnNavigationFailed(long nativePtr);
     private native void nativeOnJavaScriptResult(long nativePtr, String result, String error);
     private native void nativeOnTitleChanged(long nativePtr, String title);
