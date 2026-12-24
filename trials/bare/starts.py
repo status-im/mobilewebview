@@ -1,7 +1,7 @@
 """Starts the bare program over and over and tells which step of a slow start is slow.
 
 starts.py <program> <minutes> <steps>|<options of the engine>...
-With TRACE=1 it reads the trace of the first slow starts, with STACKS=1 it shows what the threads of
+With FRESH=1 each start has a data folder of its own. With TRACE=1 it reads the trace of the first slow starts, with STACKS=1 it shows what the threads of
 the browser wait for in one."""
 
 import collections
@@ -130,6 +130,8 @@ for number, case in enumerate(sys.argv[3:]):
     bad = traces = looks = 0
     deadline = time.monotonic() + 60 * minutes
     while time.monotonic() < deadline:
+        if os.environ.get("FRESH"):
+            folder = os.path.join(os.environ["LOCALAPPDATA"], f"bare-{number}-{time.time_ns()}")
         code, lines, looked = run(env, folder, bool(os.environ.get("STACKS")) and len(rounds) > 1 and looks < 2)
         looks += looked
         steps = [(line.split()[0], int(line.split()[1])) for line in lines if len(line.split()) == 2]
@@ -153,6 +155,7 @@ for number, case in enumerate(sys.argv[3:]):
                 trace.replace("quick.json")
             else:
                 trace.unlink()
+    print(f"BARE [{case}]: the first start of all took {rounds[0]}")
     rounds = rounds[1:]
     slow = [r for r in rounds if r["all"] > 2500]
     usual = [r for r in rounds if r["all"] <= 2500]
