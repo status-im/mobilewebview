@@ -27,9 +27,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {part: 1, cases: '"" "http" "http|--no-proxy-server"'}
-          - {part: 2, cases: '"http,profile" "http,settings" "http,crash"'}
-          - {part: 3, cases: '"http,hidden" "http,profile,twice" "http,crash,profile,hidden,twice,settings"'}
+          - {part: 1, cases: 'n dn dn+'}
+          - {part: 2, cases: 'dn+ n dn'}
+          - {part: 3, cases: 'p dp nm'}
+          - {part: traced, cases: 'n', trace: 1}
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -39,38 +40,11 @@ jobs:
           cmake -S trials/bare -B build
           cmake --build build --config Release
       - name: Start it over and over
-        run: uv run --no-project --with psutil python trials/bare/starts.py build/Release/bare.exe 4 ${{ matrix.cases }}
-
-  stages:
-    name: stages (${{ matrix.kind }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - {kind: as it is}
-          - {kind: no proxy, options: --no-proxy-server}
-    runs-on: windows-latest
-    timeout-minutes: 60
-    env:
-      MOBILEWEBVIEW_ENGINE_REQUIRED: 1
-      QTEST_FUNCTION_TIMEOUT: 1200000
-    steps:
-      - uses: actions/checkout@v4
-      - uses: jurplel/install-qt-action@v4
-        with:
-          version: ${{ env.QT_VERSION }}
-          aqtsource: ${{ env.AQT_SOURCE }}
-          arch: win64_msvc2022_64
-          modules: qthttpserver qtwebchannel qtwebsockets
-          cache: true
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - run: |
-          git apply --ignore-whitespace trials/repeats/stages.patch
-          cp trials/repeats/tst_exit_probe.cpp mobilewebview/tests/
-          sed -i 's/tst_windows_first_view/tst_windows_first_view tst_exit_probe/' mobilewebview/tests/CMakeLists.txt
-          cmake -S test-app -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
-          cmake --build build --config Release --parallel --target tst_exit_probe
-      - name: Repeat
         env:
-          WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: ${{ matrix.options }}
-        run: uv run --no-project --with psutil python trials/repeats/exits.py build/bin/Release/tst_exit_probe.exe 10 1 1 waits
+          TRACE: ${{ matrix.trace }}
+        run: uv run --no-project --with psutil python trials/bare/starts.py build/Release/bare.exe 4 ${{ matrix.cases }}
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.trace
+        with:
+          name: traces
+          path: "*.json"
