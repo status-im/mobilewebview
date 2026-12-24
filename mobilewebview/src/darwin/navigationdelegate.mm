@@ -184,10 +184,11 @@ API_AVAILABLE(macos(11.3), ios(14.5))
             if (backend) {
                 // A load that makes way for a newer one leaves the URL to it.
                 if (navigation == self.askedLoad) {
-                    backend->loadOpenedNothing();
-                    // The page on show may have opened after this load was asked for.
+                    // The page on show may have changed its URL (history.pushState).
                     if (webView.URL && !webView.loading) {
                         backend->updateUrlState(QUrl::fromNSURL(webView.URL));
+                    } else {
+                        backend->loadOpenedNothing();
                     }
                 }
                 backend->setLoadingState(false);

@@ -1,5 +1,5 @@
 """Lets the library say what the platform tells it about the loads: say.py apple | android"""
-import pathlib, sys
+import pathlib, re, sys
 
 from neutral import swap
 
@@ -17,22 +17,22 @@ if sys.argv[1] == 'apple':
     file.write_text(text)
 else:
     host = pathlib.Path('mobilewebview/android/src/org/mobilewebview/MobileWebView.java')
-    say = 'say(%s);'
+    text = host.read_text()
+    finished = re.search(r'    public void onNavigationFinished\(.*\) \{\n', text).group()
     host.write_text(swap(
-        host.read_text(),
-        ('contentLength) -> {\n            notifyUrlSettled();',
-         'contentLength) -> {\n            ' + say % '"download " + url' + '\n            notifyUrlSettled();'),
+        text,
+        ('contentLength) -> {\n', 'contentLength) -> {\n            say("download " + url);\n'),
         ('    public void onNavigationStarted(String url) {\n',
-         '    public void onNavigationStarted(String url) {\n        ' + say % '"start " + url' + '\n'),
-        ('    public void onNavigationFinished() {\n',
-         '    public void onNavigationFinished() {\n        ' + say % '"finish"' + '\n'),
+         '    public void onNavigationStarted(String url) {\n        say("start " + url);\n'),
+        (finished, finished + '        say("finish");\n'),
         ('    public void onProgressChanged(int progress) {\n',
-         '    public void onProgressChanged(int progress) {\n        ' + say % '"progress " + progress' + '\n'),
-        ('    /** A load is over, and one that opened no page', '''    private void say(String what) {
+         '    public void onProgressChanged(int progress) {\n        say("progress " + progress);\n'),
+        ('    @Override\n    public void onMainFrameError() {', '''    private void say(String what) {
         final android.webkit.WebHistoryItem item = mWebView != null ? mWebView.copyBackForwardList().getCurrentItem() : null;
         android.util.Log.i("LIVE", "SAYS " + what + " | getUrl " + (mWebView != null ? mWebView.getUrl() : null)
                 + " | progress " + (mWebView != null ? mWebView.getProgress() : -1)
                 + " | opened " + (item != null ? item.getUrl() : null));
     }
 
-    /** A load is over, and one that opened no page''')))
+    @Override
+    public void onMainFrameError() {''')))

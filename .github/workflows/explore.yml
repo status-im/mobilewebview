@@ -19,30 +19,29 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        code: [before, new, one look]
+        code: [old, new]
     name: macOS, ${{ matrix.code }}
     env:
-      ROOT: ${{ matrix.code == 'before' && 'base' || '.' }}
+      ROOT: ${{ matrix.code == 'old' && 'base' || '.' }}
     runs-on: macos-latest
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
-        if: matrix.code == 'before'
+        if: matrix.code == 'old'
         with:
-          ref: 6266d540e9dc86fb19d14245c070a30e58504302
+          ref: 9901ec05fbab4d56bd05a8645344c4bffec70d27
           path: base
       - uses: jurplel/install-qt-action@v4
         with:
           version: "6.11.0"
           arch: clang_64
           modules: qtwebchannel
-      - name: Give the new tests to the library before
-        if: matrix.code == 'before'
-        run: rm -rf base/mobilewebview/tests && cp -R mobilewebview/tests base/mobilewebview/tests
-      - name: Do not look at the page on show again when a load has failed
-        if: matrix.code == 'one look'
-        run: python3 trials/one_look.py
+      - name: Give the new tests to the old library
+        if: matrix.code == 'old'
+        run: |
+          rm -rf base/mobilewebview/tests && cp -R mobilewebview/tests base/mobilewebview/tests
+          cd base && python3 ../trials/old_library.py
       - name: Build
         run: |
           (cd "$ROOT" && python3 "$GITHUB_WORKSPACE/trials/explore.py")
@@ -50,31 +49,29 @@ jobs:
           cmake --build build --parallel --target tst_mobilewebview_e2e tst_mobilewebviewbackend_common
       - name: What happens
         shell: bash
-        run: build/tests/tst_mobilewebview_e2e whatIfItFinishesMeanwhile whatIfItBeginsMeanwhile whatIfItIsAPartOfThePage whatIfItIsTheSameOrigin 2>&1 | grep -E 'TELLS|^(PASS|FAIL!|Totals|   (Actual|Expected|Loc))' | sed -E 's/^.*TELLS/TELLS/'
+        run: build/tests/tst_mobilewebview_e2e whatIfItBeginsMeanwhile whatIfThePageMovesByItself 2>&1 | grep -E 'TELLS|^(PASS|FAIL!|Totals|   (Actual|Expected|Loc))' | sed -E 's/^.*TELLS/TELLS/'
 
   android:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {api: 35, code: before}
+          - {api: 29, code: old}
+          - {api: 35, code: old}
           - {api: 29, code: new}
-          - {api: 30, code: new}
           - {api: 35, code: new}
-          - {api: 36, code: new}
     name: Android ${{ matrix.api }}, ${{ matrix.code }}
     env:
-      ROOT: ${{ matrix.code == 'before' && 'base' || '.' }}
+      ROOT: ${{ matrix.code == 'old' && 'base' || '.' }}
       SHORT: explore
-      TAPS: 1
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
-        if: matrix.code == 'before'
+        if: matrix.code == 'old'
         with:
-          ref: 6266d540e9dc86fb19d14245c070a30e58504302
+          ref: 9901ec05fbab4d56bd05a8645344c4bffec70d27
           path: base
       - uses: actions/setup-java@v4
         with:
@@ -94,7 +91,6 @@ jobs:
           python3 trials/explore.py
           cd "$ROOT"
           python3 "$GITHUB_WORKSPACE/trials/say.py" android
-          python3 "$GITHUB_WORKSPACE/trials/android/stay.py"
       - name: Build the app
         run: |
           python3 trials/android/prepare.py "$ROOT" ${{ matrix.api }} $SHORT

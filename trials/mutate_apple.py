@@ -5,18 +5,24 @@ COMMON = 'mobilewebview/src/common/mobilewebviewbackend.cpp'
 DELEGATE = 'mobilewebview/src/darwin/navigationdelegate.mm'
 VIEW = 'mobilewebview/src/darwin/mobilewebviewbackend_darwin.mm'
 MUTATIONS = [
-    ('a load that failed is told of', DELEGATE, '                    backend->loadOpenedNothing();\n', ''),
+    ('a load that failed is told of', DELEGATE, 'if (navigation == self.askedLoad) {', 'if (false) {'),
     ('only the newest load counts', DELEGATE, 'if (navigation == self.askedLoad) {', 'if (true) {'),
+    ('the page may have moved', DELEGATE, 'if (webView.URL && !webView.loading) {', 'if (false) {'),
+    ('something else may load by then', DELEGATE, 'if (webView.URL && !webView.loading) {', 'if (webView.URL) {'),
+    ('a finished page is not the next one', DELEGATE, 'if (currentURL && !wv.loading) {', 'if (currentURL) {'),
     ('the newest load is known', VIEW, 'delegate.askedLoad = [webView loadRequest:request];', '[webView loadRequest:request];'),
     ('stop() goes back by itself', COMMON, 'has not begun.\n    d->loadOpenedNothing();\n', 'has not begun.\n'),
     ('a new native view shows nothing', COMMON, '    m_bridgeInstalled = false;\n    m_shownUrl.clear();\n', '    m_bridgeInstalled = false;\n'),
     ('a lost renderer shows nothing', COMMON, '    m_shownUrl.clear();\n    setLoading(false);\n', '    setLoading(false);\n'),
-    ('the first load keeps its url', COMMON, 'if (!m_shownUrl.isEmpty()) {', 'if (true) {'),
+    ('the first load keeps its url', COMMON, 'if (m_shownUrl.isEmpty()) {', 'if (false) {'),
+    ('a part of the page on show is on show', COMMON,
+     'updateUrlState(m_url.matches(m_shownUrl, QUrl::RemoveFragment) ? m_url : m_shownUrl);', 'updateUrlState(m_shownUrl);'),
     ('the way back to a file is a file load', COMMON,
      'm_hasLastFileUrl = isLocalPreviewUrl(url) && !m_lastFileUrl.isEmpty();', 'm_hasLastFileUrl = m_hasLastFileUrl && isLocalPreviewUrl(url);'),
 ]
-LIVE = ['pageThatStaysIsStillHeard', 'pageIsStillHeardWhenALoadIsStoppedAtOnce', 'pageIsStillHeardWhenAnotherCannotBeReached',
-        'urlDoesNotGoBackWhileANewerLoadIsUnderWay', 'urlStaysWhenTheFirstLoadOpensNothing']
+LIVE = ['pageThatStaysIsStillHeard', 'pageThatFinishesMeanwhileIsStillHeard', 'pageThatAsksAsWellIsStillHeard',
+        'pageIsStillHeardWhenALoadIsStoppedAtOnce', 'pageIsStillHeardWhenAnotherCannotBeReached',
+        'urlDoesNotGoBackWhileANewerLoadIsUnderWay', 'urlGoesBackToWhereThePageHasMoved', 'urlStaysWhenTheFirstLoadOpensNothing']
 
 
 def check():

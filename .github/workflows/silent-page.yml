@@ -72,8 +72,8 @@ jobs:
       - name: Again and again
         if: always() && (matrix.code == 'new' || matrix.code == 'same site')
         run: |
-          python3 trials/again.py 15 pageThatStaysIsStillHeard pageIsStillHeardWhenALoadIsStoppedAtOnce pageIsStillHeardWhenAnotherCannotBeReached urlStaysWhenTheFirstLoadOpensNothing
-          python3 trials/again.py 60 urlDoesNotGoBackWhileANewerLoadIsUnderWay
+          python3 trials/again.py 15 pageThatStaysIsStillHeard pageIsStillHeardWhenAnotherCannotBeReached urlStaysWhenTheFirstLoadOpensNothing
+          python3 trials/again.py 40 urlDoesNotGoBackWhileANewerLoadIsUnderWay pageThatFinishesMeanwhileIsStillHeard pageThatAsksAsWellIsStillHeard pageIsStillHeardWhenALoadIsStoppedAtOnce urlGoesBackToWhereThePageHasMoved
       - name: Break it
         if: matrix.code == 'broken on purpose'
         run: python3 trials/mutate_apple.py
@@ -91,6 +91,7 @@ jobs:
           - {api: 36, code: new}
           - {api: 30, code: same site}
           - {api: 35, code: same site}
+          - {api: 29, code: broken on purpose}
           - {api: 35, code: broken on purpose}
     name: Android ${{ matrix.api }}, ${{ matrix.code }}
     env:

@@ -4,6 +4,7 @@ import pathlib, shutil, sys
 here = pathlib.Path(__file__).parent
 sys.path.insert(0, str(here.parent))
 from neutral import functions as functions_of, swap
+from same_site import STAYING
 
 root, api = pathlib.Path(sys.argv[1]), int(sys.argv[2])
 short = 'short' in sys.argv[3:]
@@ -21,12 +22,12 @@ live = live[:live.index('\nQTEST_')]
 functions = functions_of(live)
 # A WebView has a page of its own about an error.
 functions.remove('pageIsStillHeardWhenAnotherCannotBeReached')
-staying = [name for name in functions if name.startswith(('pageThatStays', 'pageIsStillHeard', 'urlDoesNot', 'urlStays'))]
-assert len(staying) == 4, staying
+staying = [name for name in functions if name.startswith(STAYING)]
+assert len(staying) == 7, staying
 if explore:
     # explore.py has put them into the tests.
     staying = [name for name in functions if name.startswith('what')]
-    assert len(staying) > 3, staying
+    assert len(staying) > 1, staying
 if api < 31:
     # No scripts at document start in this WebView: they never come to a frame or to a page that
     # writes itself anew, and a page waits for them.
@@ -127,6 +128,17 @@ shutil.copy(here / 'CMakeLists.txt', app)
 shutil.copy(here / 'probe.js', app)
 shutil.copy(here / 'first.js', app)
 shutil.copy(tests / 'e2e_bridge_probe.js', app)
+# The user stays on a page that asks whether to leave it.
+client = root / 'mobilewebview/android/src/org/mobilewebview/MobileWebChromeClient.java'
+client.write_text(swap(client.read_text(), ('    @Override\n    public void onReceivedTitle(', '''    @Override
+    public boolean onJsBeforeUnload(WebView view, String url, String message, android.webkit.JsResult result) {
+        android.util.Log.i("LIVE", "the page asks whether to leave it");
+        result.cancel();
+        return true;
+    }
+
+    @Override
+    public void onReceivedTitle(''')))
 manifest = app / 'android/AndroidManifest.xml'
 manifest.write_text(swap(manifest.read_text(),
                          ('<application\n', '<application\n        android:usesCleartextTraffic="true"\n'),

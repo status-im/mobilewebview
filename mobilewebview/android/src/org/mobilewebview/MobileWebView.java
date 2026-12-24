@@ -319,7 +319,6 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
         mWebView.setWebViewClient(new MobileWebViewClient(this));
         mWebView.setWebChromeClient(new MobileWebChromeClient(this));
         mWebView.setDownloadListener((url, userAgent, contentDisposition, mimeType, contentLength) -> {
-            notifyUrlSettled();
             if (LocalReadGrant.isLocal(url)) {
                 // Only the host's Save copies a previewed file (downloadUrl).
                 Log.w(TAG, "Dropped a local download the page started");
@@ -1114,6 +1113,8 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
     @Override
     public void onProgressChanged(int progress) {
         withNativePtr(ptr -> nativeOnLoadProgressChanged(ptr, progress));
+        // Nothing else tells of a download, or of a page that the user has chosen to stay on.
+        notifyUrlSettled();
     }
 
     @Override
@@ -1163,9 +1164,12 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
         withNativePtr(MobileWebView.this::nativeOnNavigationFinished);
     }
 
-    /** A load is over, and one that opened no page leaves the page before it on show. */
+    /** Names the page on show once nothing loads any more: the last load may have opened none. */
     private void notifyUrlSettled() {
-        final String url = mWebView != null ? mWebView.getUrl() : null;
+        if (mWebView == null || mWebView.getProgress() < 100) {
+            return;
+        }
+        final String url = mWebView.getUrl();
         if (url != null) {
             withNativePtr(ptr -> nativeOnUrlSettled(ptr, url));
         }

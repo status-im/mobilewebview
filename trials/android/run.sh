@@ -14,7 +14,8 @@ start
 for n in $(seq 300); do
   adb logcat -d -s LIVE:I | grep -q "DONE, failed" && break
   sleep 2
-  [ -z "${TAPS:-}" ] || adb shell input tap 100 150
+  # A page may ask whether to leave it once the user has touched it.
+  adb shell input tap 100 150
   [ -n "$(adb shell pidof "$app")" ] || { sleep 3; break; }
   # Now and then Qt does not come to call main(): its thread waits for work, and nothing has run yet.
   if [ $((n % 20)) = 0 ] && ! adb shell run-as "$app" ls cache/live.txt 2>&1 | grep -q '^cache/live.txt'; then

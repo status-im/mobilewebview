@@ -5,17 +5,18 @@ JAVA = 'mobilewebview/android/src/org/mobilewebview/'
 CPP = 'mobilewebview/src/android/mobilewebviewbackend_android.cpp'
 COMMON = 'mobilewebview/src/common/mobilewebviewbackend.cpp'
 MUTATIONS = [
-    ('a download is reported', JAVA + 'MobileWebView.java',
-     'mimeType, contentLength) -> {\n            notifyUrlSettled();\n', 'mimeType, contentLength) -> {\n'),
+    ('the progress is reported', JAVA + 'MobileWebView.java',
+     'chosen to stay on.\n        notifyUrlSettled();\n', 'chosen to stay on.\n'),
     ('the end of a load is reported', JAVA + 'MobileWebView.java',
      '        notifyUrlSettled();\n        withNativePtr(MobileWebView.this::nativeOnNavigationFinished);',
      '        withNativePtr(MobileWebView.this::nativeOnNavigationFinished);'),
     ('a file that does not open is reported', JAVA + 'MobileWebView.java',
      '                notifyUrlSettled();\n                withNativePtr(ptr -> nativeOnNavigationFailed(ptr));',
      '                withNativePtr(ptr -> nativeOnNavigationFailed(ptr));'),
-    ('html of the app has its address', CPP,
-     'url == QLatin1String("about:blank") ? m_shownUrl : QUrl(url)', 'QUrl(url)'),
-    ('a newer load is not the page on show', CPP,
+    ('nothing is reported while something loads', JAVA + 'MobileWebView.java',
+     'if (mWebView == null || mWebView.getProgress() < 100) {', 'if (mWebView == null) {'),
+    ('html of the app has its address', CPP, 'if (url == QLatin1String("about:blank")) {', 'if (false) {'),
+    ('a load of another site is not the page on show', CPP,
      'if (extractOrigin(shown) == extractOrigin(m_shownUrl)) {', 'if (true) {'),
     ('stop() goes back by itself', COMMON,
      'say nothing about a load that has not begun.\n    d->loadOpenedNothing();\n', 'say nothing about a load that has not begun.\n'),

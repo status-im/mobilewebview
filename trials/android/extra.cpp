@@ -23,6 +23,76 @@ private slots:
         QVERIFY2(app.servesPage(1), qPrintable(app.state()));
     }
 
+    // prepare.py answers for the user, run.sh touches the page.
+    void pageIsStillHeardWhenTheUserStays()
+    {
+        OriginServer first;
+        OriginServer second(QStringLiteral("localhost"));
+        QQuickWindow window;
+        MobileWebViewBackend backend;
+        attachToWindow(backend, window);
+        Host app(backend);
+        backend.loadUrl(first.url());
+        QVERIFY2(app.servesPage(1), qPrintable(app.state()));
+        runJs(backend, QStringLiteral("onpointerdown = () => document.documentElement.dataset.touched = 1;"
+                                      "onbeforeunload = event => { event.preventDefault(); return 'x'; }; 1"));
+        QVERIFY(waitFor([&]() {
+            return runJs(backend, QStringLiteral("document.documentElement.dataset.touched || ''")) == QLatin1String("1");
+        }, 30000));
+
+        for (const bool html : {false, true}) {
+            app.mayMissCalls = true;
+            if (html)
+                backend.loadHtml(QString::fromUtf8(OriginServer::page()), second.url());
+            else
+                backend.loadUrl(second.url());
+            QVERIFY(pageKeepsCalling(backend, 50));
+            QVERIFY2(app.servesPage(1), qPrintable(app.state()));
+            QCOMPARE(backend.url(), first.url());
+        }
+        QCOMPARE(second.requests, 0);
+        runJs(backend, QStringLiteral("onbeforeunload = null; 1"));
+    }
+
+    // WebView has no address for a page of the app's own html.
+    void htmlThatStaysIsNamedAgain()
+    {
+        OriginServer site;
+        QQuickWindow window;
+        MobileWebViewBackend backend;
+        attachToWindow(backend, window);
+        Host app(backend);
+        backend.loadHtml(QString::fromUtf8(OriginServer::page()), site.url());
+        QVERIFY2(app.servesPage(1), qPrintable(app.state()));
+
+        app.mayMissCalls = true;
+        const int before = site.requests;
+        for (const char *path : {"/never", "/nothing"}) {
+            backend.loadUrl(QUrl(site.origin() + QLatin1String(path)));
+            QVERIFY(waitFor([&]() { return site.requests > before + (path[2] == 'o'); }));
+        }
+        QVERIFY(pageKeepsCalling(backend, 50));
+        QVERIFY2(app.servesPage(1), qPrintable(app.state()));
+        QCOMPARE(backend.url(), site.url());
+    }
+
+    // As before this change.
+    void pageNamesItsOwnPart()
+    {
+        OriginServer site;
+        QQuickWindow window;
+        MobileWebViewBackend backend;
+        attachToWindow(backend, window);
+        backend.loadUrl(site.url());
+        QVERIFY(waitFor([&]() { return backend.loaded(); }));
+        QTest::qWait(500);
+
+        runJs(backend, QStringLiteral("location.hash = 'part'"));
+
+        const QUrl part(site.origin() + QStringLiteral("/#part"));
+        QVERIFY2(waitFor([&]() { return backend.url() == part; }), qPrintable(backend.url().toString()));
+    }
+
     void fileThatStaysIsNamedAgain_data()
     {
         QTest::addColumn<QString>("next");

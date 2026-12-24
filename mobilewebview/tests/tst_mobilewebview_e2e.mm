@@ -343,9 +343,13 @@ private slots:
     void pageThatWritesItselfAnewIsHeard();
     void pageThatStaysIsStillHeard_data();
     void pageThatStaysIsStillHeard();
+    void pageThatFinishesMeanwhileIsStillHeard_data();
+    void pageThatFinishesMeanwhileIsStillHeard();
+    void pageThatAsksAsWellIsStillHeard();
     void pageIsStillHeardWhenALoadIsStoppedAtOnce();
     void pageIsStillHeardWhenAnotherCannotBeReached();
     void urlDoesNotGoBackWhileANewerLoadIsUnderWay();
+    void urlGoesBackToWhereThePageHasMoved();
     void urlStaysWhenTheFirstLoadOpensNothing();
     void framesGetTheirScriptsButNoBridge_data();
     void framesGetTheirScriptsButNoBridge();
@@ -795,6 +799,69 @@ void MobileWebViewE2ETest::pageThatStaysIsStillHeard()
     QCOMPARE(backend.url(), first.url());
 }
 
+void MobileWebViewE2ETest::pageThatFinishesMeanwhileIsStillHeard_data()
+{
+    QTest::addColumn<bool>("stopped");
+
+    QTest::newRow("before one that opens nothing") << false;
+    QTest::newRow("before one that is stopped") << true;
+}
+
+// The page on show finishes loading while the next one waits for its turn.
+void MobileWebViewE2ETest::pageThatFinishesMeanwhileIsStillHeard()
+{
+    QFETCH(bool, stopped);
+
+    OriginServer first;
+    OriginServer second(QStringLiteral("localhost"));
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    attachToWindow(backend, window);
+    Host app(backend);
+    const QUrl shown(first.origin() + QStringLiteral("/unfinished"));
+    backend.loadUrl(shown);
+    QVERIFY2(app.servesPage(1), qPrintable(app.state()));
+    connect(&backend, &MobileWebViewBackend::loadedChanged, this, [&]() {
+        if (stopped && backend.loaded())
+            backend.stop();
+    });
+
+    app.mayMissCalls = true;
+    backend.loadUrl(QUrl(second.origin() + QStringLiteral("/nothing")));
+    first.answerTheRest();
+
+    QVERIFY2(waitFor([&]() { return backend.url() == shown; }), qPrintable(backend.url().toString()));
+    QVERIFY(pageKeepsCalling(backend, 25));
+    QVERIFY2(app.servesPage(1), qPrintable(app.state()));
+    QCOMPARE(backend.url(), shown);
+}
+
+// WebKit follows the page then, and WebView the app.
+void MobileWebViewE2ETest::pageThatAsksAsWellIsStillHeard()
+{
+    OriginServer first;
+    OriginServer second(QStringLiteral("localhost"));
+    OriginServer third;
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    attachToWindow(backend, window);
+    Host app(backend);
+    backend.loadUrl(first.url());
+    QVERIFY2(app.servesPage(1), qPrintable(app.state()));
+
+    app.mayMissCalls = true;
+    backend.loadUrl(QUrl(second.origin() + QStringLiteral("/never")));
+    QVERIFY(waitFor([&]() { return second.requests > 0; }));
+    runJs(backend, QStringLiteral("location.href = '%1/nothing'").arg(third.origin()));
+    waitFor([&]() { return third.requests > 0; }, 1000);
+    backend.stop();
+
+    QCOMPARE(backend.url(), first.url());
+    QVERIFY(pageKeepsCalling(backend, 25));
+    QVERIFY2(app.servesPage(1), qPrintable(app.state()));
+    QCOMPARE(backend.url(), first.url());
+}
+
 // The engine has not begun the load, and says nothing about it.
 void MobileWebViewE2ETest::pageIsStillHeardWhenALoadIsStoppedAtOnce()
 {
@@ -865,6 +932,23 @@ void MobileWebViewE2ETest::urlDoesNotGoBackWhileANewerLoadIsUnderWay()
     backend.stop();
     QCOMPARE(backend.url(), first.url());
     QVERIFY2(app.servesPage(1), qPrintable(app.state()));
+}
+
+void MobileWebViewE2ETest::urlGoesBackToWhereThePageHasMoved()
+{
+    OriginServer first;
+    OriginServer second(QStringLiteral("localhost"));
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    attachToWindow(backend, window);
+    backend.loadUrl(first.url());
+    QVERIFY(waitFor([&]() { return backend.loaded(); }));
+    runJs(backend, QStringLiteral("history.pushState(null, '', '/moved')"));
+
+    backend.loadUrl(QUrl(second.origin() + QStringLiteral("/nothing")));
+
+    const QUrl moved(first.origin() + QStringLiteral("/moved"));
+    QVERIFY2(waitFor([&]() { return backend.url() == moved; }), qPrintable(backend.url().toString()));
 }
 
 void MobileWebViewE2ETest::urlStaysWhenTheFirstLoadOpensNothing()

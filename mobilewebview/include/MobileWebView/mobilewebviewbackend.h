@@ -126,7 +126,7 @@ public:
 
     // Internal methods (used by private implementation and platform delegates)
     void updateUrlState(const QUrl &url);
-    /// The newest load has ended without a page: the one before it is still on show.
+    /// The newest load has opened no page: the view still shows what it did.
     void loadOpenedNothing();
     void updateAllowedOrigins(const QStringList &origins);
     void setLoadingState(bool loading);
@@ -163,7 +163,8 @@ public:
 
 public slots:
     /// \a url becomes the view's URL at once. When it opens no page (a download, an answer
-    /// without content, stop()), the URL goes back to that of the page on show.
+    /// without content, stop(), on Apple also a site that cannot be reached), the URL goes back
+    /// to that of the page on show, and urlChanged comes again.
     void loadUrl(const QUrl &url);
 
     /// Load a local file (e.g. a finished download) as the top-level document.

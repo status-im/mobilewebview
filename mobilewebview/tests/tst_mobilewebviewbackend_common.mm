@@ -879,6 +879,12 @@ void MobileWebViewBackendCommonTest::stopGoesBackToThePageOnShow()
     QVERIFY(hears(backend, kListed));
     QVERIFY(!hears(backend, kOther));
 
+    // Another part of the page on show is on show too.
+    const QUrl part(kListed + QStringLiteral("/page#part"));
+    backend.loadUrl(part);
+    backend.stop();
+    QCOMPARE(backend.url(), part);
+
     // A view that has lost its renderer shows nothing, nor does a new one.
     g_lastCreatedPrivate->notifyRenderProcessGone(false, true);
     backend.loadUrl(next);
