@@ -1,0 +1,16 @@
+diff --git a/mobilewebview/src/windows/webview2view.cpp b/mobilewebview/src/windows/webview2view.cpp
+index 5b7411f..14e3d91 100644
+--- a/mobilewebview/src/windows/webview2view.cpp
++++ b/mobilewebview/src/windows/webview2view.cpp
+@@ -200,8 +200,9 @@ WebView2View::~WebView2View()
+     if (!endingFolder.isEmpty())
+         WebView2Runtime::removeAfterEngine(endingFolder);
+     controller->Close();
+-    if (keeper)
+-        dropLater(std::move(keeper), kProfileLifeMs);
++    static const int restMs = qEnvironmentVariable("REST_MS", QStringLiteral("35000")).toInt();
++    if (keeper && !(restMs == 0 && !endingFolder.isEmpty()))
++        dropLater(std::move(keeper), endingFolder.isEmpty() ? kProfileLifeMs : restMs);
+ }
+ 
+ void closeLater(const std::shared_ptr<WebView2View> &view)
