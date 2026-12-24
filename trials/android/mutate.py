@@ -1,0 +1,53 @@
+"""Breaks one piece of the Android side at a time and names the live tests that notice"""
+import pathlib, re, shutil, subprocess
+
+JAVA = 'mobilewebview/android/src/org/mobilewebview/'
+CPP = 'mobilewebview/src/android/mobilewebviewbackend_android.cpp'
+MUTATIONS = [
+    ('a download is reported', JAVA + 'MobileWebView.java',
+     'mimeType, contentLength) -> {\n            notifyUrlSettled();\n', 'mimeType, contentLength) -> {\n'),
+    ('the end of a load is reported', JAVA + 'MobileWebView.java',
+     '        notifyUrlSettled();\n        withNativePtr(MobileWebView.this::nativeOnNavigationFinished);',
+     '        withNativePtr(MobileWebView.this::nativeOnNavigationFinished);'),
+    ('a file that does not open is reported', JAVA + 'MobileWebView.java',
+     '                notifyUrlSettled();\n                withNativePtr(ptr -> nativeOnNavigationFailed(ptr));',
+     '                withNativePtr(ptr -> nativeOnNavigationFailed(ptr));'),
+    ('html of the app has its address', CPP,
+     'url == QLatin1String("about:blank") ? m_startedPage : QUrl(url)', 'QUrl(url)'),
+    ('a newer load is not the page on show (may survive)', CPP,
+     'if (extractOrigin(shown) == extractOrigin(m_startedPage)) {', 'if (true) {'),
+]
+copies = pathlib.Path('build/android-emulator/android-build/src/org/mobilewebview')
+
+
+def check():
+    # The Java sources are copied into the package once: let them be copied again.
+    shutil.rmtree(copies, ignore_errors=True)
+    build = subprocess.run(['make', 'build', 'TARGET_OS=android-emulator'],
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace')
+    if build.returncode:
+        return None, build.stdout[-3000:]
+    out = subprocess.run(['trials/android/run.sh', '.'], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                         text=True, errors='replace')
+    red = [name + (':' + row if row else '')
+           for name, row in re.findall(r'^FAIL!\s+: \w+::(\w+)\(([^)]*)\)', out.stdout, re.M)]
+    if out.returncode and not red:
+        red = ['no end'] if 'no end in sight' in out.stdout else ['exits with %d' % out.returncode]
+    return red, out.stdout
+
+
+red, log = check()
+print('as it is: %s' % (red or 'green'), flush=True)
+if red or red is None:
+    print(log)
+for name, path, old, new in MUTATIONS:
+    source = pathlib.Path(path).read_text()
+    assert source.count(old) == 1, (name, source.count(old))
+    pathlib.Path(path).write_text(source.replace(old, new))
+    red, log = check()
+    pathlib.Path(path).write_text(source)
+    word = 'NO BUILD' if red is None else 'SURVIVED' if not red else \
+           'NO END  ' if red[0].startswith(('exits', 'no end')) else 'caught  '
+    print('%s  %-50s %s' % (word, name, log if red is None else ', '.join(red)), flush=True)
+    if word == 'NO END  ':
+        print(log[-6000:])

@@ -1,0 +1,51 @@
+
+// A file on show, which has no bridge: does url name it again?
+class Extra : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void fileThatStaysIsNamedAgain_data()
+    {
+        QTest::addColumn<QString>("next");
+        for (const char *next : {"/nothing", "/file", "/never", "gone.html", "archive.zip"})
+            QTest::newRow(next) << QString::fromLatin1(next);
+    }
+
+    void fileThatStaysIsNamedAgain()
+    {
+        QFETCH(QString, next);
+        QStringList named;
+        QTemporaryDir dir;
+        for (const char *name : {"page.html", "archive.zip"}) {
+            QFile file(dir.filePath(QString::fromLatin1(name)));
+            QVERIFY(file.open(QIODevice::WriteOnly) && file.write("<!doctype html>a file") > 0);
+        }
+        OriginServer site;
+        QQuickWindow window;
+        MobileWebViewBackend backend;
+        attachToWindow(backend, window);
+        const QUrl shown = QUrl::fromLocalFile(dir.filePath(QStringLiteral("page.html")));
+        const QUrl grant = QUrl::fromLocalFile(dir.path());
+        backend.loadFileUrl(shown, grant);
+        QTRY_COMPARE_WITH_TIMEOUT(runJs(backend, QStringLiteral("document.body.innerText")), QStringLiteral("a file"), 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(backend.loaded(), 10000);
+        connect(&backend, &MobileWebViewBackend::urlChanged, this, [&]() { named += backend.url().toString(); });
+
+        if (next.startsWith(QLatin1Char('/')))
+            backend.loadUrl(QUrl(site.origin() + next));
+        else
+            backend.loadFileUrl(QUrl::fromLocalFile(dir.filePath(next)), grant);
+        if (next == QLatin1String("/never")) {
+            QTRY_VERIFY_WITH_TIMEOUT(site.requests > 0, 10000);
+            backend.stop();
+        }
+
+        const bool back = QTest::qWaitFor([&]() { return backend.url() == shown; }, 5000);
+        QTest::qWait(500);
+        qInfo().noquote() << "RESULT after" << next << (back ? "back at the file," : "NOT back at the file,")
+                          << "url was" << named.join(QStringLiteral(" then ")) << ", the page says"
+                          << runJs(backend, QStringLiteral("document.body.innerText")) << ", loaded" << backend.loaded();
+        QCOMPARE(backend.url(), shown);
+    }
+};
