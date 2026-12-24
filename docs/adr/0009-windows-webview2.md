@@ -35,6 +35,13 @@ oldest one it was tested on. Without it `MobileWebViewCapabilities.available` is
 false and a `MobileWebViewBackend` stays blank, so a host asks before it makes a
 view. The loader is linked in, so a program ships no DLL for it.
 
+**The start.** An empty page in the default profile opens the engine, and the views of
+the host wait for it. The engine of Runtime 158 stands still for five seconds when its
+first profile has a name: in one start of eight, and in each one when nothing of it is in
+the file cache, as after a boot. A program with nothing but a WebView2 shows the same. The
+empty page costs 0.1 s. In a new data folder the engine stands still after such a page, so
+there is none.
+
 **Storage Profiles** (ADR 0001). All data lies in `<local data of the app>/WebView2`,
 or where `WEBVIEW2_USER_DATA_FOLDER`, a variable of WebView2 itself, says.
 A partition is a WebView2 profile named by the UUIDv5 of `storageName`, the one
@@ -129,6 +136,6 @@ the view and the running Downloads with it, and the next load makes a new view.
 - A page can tell that it is in a WebView2: `chrome.webview` is there even with web
   messages shut.
 - QML shortcuts do not fire while the page has the keyboard, as on macOS.
-- The first view of a program takes longest, since it starts the browser process: 2 s
-  were usual on a CI machine, and 23 s the most on one that had never run the engine.
+- The first view of a program takes longest, since it starts the browser process: on a CI
+  machine 0.7 s, some 3 s as after a boot, and 25 s the most if it had never run the engine.
   A next one takes some 0.1 s, an incognito one 0.2 s, or 1 to 2 s if its profile is new.
