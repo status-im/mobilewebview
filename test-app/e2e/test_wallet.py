@@ -1,5 +1,6 @@
 """dApps and the wallet of the app: on a page of the app, and with --live on sites of others."""
 
+import json
 from typing import Any
 
 import pytest
@@ -27,6 +28,13 @@ def press(app: App, button: str) -> None:
 
 def expect_text(app: App, element: str, text: str) -> None:
     wait_until(lambda: app.js(f"document.getElementById('{element}').textContent") == text, f"{element}: {text}")
+
+
+def ask(app: App, method: str, *params: str) -> None:
+    """The dApp asks for something that it has no button for."""
+    request = json.dumps({"method": method, "params": params})
+    app.js(f"(document.getElementById('request').value = {json.dumps(request)}, true)")
+    press(app, "ask")
 
 
 def test_dapp_connects_and_gets_a_signature(app: App) -> None:
@@ -62,6 +70,25 @@ def test_dapp_hears_when_it_gets_the_account(app: App) -> None:
         app.invoke("approve")
         expect_text(app, "account", account)
         expect_text(app, "changes", account)
+
+
+def test_wallet_speaks_for_its_own_account_only(app: App) -> None:
+    app.open("wallet")
+    account = app.screen["account"]
+    signature = app.screen["signatures"][HELLO]
+    expect_text(app, "wallet", "Test wallet")
+
+    # Capitals make no difference in an address.
+    for signer, answer in (("0x" + "1" * 40, "error 4200"), ("0x" + account[2:].upper(), signature)):
+        ask(app, "personal_sign", HELLO, signer)
+        asked(app, "personal_sign")
+        app.invoke("approve")
+        expect_text(app, "answer", answer)
+
+    # Nobody has signed what comes without a signature.
+    for params, answer in (((HELLO, signature), account), ((), "null"), (("0x00",), "null")):
+        ask(app, "personal_ecRecover", *params)
+        expect_text(app, "answer", answer)
 
 
 @pytest.mark.live

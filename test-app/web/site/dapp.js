@@ -15,10 +15,14 @@ window.dispatchEvent(new Event('eip6963:requestProvider'));
 const ask = (id, method, params) => {
   field(id).textContent = '';
   wallet.request({ method, params }).then(
-    (value) => { field(id).textContent = value; },
+    (value) => { field(id).textContent = String(value); },
     (error) => { field(id).textContent = `error ${error.code}`; },
   );
 };
 
 field('connect').onclick = () => ask('account', 'eth_requestAccounts');
 field('sign').onclick = () => ask('signature', 'personal_sign', ['0x68656c6c6f', field('account').textContent]);
+field('ask').onclick = () => {
+  const { method, params } = JSON.parse(field('request').value);
+  ask('answer', method, params);
+};

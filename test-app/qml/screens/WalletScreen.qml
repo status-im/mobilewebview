@@ -70,12 +70,14 @@ ScreenScaffold {
         function ask(text) {
             const request = JSON.parse(text)
             request.site = root.webView.url.toString().split("/", 3).join("/")
+            const signature = request.params[1]
             const known = {
                 "eth_accounts": root.connectedSites.includes(request.site) ? [root.account] : [],
                 "eth_chainId": "0x1",
                 "net_version": "1",
                 // It knows no signatures but its own.
-                "personal_ecRecover": root.signatures[request.params[0]] === request.params[1] ? root.account : null
+                "personal_ecRecover": signature && signature === root.signatures[request.params[0]]
+                    ? root.account : null
             }
             if (request.method in known)
                 wallet.answered(JSON.stringify({ id: request.id, result: known[request.method] }))
@@ -88,7 +90,9 @@ ScreenScaffold {
 
     function approve() {
         const request = root.requests[0]
-        const signature = root.signatures[request.params[0]]
+        // It has the key of its own account only.
+        const isOwn = String(request.params[1]).toLowerCase() === root.account
+        const signature = isOwn ? root.signatures[request.params[0]] : ""
         if (request.method === "eth_requestAccounts") {
             if (!root.connectedSites.includes(request.site)) {
                 root.connectedSites = root.connectedSites.concat([request.site])
