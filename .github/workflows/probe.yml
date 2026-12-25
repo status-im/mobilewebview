@@ -1,42 +1,66 @@
-name: Page ends on macOS
+name: Wallet of the test-app
 
 on:
   push:
     branches: [ab/issue-38-trials]
-    paths: [trials/mac/**, .github/workflows/probe.yml]
+    paths: [trials/wallet/**, .github/workflows/probe.yml]
 
 permissions:
   contents: read
 
 concurrency:
-  group: mac-probe
+  group: wallet
   cancel-in-progress: true
 
-env:
-  QT_VERSION: "6.12.1"
-  AQT_SOURCE: git+https://github.com/miurahr/aqtinstall@4c759852b1108cc801d8e24979136b895b5155d4
+defaults:
+  run:
+    shell: bash
 
 jobs:
-  mac:
-    runs-on: macos-latest
-    timeout-minutes: 40
+  wallet:
+    name: wallet (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            arch: clang_64
+            program: build/MobileWebViewTest.app/Contents/MacOS/MobileWebViewTest
+            options: -G Ninja -DCMAKE_OSX_DEPLOYMENT_TARGET=14.4
+          - os: windows-latest
+            arch: win64_msvc2022_64
+            program: build/bin/Release/MobileWebViewTest.exe
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     steps:
+      # The patches have the line ends of the repository.
+      - run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
+        with:
+          path: trial
+      # The head of the pull request with the wallet, before the change.
+      - uses: actions/checkout@v4
+        with:
+          ref: 9c111f31f92b40db4eb799a3c3266497af3104b6
+          path: code
       - uses: jurplel/install-qt-action@v4
         with:
-          version: ${{ env.QT_VERSION }}
-          aqtsource: ${{ env.AQT_SOURCE }}
-          arch: clang_64
+          version: "6.12.1"
+          aqtsource: git+https://github.com/miurahr/aqtinstall@4c759852b1108cc801d8e24979136b895b5155d4
+          arch: ${{ matrix.arch }}
           modules: qthttpserver qtwebchannel qtwebsockets
           cache: true
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - run: |
-          for change in trials/mac/*.patch; do if [ -f "$change" ]; then git apply "$change"; fi; done
-          cmake -S test-app -B build -G Ninja -DCMAKE_OSX_DEPLOYMENT_TARGET=14.4 -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
-          cmake --build build --parallel --target MobileWebViewTest tst_view
-      - name: Unit
-        run: $(find build -name tst_view -type f -perm +111 | head -1) pageEndsWithItsView || true
-      - name: App
+      - name: Configure
+        working-directory: code
         run: |
-          cp trials/mac/test_page_ends.py test-app/e2e/
-          uv run --directory test-app/e2e pytest -s test_page_ends.py --app="$PWD/build/MobileWebViewTest.app/Contents/MacOS/MobileWebViewTest" --results="$PWD/results" || true
+          git apply ../trial/trials/wallet/scenarios.patch
+          cmake -S test-app -B build ${{ matrix.options }} -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+      - name: Run
+        working-directory: code
+        run: uv run --no-project python ../trial/trials/wallet/run.py "${{ matrix.program }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wallet-${{ matrix.os }}
+          path: code/results

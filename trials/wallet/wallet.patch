@@ -1,0 +1,85 @@
+diff --git a/test-app/js/wallet.js b/test-app/js/wallet.js
+index 000359d..9634582 100644
+--- a/test-app/js/wallet.js
++++ b/test-app/js/wallet.js
+@@ -6,6 +6,8 @@
+   function start(channel) {
+     const wallet = channel.objects.wallet;
+     const waiting = new Map();
++    const listeners = new Map();
++    const listenersOf = (event) => listeners.get(event) || [];
+     let last = 0;
+ 
+     const provider = {
+@@ -14,11 +16,23 @@
+         waiting.set(++last, { resolve, reject });
+         wallet.ask(JSON.stringify({ id: last, method, params }));
+       }),
+-      // The account and the chain never change, so there is nothing to tell.
+-      on: () => provider,
+-      removeListener: () => provider,
++      // As EventEmitter of Node.js.
++      on: (event, listener) => {
++        listeners.set(event, [...listenersOf(event), listener]);
++        return provider;
++      },
++      removeListener: (event, listener) => {
++        const place = listenersOf(event).lastIndexOf(listener);
++        listeners.set(event, listenersOf(event).filter((one, index) => index !== place));
++        return provider;
++      },
+     };
+ 
++    // The only event: the chain never changes.
++    wallet.accountsChanged.connect((accounts) => {
++      listenersOf('accountsChanged').forEach((listener) => listener(accounts));
++    });
++
+     wallet.answered.connect((answer) => {
+       const { id, result, error } = JSON.parse(answer);
+       const { resolve, reject } = waiting.get(id);
+diff --git a/test-app/qml/screens/WalletScreen.qml b/test-app/qml/screens/WalletScreen.qml
+index 811298a..6ce75b3 100644
+--- a/test-app/qml/screens/WalletScreen.qml
++++ b/test-app/qml/screens/WalletScreen.qml
+@@ -62,6 +62,7 @@ ScreenScaffold {
+         readonly property string rdns: root.isMetaMask ? "io.metamask" : "org.mobilewebview.test"
+ 
+         signal answered(string answer)
++        signal accountsChanged(var accounts)
+ 
+         // The page before has nobody left to answer.
+         function start() { root.requests = [] }
+@@ -69,12 +70,14 @@ ScreenScaffold {
+         function ask(text) {
+             const request = JSON.parse(text)
+             request.site = root.webView.url.toString().split("/", 3).join("/")
++            const signature = request.params[1]
+             const known = {
+                 "eth_accounts": root.connectedSites.includes(request.site) ? [root.account] : [],
+                 "eth_chainId": "0x1",
+                 "net_version": "1",
+                 // It knows no signatures but its own.
+-                "personal_ecRecover": root.signatures[request.params[0]] === request.params[1] ? root.account : null
++                "personal_ecRecover": signature && signature === root.signatures[request.params[0]]
++                    ? root.account : null
+             }
+             if (request.method in known)
+                 wallet.answered(JSON.stringify({ id: request.id, result: known[request.method] }))
+@@ -87,9 +90,14 @@ ScreenScaffold {
+ 
+     function approve() {
+         const request = root.requests[0]
+-        const signature = root.signatures[request.params[0]]
++        // It has the key of its own account only.
++        const isOwn = String(request.params[1]).toLowerCase() === root.account
++        const signature = isOwn ? root.signatures[request.params[0]] : ""
+         if (request.method === "eth_requestAccounts") {
+-            root.connectedSites = root.connectedSites.concat([request.site])
++            if (!root.connectedSites.includes(request.site)) {
++                root.connectedSites = root.connectedSites.concat([request.site])
++                wallet.accountsChanged([root.account])
++            }
+             root.answer({ result: [root.account] })
+         } else if (request.method === "personal_sign" && signature) {
+             root.answer({ result: signature })

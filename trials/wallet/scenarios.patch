@@ -1,0 +1,118 @@
+diff --git a/test-app/e2e/test_wallet.py b/test-app/e2e/test_wallet.py
+index ee9dd4a..1cc4425 100644
+--- a/test-app/e2e/test_wallet.py
++++ b/test-app/e2e/test_wallet.py
+@@ -1,5 +1,6 @@
+ """dApps and the wallet of the app: on a page of the app, and with --live on sites of others."""
+ 
++import json
+ from typing import Any
+ 
+ import pytest
+@@ -29,6 +30,13 @@ def expect_text(app: App, element: str, text: str) -> None:
+     wait_until(lambda: app.js(f"document.getElementById('{element}').textContent") == text, f"{element}: {text}")
+ 
+ 
++def ask(app: App, method: str, *params: str) -> None:
++    """The dApp asks for something that it has no button for."""
++    request = json.dumps({"method": method, "params": params})
++    app.js(f"(document.getElementById('request').value = {json.dumps(request)}, true)")
++    press(app, "ask")
++
++
+ def test_dapp_connects_and_gets_a_signature(app: App) -> None:
+     app.open("wallet")
+     account = app.screen["account"]
+@@ -50,6 +58,39 @@ def test_dapp_connects_and_gets_a_signature(app: App) -> None:
+     expect_text(app, "signature", app.screen["signatures"][HELLO])
+ 
+ 
++def test_dapp_hears_when_it_gets_the_account(app: App) -> None:
++    app.open("wallet")
++    account = app.screen["account"]
++    expect_text(app, "wallet", "Test wallet")
++
++    # The second time it has the account already, so nothing changes.
++    for _ in range(2):
++        press(app, "connect")
++        asked(app, "eth_requestAccounts")
++        app.invoke("approve")
++        expect_text(app, "account", account)
++        expect_text(app, "changes", account)
++
++
++def test_wallet_speaks_for_its_own_account_only(app: App) -> None:
++    app.open("wallet")
++    account = app.screen["account"]
++    signature = app.screen["signatures"][HELLO]
++    expect_text(app, "wallet", "Test wallet")
++
++    # Capitals make no difference in an address.
++    for signer, answer in (("0x" + "1" * 40, "error 4200"), ("0x" + account[2:].upper(), signature)):
++        ask(app, "personal_sign", HELLO, signer)
++        asked(app, "personal_sign")
++        app.invoke("approve")
++        expect_text(app, "answer", answer)
++
++    # Nobody has signed what comes without a signature.
++    for params, answer in (((HELLO, signature), account), ((), "null"), (("0x00",), "null")):
++        ask(app, "personal_ecRecover", *params)
++        expect_text(app, "answer", answer)
++
++
+ @pytest.mark.live
+ def test_dapp_of_metamask_accepts_the_signature(app: App) -> None:
+     """It is made for tests of wallets, and finds out by itself who has signed."""
+diff --git a/test-app/web/site/dapp.html b/test-app/web/site/dapp.html
+index f622b71..ffbb1e6 100644
+--- a/test-app/web/site/dapp.html
++++ b/test-app/web/site/dapp.html
+@@ -11,6 +11,11 @@
+   <h1>dApp</h1>
+   <p>Wallet: <output id="wallet">none yet</output></p>
+   <p><button id="connect">Connect</button> <output id="account"></output></p>
++  <p>accountsChanged: <output id="changes"></output></p>
+   <p><button id="sign">Sign "hello"</button> <output id="signature"></output></p>
++  <p>
++    <input id="request" type="text" value='{"method": "eth_chainId"}'>
++    <button id="ask">Ask</button> <output id="answer"></output>
++  </p>
+ </body>
+ </html>
+diff --git a/test-app/web/site/dapp.js b/test-app/web/site/dapp.js
+index 7a91e00..54ca323 100644
+--- a/test-app/web/site/dapp.js
++++ b/test-app/web/site/dapp.js
+@@ -1,18 +1,28 @@
+ let wallet;
+ 
+ const field = (id) => document.getElementById(id);
++const hear = (accounts) => { field('changes').textContent += accounts; };
+ 
+ window.addEventListener('eip6963:announceProvider', ({ detail }) => {
+   wallet = detail.provider;
+   field('wallet').textContent = detail.info.name;
++  // Listens twice and stops once, so it hears every change once.
++  wallet.on('accountsChanged', hear).on('accountsChanged', hear).removeListener('accountsChanged', hear);
+ });
+ window.dispatchEvent(new Event('eip6963:requestProvider'));
+ 
+ // Shows the answer of the wallet: the value, or the code of the error.
+-const ask = (id, method, params) => wallet.request({ method, params }).then(
+-  (value) => { field(id).textContent = value; },
+-  (error) => { field(id).textContent = `error ${error.code}`; },
+-);
++const ask = (id, method, params) => {
++  field(id).textContent = '';
++  wallet.request({ method, params }).then(
++    (value) => { field(id).textContent = String(value); },
++    (error) => { field(id).textContent = `error ${error.code}`; },
++  );
++};
+ 
+ field('connect').onclick = () => ask('account', 'eth_requestAccounts');
+ field('sign').onclick = () => ask('signature', 'personal_sign', ['0x68656c6c6f', field('account').textContent]);
++field('ask').onclick = () => {
++  const { method, params } = JSON.parse(field('request').value);
++  ask('answer', method, params);
++};
