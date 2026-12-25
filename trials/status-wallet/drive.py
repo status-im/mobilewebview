@@ -60,20 +60,24 @@ app.terminate()
 kinds = defaultdict(list)
 for visit in visits:
     kinds[visit["visit"]].append(visit)
-print(f"\n{'visits':36} {'all':>4} {'lost':>5} {'as Status':>9} {'unfinished':>10} | medians in ms: "
-      f"{'answer':>7} {'SDK':>6} {'parsed':>7} {'load':>6}")
+print(f"\n{'visits':32} {'all':>4} {'lost':>5} {'as Status':>9} {'late for parsed':>15} {'for load':>8} "
+      f"{'unfinished':>10} | medians in ms: {'answer':>7} {'SDK':>6} {'parsed':>7} {'load':>6}")
 for name, kind in kinds.items():
     pages = [visit["seen"] for visit in kind if visit["seen"]]
     # The page has got the wallet of the dApp itself, and no longer gets ours.
     lost = [page for page in pages if page["owner"] != "Status"]
     # The list of the dApp has "Status", with another wallet behind the name.
     renamed = [page for page in pages if any(who == "Status" != whose for _, who, whose in page["announced"])]
+    # What a dApp finds that looks at window.ethereum only once.
+    at_parsed = [page for page in pages if page.get("ownerAtParsed") != "Status"]
+    at_load = [page for page in pages if page.get("ownerAtLoad") != "Status"]
     unfinished = [visit for visit in kind if not visit["seen"] or "answered" not in visit["seen"]]
 
     def middle(values: list) -> str:
         return str(round(median(values))) if values else "-"
 
-    print(f"{name:36} {len(kind):4} {len(lost):5} {len(renamed):9} {len(unfinished):10} | {'':15}"
+    print(f"{name:32} {len(kind):4} {len(lost):5} {len(renamed):9} {len(at_parsed):15} {len(at_load):8} "
+          f"{len(unfinished):10} | {'':15}"
           f"{middle([page['answered'] for page in pages if 'answered' in page]):>7} "
           f"{middle([at for page in pages for at, whose in page['owners'] if whose == 'MetaMask SDK']):>6} "
           f"{middle([page['parsed'] for page in pages if 'parsed' in page]):>7} "
@@ -82,7 +86,8 @@ print()
 for visit in visits:
     if visit["pressed"]:
         page = visit["seen"]
-        print(visit["number"], visit["visit"], "| behind Status:", page["owner"], "|", json.dumps(visit["pressed"]))
+        print(visit["number"], visit["visit"], "| behind Status:", page["owner"], "| account on the page before:",
+              repr(page.get("accounts")), "|", json.dumps(visit["pressed"]))
 lost = [visit for visit in visits if visit["seen"] and visit["seen"]["owner"] != "Status"]
 for visit in lost[:3]:
     print("LOST", json.dumps(visit))

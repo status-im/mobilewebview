@@ -9,10 +9,12 @@ Window {
     id: root
 
     property int agentPort: 0
-    readonly property var visits: Plan.visits(engine.canPause, engine.canForget)
+    readonly property var visits: Plan.visits(engine.canPause)
+    readonly property var sites: ({ dapp: "https://metamask.github.io/test-dapp/", light: "https://example.com/" })
     property int number: -1
     readonly property var visit: visits[number] ?? null
     property var tab: null
+    property var tabsBefore: []
     property double since: 0
     // When the page before was born.
     property double before: 0
@@ -42,23 +44,31 @@ Window {
             say({ done: true })
             return
         }
-        if (visit.cold)
-            engine.forget()
-        later(visit.cold ? 1500 : 50, open)
+        later(50, open)
     }
 
     function open() {
         connector.asked = []
-        connector.approved = false
+        if (!visit.keep)
+            connector.approved = false
         since = Date.now()
-        if (visit.again) {
+        const address = sites[visit.site] + (visit.how === "link" ? "?page=" + number : "")
+            + "#visit=" + number + "&late=" + visit.late + "&pause=" + visit.pause
+        if (visit.how === "reload") {
             tab.view.reload()
+        } else if (visit.how === "back") {
+            tab.view.goBack()
+        } else if (visit.how === "link") {
+            tab.view.ask("(() => { location.assign('" + address + "'); return true })()", () => {})
         } else {
             if (tab)
-                tab.destroy()
+                tabsBefore.push(tab)
+            if (visit.beside)
+                tab.visible = false
+            else
+                tabsBefore.splice(0).forEach(one => one.destroy())
             tab = tabs.createObject(root.contentItem)
-            tab.view.open("https://metamask.github.io/test-dapp/#visit=" + number + "&late=" + visit.late
-                          + "&pause=" + visit.pause)
+            tab.view.open(address)
         }
         watch.start()
     }

@@ -15,9 +15,8 @@ concurrency:
 env:
   QT_VERSION: "6.12.1"
   AQT_SOURCE: git+https://github.com/miurahr/aqtinstall@4c759852b1108cc801d8e24979136b895b5155d4
+  QT_MODULES: qthttpserver qtwebchannel qtwebsockets
   STATUS_APP: 3c5ff72175df6986b01996fa3c4e0874539a8fda
-  # The commit that this status-app is built with.
-  MOBILEWEBVIEW: f9c6b692c3b1e65e503703389f39af5d88dfabc5
 
 defaults:
   run:
@@ -86,10 +85,17 @@ jobs:
           name: webengine-${{ matrix.os }}
           path: results
 
-  webkit:
-    name: MobileWebView (macos-latest)
+  ios:
+    name: iOS, MobileWebView ${{ matrix.library.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        library:
+          # The commit that this status-app is built with, and the one that is to follow.
+          - { name: pinned, commit: f9c6b692c3b1e65e503703389f39af5d88dfabc5 }
+          - { name: next, commit: 310452398514973c5742b8d3b444fb7e6ea56608 }
     runs-on: macos-latest
-    timeout-minutes: 75
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
         with:
@@ -103,27 +109,117 @@ jobs:
           submodules: false
       - uses: actions/checkout@v4
         with:
-          ref: ${{ env.MOBILEWEBVIEW }}
+          ref: ${{ matrix.library.commit }}
           path: code
-      - uses: jurplel/install-qt-action@v4
-        with:
-          version: ${{ env.QT_VERSION }}
-          aqtsource: ${{ env.AQT_SOURCE }}
-          arch: clang_64
-          modules: qthttpserver qtwebchannel qtwebsockets
-          cache: true
-      - name: Build
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: python3 trial/trials/status-wallet/assemble.py mobilewebview status-app/ui/app/AppLayouts/Browser code
+      - name: Install Qt
         run: |
-          python3 trial/trials/status-wallet/assemble.py mobilewebview status-app/ui/app/AppLayouts/Browser code
-          cmake -S code/test-app -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DCMAKE_OSX_DEPLOYMENT_TARGET=14.4
-          cmake --build build
+          uvx --from "$AQT_SOURCE" aqt install-qt mac desktop $QT_VERSION clang_64 -m $QT_MODULES -O "$HOME/Qt"
+          uvx --from "$AQT_SOURCE" aqt install-qt mac ios $QT_VERSION ios_simulator_arm64 -m $QT_MODULES -O "$HOME/Qt"
+          chmod +x "$HOME/Qt/$QT_VERSION"/*/bin/* || true
+      - name: Build
+        working-directory: code
+        run: |
+          xcodebuild -version
+          make build TARGET_OS=ios-simulator ARCH=arm64 QTDIR="$HOME/Qt/$QT_VERSION/ios_simulator_arm64" QT_HOST_PATH="$HOME/Qt/$QT_VERSION/macos" > build.log 2>&1 || { tail -80 build.log; exit 1; }
+      - name: Boot a simulator
+        working-directory: code
+        run: |
+          udid=$(xcrun simctl list devices available | grep iPhone | grep -oE '[0-9A-F-]{36}' | head -1)
+          xcrun simctl list devices available | grep "$udid"
+          xcrun simctl list runtimes | grep iOS
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          app=build/ios-simulator/Release-iphonesimulator/MobileWebViewTest.app
+          xcrun simctl install "$udid" "$app"
+          echo "PHONE_APP=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")" >> "$GITHUB_ENV"
       - name: Run
         env:
-          QT_FORCE_STDERR_LOGGING: "1"
-          SHOT: "screencapture -x '{}'"
-        run: python3 trial/trials/status-wallet/drive.py results build/MobileWebViewTest.app/Contents/MacOS/MobileWebViewTest
+          MWV_AGENT_PORT: "17321"
+          SHOT: "xcrun simctl io booted screenshot '{}'"
+        run: python3 trial/trials/status-wallet/drive.py results bash trial/trials/phone_ios.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: mobilewebview-macos
-          path: results
+          name: ios-${{ matrix.library.name }}
+          path: |
+            results
+            code/build.log
+
+  android:
+    name: Android, MobileWebView ${{ matrix.library.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        library:
+          # The commit that this status-app is built with, and the one that is to follow.
+          - { name: pinned, commit: f9c6b692c3b1e65e503703389f39af5d88dfabc5 }
+          - { name: next, commit: 310452398514973c5742b8d3b444fb7e6ea56608 }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: trial
+      - uses: actions/checkout@v4
+        with:
+          repository: status-im/status-app
+          ref: ${{ env.STATUS_APP }}
+          path: status-app
+          sparse-checkout: ui/app/AppLayouts/Browser
+          submodules: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.library.commit }}
+          path: code
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: python3 trial/trials/status-wallet/assemble.py mobilewebview status-app/ui/app/AppLayouts/Browser code
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Let the emulator use the processor
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install Qt
+        run: |
+          uvx --from "$AQT_SOURCE" aqt install-qt linux desktop $QT_VERSION linux_gcc_64 -m $QT_MODULES -O "$HOME/Qt"
+          uvx --from "$AQT_SOURCE" aqt install-qt all_os android $QT_VERSION android_x86_64 -m $QT_MODULES -O "$HOME/Qt"
+          chmod +x "$HOME/Qt/$QT_VERSION"/*/bin/* || true
+      - name: Install an emulator
+        run: |
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+          yes | "$tools/sdkmanager" "emulator" "platforms;android-36" "system-images;android-35;google_apis;x86_64" > /dev/null || true
+          echo no | "$tools/avdmanager" create avd -n probe -k "system-images;android-35;google_apis;x86_64" --device pixel_6 --force
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+      - name: Build
+        working-directory: code
+        run: |
+          export PATH="$HOME/Qt/$QT_VERSION/gcc_64/bin:$PATH" ANDROID_SDK_ROOT="$ANDROID_HOME"
+          export ANDROID_NDK_ROOT="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_ROOT}"
+          make build TARGET_OS=android-emulator QTDIR="$HOME/Qt/$QT_VERSION/android_x86_64" QT_HOST_PATH="$HOME/Qt/$QT_VERSION/gcc_64" > build.log 2>&1 || { tail -80 build.log; exit 1; }
+      - name: Boot the emulator
+        working-directory: code
+        run: |
+          bash ../trial/trials/phone_emulator.sh
+          adb shell dumpsys package com.google.android.webview | grep versionName | head -1
+          echo "PHONE_APP=$(sed -n 's/.*package="\([^"]*\)".*/\1/p' build/android-emulator/android-build/AndroidManifest.xml | head -1)" >> "$GITHUB_ENV"
+      - name: Run
+        env:
+          MWV_AGENT_PORT: "17321"
+          SHOT: "adb exec-out screencap -p > '{}'"
+        run: python3 trial/trials/status-wallet/drive.py results bash trial/trials/phone_android.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-${{ matrix.library.name }}
+          path: |
+            results
+            code/build.log
+            code/emulator.log

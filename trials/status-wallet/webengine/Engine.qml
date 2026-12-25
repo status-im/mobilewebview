@@ -8,10 +8,7 @@ Item {
 
     required property var scripts
     readonly property bool canPause: true
-    readonly property bool canForget: true
     property var profile: null
-
-    function forget() { profile.clearHttpCache() }
 
     function takePicture(item, name) {
         item.grabToImage(result => result.saveToFile(standPictures + "/" + name + ".png"))

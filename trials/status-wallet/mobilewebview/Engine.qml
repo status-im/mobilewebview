@@ -8,9 +8,7 @@ Item {
 
     required property var scripts
     readonly property bool canPause: false
-    readonly property bool canForget: false
 
-    function forget() {}
     // drive.py takes the pictures.
     function takePicture(item, name) {}
 

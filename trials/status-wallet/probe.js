@@ -4,8 +4,10 @@
 // In the address, #late=<ms>: the first message to the app leaves that much later.
 // #pause=<ms>: right after the page is born, the app does nothing else for that long.
 (() => {
-    if (window.top !== window)
+    // The library may run the scripts of a page twice.
+    if (window.top !== window || window.standProbe)
         return;
+    window.standProbe = true;
     const wanted = new URLSearchParams(location.hash.slice(1));
     const late = Number(wanted.get("late"));
     const pause = Number(wanted.get("pause"));
@@ -15,6 +17,7 @@
         !provider ? "nobody" : provider.isStatus ? "Status" : provider.isMetaMask ? "MetaMask SDK" : "another";
     const tell = () => {
         seen.owner = whose(window.ethereum);
+        seen.accounts = document.getElementById("accounts")?.textContent;
         seen.now = now();
         document.documentElement?.setAttribute("data-stand", JSON.stringify(seen));
     };
@@ -42,11 +45,16 @@
     });
     document.addEventListener("DOMContentLoaded", () => {
         seen.parsed = now();
+        seen.ownerAtParsed = whose(window.ethereum);
         tell();
     });
     window.addEventListener("load", () => {
         seen.load = now();
         seen.ownerAtLoad = whose(window.ethereum);
+        tell();
+    });
+    window.addEventListener("pageshow", ({ persisted }) => {
+        seen.restored = persisted;
         tell();
     });
     setInterval(tell, 200);
