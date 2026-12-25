@@ -29,6 +29,11 @@ void OriginUtilsTest::testExtractOrigin_data()
                                                          << QStringLiteral("https://example.com");
     QTest::newRow("http explicit default port omitted") << QStringLiteral("http://example.com:80/path")
                                                         << QStringLiteral("http://example.com");
+    QTest::newRow("https on the port of http") << QStringLiteral("https://example.com:80/path")
+                                               << QStringLiteral("https://example.com:80");
+    QTest::newRow("http on the port of https") << QStringLiteral("http://example.com:443/path")
+                                               << QStringLiteral("http://example.com:443");
+    QTest::newRow("IPv6") << QStringLiteral("http://[::1]:8080/path") << QStringLiteral("http://[::1]:8080");
     QTest::newRow("missing host") << QStringLiteral("https:///path") << QString();
     QTest::newRow("missing scheme") << QStringLiteral("//example.com/path") << QString();
     QTest::newRow("invalid url") << QStringLiteral("not-a-url") << QString();
@@ -89,6 +94,9 @@ void OriginUtilsTest::testOriginSpellings_data()
                                     QStringLiteral("https://xn--bcher-kva.de")};
     for (const QString &entry : international) {
         QTest::newRow(qPrintable(entry)) << entry << international;
+    }
+    for (const char *entry : {"https://example.com:80", "http://example.com:443", "http://[::1]:8080"}) {
+        QTest::newRow(entry) << QString::fromLatin1(entry) << QStringList{QString::fromLatin1(entry)};
     }
     for (const char *pattern : {"*", "https://*", "https://*.example.com", "*.example.com", "*://example.com"}) {
         QTest::newRow(pattern) << QString::fromLatin1(pattern) << QStringList{QString::fromLatin1(pattern)};

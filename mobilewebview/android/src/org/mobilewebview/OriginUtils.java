@@ -24,8 +24,7 @@ final class OriginUtils {
             StringBuilder origin = new StringBuilder();
             origin.append(scheme).append("://").append(host);
 
-            // Only include port if non-standard.
-            if (port != -1 && port != 80 && port != 443) {
+            if (port != -1 && port != defaultPort(scheme)) {
                 origin.append(":").append(port);
             }
 
@@ -33,6 +32,10 @@ final class OriginUtils {
         } catch (RuntimeException e) {
             return "";
         }
+    }
+
+    private static int defaultPort(String scheme) {
+        return "https".equals(scheme) ? 443 : "http".equals(scheme) ? 80 : -1;
     }
 
     /**

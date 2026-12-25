@@ -538,6 +538,10 @@ void MobileWebViewE2ETest::listedLocalPagesHaveTheBridge_data()
     QTest::newRow("web address, not listed") << web << elsewhere << false << false;
     QTest::newRow("web address in another alphabet") << QStringLiteral("https://пример.com/page.html")
                                                      << QStringLiteral("https://пример.com") << true << true;
+    QTest::newRow("IPv6 address") << QStringLiteral("http://[::1]:8080/page.html")
+                                  << QStringLiteral("http://[::1]:8080") << true << true;
+    QTest::newRow("web address on the port of https") << QStringLiteral("http://app.example:443/page.html")
+                                                      << QStringLiteral("http://app.example") << false << false;
     QTest::newRow("own scheme") << own << QStringLiteral("myapp://ui") << true << true;
     QTest::newRow("own scheme, not listed") << own << elsewhere << false << false;
     // A file has no origin, so no list makes the host hear it.
@@ -555,7 +559,8 @@ void MobileWebViewE2ETest::listedLocalPagesHaveTheBridge()
     const QByteArray page = "<!doctype html><body><script>"
                             "qt.webChannelTransport.onmessage ="
                             "    event => document.documentElement.dataset.got = event.data;"
-                            "qt.webChannelTransport.send('hello');"
+                            "onclick = () => qt.webChannelTransport.send('hello');"
+                            "onclick();"
                             "</script>";
     QTemporaryDir dir;
     QFile file(dir.filePath(QStringLiteral("page.html")));
@@ -574,11 +579,13 @@ void MobileWebViewE2ETest::listedLocalPagesHaveTheBridge()
         backend.loadHtml(QString::fromUtf8(page), QUrl(baseUrl));
     QTRY_VERIFY_WITH_TIMEOUT(backend.loaded(), 10000);
 
+    // From here on the page goes by the origin of its last message.
+    runJs(backend, QStringLiteral("document.body.click()"));
     backend.postMessageToJavaScript(QStringLiteral("answer"));
     // The script runs after the message: both go to the page in turn.
     QCOMPARE(runJs(backend, QStringLiteral("document.documentElement.dataset.got || 'nothing'")),
              sentTo ? QStringLiteral("answer") : QStringLiteral("nothing"));
-    QCOMPARE(messages.count(), heard ? 1 : 0);
+    QCOMPARE(messages.count(), heard ? 2 : 0);
 }
 
 void MobileWebViewE2ETest::pageOpenedByALinkSeesTheObjectsOfTheApp()

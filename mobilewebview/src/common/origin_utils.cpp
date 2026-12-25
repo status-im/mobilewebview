@@ -3,6 +3,20 @@
 #include <QStringList>
 #include <QRegularExpression>
 
+// The scheme, the host and the port, unless it is the default one of the scheme.
+static QUrl originUrl(const QUrl &page)
+{
+    QUrl origin = page.adjusted(QUrl::RemoveUserInfo | QUrl::RemovePath | QUrl::RemoveQuery
+                                | QUrl::RemoveFragment);
+    const QString scheme = page.scheme();
+    const int port = page.port();
+    if ((port == 443 && scheme == QLatin1String("https"))
+        || (port == 80 && scheme == QLatin1String("http"))) {
+        origin.setPort(-1);
+    }
+    return origin;
+}
+
 QString extractOrigin(const QUrl &url)
 {
     // A page at "blob:https://example.com/<id>" has the origin of the page that made it.
@@ -10,29 +24,16 @@ QString extractOrigin(const QUrl &url)
     if (!page.isValid() || page.scheme().isEmpty() || page.host().isEmpty()) {
         return QString();
     }
-
-    QString origin = page.scheme() + QStringLiteral("://") + page.host();
-    int port = page.port();
-    if (port != -1 && port != 80 && port != 443) {
-        origin += QLatin1Char(':') + QString::number(port);
-    }
-    return origin;
+    return originUrl(page).toString();
 }
 
 QString locationOrigin(const QUrl &url)
 {
     const QString scheme = url.scheme();
-    const bool https = scheme == QLatin1String("https");
-    if (!https && scheme != QLatin1String("http")) {
+    if (scheme != QLatin1String("https") && scheme != QLatin1String("http")) {
         return scheme.isEmpty() ? QString() : scheme + QStringLiteral("://");
     }
-
-    QUrl origin = url.adjusted(QUrl::RemoveUserInfo | QUrl::RemovePath | QUrl::RemoveQuery
-                               | QUrl::RemoveFragment);
-    if (origin.port() == (https ? 443 : 80)) {
-        origin.setPort(-1);
-    }
-    return origin.toString(QUrl::FullyEncoded);
+    return originUrl(url).toString(QUrl::FullyEncoded);
 }
 
 QStringList originSpellings(const QString &entry)
