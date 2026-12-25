@@ -61,7 +61,6 @@ jobs:
       # As e2e.yml of status-app does it.
       - name: Run
         env:
-          QTWEBENGINE_REMOTE_DEBUGGING: "9333"
           TRIAL_RESULTS: ${{ github.workspace }}/results
         run: |
           status-app/test/e2e/scripts/inspector/download-plugin.sh "$RUNNER_TEMP/qmlinspector"
