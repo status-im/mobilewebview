@@ -57,11 +57,19 @@ jobs:
       fail-fast: false
       matrix:
         api: [29, 30, 35, 36]
-    name: Android ${{ matrix.api }}
+        code: [42, 44]
+    name: Android ${{ matrix.api }}, code of ${{ matrix.code }}
+    env:
+      ROOT: ${{ matrix.code == 42 && 'base' || '.' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        if: matrix.code == 42
+        with:
+          ref: 9901ec05fbab4d56bd05a8645344c4bffec70d27
+          path: base
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -78,8 +86,9 @@ jobs:
       - name: Build the app
         run: |
           python3 trials/explore.py
-          python3 trials/android/prepare.py . ${{ matrix.api }} explore
-          make build TARGET_OS=android-emulator
+          (cd "$ROOT" && python3 "$GITHUB_WORKSPACE/trials/say.py" android)
+          python3 trials/android/prepare.py "$ROOT" ${{ matrix.api }} explore
+          make -C "$ROOT" build TARGET_OS=android-emulator
       - name: Let the emulator use KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -92,4 +101,4 @@ jobs:
           target: google_apis
           arch: x86_64
           disable-animations: true
-          script: trials/android/run.sh .
+          script: trials/android/run.sh "$ROOT"

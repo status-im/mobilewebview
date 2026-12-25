@@ -3,49 +3,80 @@
 
 static void tell(const QString &text) { qInfo().noquote() << "TELLS" << text; }
 
-static const QString kNames = QStringLiteral(
-    "[location.href, 'location.origin ' + location.origin, 'self.origin ' + self.origin, 'host ' + (location.host || 'none'),"
-    " 'document.domain ' + (document.domain || 'none'), 'bridge ' + (document.documentElement.dataset.sqBridgeReady || 'none')].join(', ')");
+#ifdef Q_OS_ANDROID
+#include <android/log.h>
+static void mark(const QString &text) { __android_log_print(ANDROID_LOG_INFO, "LIVE", "SAYS CASE %s", qPrintable(text)); }
+#else
+static void mark(const QString &text) { qInfo().noquote() << "SAYS CASE" << text; }
+#endif
 
-// A page of the app at an address of its own: what does the page itself know of the address?
-void CLASS::whatAPageOfTheAppCallsItself()
+static QString got(MobileWebViewBackend &backend)
 {
-    for (const char *base : {"myapp://ui/page.html", "myapp://other/page.html", "https://app.example/page.html", "file:///nowhere/page.html"}) {
-        QQuickWindow window;
-        MobileWebViewBackend backend;
-        attachToWindow(backend, window);
-        QVERIFY(backend.installMessageBridge(QStringLiteral("qt"), {QStringLiteral("myapp://ui")}, QStringLiteral("key")));
-        QStringList heard;
-        connect(&backend, &MobileWebViewBackend::webMessageReceived, &backend,
-                [&](const QString &, const QString &origin) { heard += origin; });
-        backend.loadHtml(QStringLiteral("<!doctype html><body>own<script>onclick = () => qt.webChannelTransport.send('hello');</script>"),
-                         QUrl(QLatin1String(base)));
-        waitFor([&]() { return backend.loaded(); });
-        waitFor([]() { return false; }, 1000);
-        runJs(backend, QStringLiteral("document.body.click(); 1"));
-        waitFor([]() { return false; }, 500);
-        tell(QStringLiteral("%1 with myapp://ui listed: %2; url %3, heard from [%4]")
-                 .arg(QLatin1String(base), runJs(backend, kNames), backend.url().toString(), heard.join(QLatin1String(", "))));
+    return runJs(backend, QStringLiteral("document.documentElement.dataset.got || 'nothing'"));
+}
+
+// The app's own html at an address. Does it hear the app before it has said anything, and is it heard?
+void CLASS::whatOfHtmlThatHasSaidNothing()
+{
+    for (const bool listed : {false, true}) {
+        for (const char *origin : {"https://app.example", "http://127.0.0.1:9", "myapp://ui"}) {
+            QQuickWindow window;
+            MobileWebViewBackend backend;
+            attachToWindow(backend, window);
+            if (listed)
+                QVERIFY(backend.installMessageBridge(QStringLiteral("qt"), {QLatin1String(origin)}, QStringLiteral("key")));
+            QSignalSpy heard(&backend, &MobileWebViewBackend::webMessageReceived);
+            const QString what = QStringLiteral("html at %1, %2").arg(QLatin1String(origin), listed ? QStringLiteral("listed") : QStringLiteral("no list"));
+            mark(what);
+            backend.loadHtml(QStringLiteral("<!doctype html><body>own<script>const wait = setInterval(() => { if (!window.qt) return; clearInterval(wait);"
+                                            "qt.webChannelTransport.onmessage = event => document.documentElement.dataset.got = event.data;"
+                                            "onclick = () => qt.webChannelTransport.send('hello'); }, 10);</script>"),
+                             QUrl(QLatin1String(origin) + QStringLiteral("/page.html")));
+            waitFor([&]() { return backend.loaded(); });
+            waitFor([]() { return false; }, 1000);
+            backend.postMessageToJavaScript(QStringLiteral("a first word"));
+            const QString before = got(backend);
+            runJs(backend, QStringLiteral("document.body.click(); 1"));
+            waitFor([]() { return false; }, 300);
+            backend.postMessageToJavaScript(QStringLiteral("an answer"));
+            tell(QStringLiteral("%1: before it says anything it gets '%2', it is heard %3 times, then it gets '%4', url %5")
+                     .arg(what, before).arg(heard.count()).arg(got(backend), backend.url().toString()));
+        }
     }
 }
 
-// Can a page open one that it has made, in its own place, in a frame and in a new window?
-void CLASS::whatOfAPageMadeByAnother()
+// Each page goes to the other site by itself, 40 times in a row. Is every call of every page heard?
+void CLASS::whatWhenPagesGoToAnotherSite()
 {
-    const char *const ways[] = {"location.href = made", "location.replace(made)",
-                                "const a = document.createElement('a'); a.href = made; document.body.append(a); a.click()",
-                                "const f = document.createElement('iframe'); f.src = made; document.body.append(f)"};
-    for (const char *way : ways) {
-        OriginServer site;
+    for (int round = 0; round < 5; ++round) {
+        OriginServer first;
+        OriginServer second(QStringLiteral("localhost"));
         QQuickWindow window;
         MobileWebViewBackend backend;
         attachToWindow(backend, window);
-        backend.loadUrl(QUrl(site.origin() + QStringLiteral("/silent")));
-        QVERIFY(waitFor([&]() { return backend.loaded(); }));
-        runJs(backend, QStringLiteral("const made = URL.createObjectURL(new Blob(['<!doctype html><body>made'], {type: 'text/html'})); %1; 1")
-                           .arg(QLatin1String(way)));
-        waitFor([]() { return false; }, 2000);
-        tell(QStringLiteral("%1: %2, says '%3', url %4").arg(QLatin1String(way), runJs(backend, kNames),
-                 runJs(backend, QStringLiteral("document.body.innerText")), backend.url().toString()));
+        Host app(backend);
+        mark(QStringLiteral("40 hops"));
+        backend.loadUrl(QUrl(first.origin() + QStringLiteral("/hop?40,") + second.origin()));
+        const bool served = app.servesPage(41, 120000);
+        tell(QStringLiteral("40 hops between two sites: %1, %2").arg(served ? QStringLiteral("every call is heard and answered") : QStringLiteral("NOT every call is heard"), app.state()));
     }
+}
+
+// Does the app get a result of a script it has not asked for?
+void CLASS::whatIsToldOfAJavascriptUrl()
+{
+    OriginServer site;
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    attachToWindow(backend, window);
+    backend.loadUrl(site.url());
+    QVERIFY(waitFor([&]() { return callsMade(backend) > 1; }));
+    QSignalSpy results(&backend, &MobileWebViewBackend::javaScriptResult);
+    backend.loadUrl(QUrl(QStringLiteral("javascript:document.documentElement.dataset.ran=7")));
+    waitFor([]() { return false; }, 1500);
+    QStringList told;
+    for (const QList<QVariant> &result : results)
+        told += result.at(0).toString();
+    tell(QStringLiteral("a javascript: URL: %1 results [%2], the script has run: %3").arg(results.count()).arg(told.join(QLatin1String(", ")),
+             runJs(backend, QStringLiteral("document.documentElement.dataset.ran || 'no'"))));
 }
