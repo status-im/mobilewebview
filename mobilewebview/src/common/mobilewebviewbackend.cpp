@@ -29,6 +29,7 @@
 #include <QQuickWindow>
 #include <memory>
 #include <mutex>
+#include <tuple>
 
 namespace {
 bool isContentUri(const QUrl &url)
@@ -370,6 +371,7 @@ void MobileWebViewBackendPrivate::setFavicon(const QString &favicon)
 void MobileWebViewBackendPrivate::updateUrlState(const QUrl &url)
 {
     m_pageUrl = url;
+    m_shownUrl = url;
     allowOnlyOriginOf(url);
     if (m_url == url) {
         return;
@@ -377,18 +379,36 @@ void MobileWebViewBackendPrivate::updateUrlState(const QUrl &url)
     m_url = url;
     // Keep the file-load replay pointing at whatever the view actually shows:
     // a navigation to another local file stays a file load (the granted
-    // directory still covers it); leaving file:// drops the recorded load so a
+    // directory still covers it), and so does the way back to one the host has
+    // opened, under its own grant; leaving file:// drops the recorded load so a
     // later recreate replays the live URL instead of the stale file.
     // A fragment change keeps the recorded URL, spelled as the host named it.
-    if (m_hasLastFileUrl
-        && QUrl(m_lastFileUrl).adjusted(QUrl::RemoveFragment) != url.adjusted(QUrl::RemoveFragment)) {
-        if (isLocalPreviewUrl(url)) {
-            m_lastFileUrl = url.toString(QUrl::FullyEncoded);
-        } else {
-            m_hasLastFileUrl = false;
-        }
+    m_hasLastFileUrl = isLocalPreviewUrl(url) && !m_lastFileUrl.isEmpty();
+    const QUrl file = url.adjusted(QUrl::RemoveFragment);
+    if (m_hasLastFileUrl && QUrl(m_lastFileUrl).adjusted(QUrl::RemoveFragment) != file) {
+        std::tie(m_lastFileUrl, m_lastFileReadAccessUrl) =
+            m_fileLoads.value(file, {url.toString(QUrl::FullyEncoded), m_lastFileReadAccessUrl});
     }
     emit q_ptr->urlChanged();
+}
+
+void MobileWebViewBackendPrivate::loadOpenedNothing()
+{
+    if (m_shownUrl.isEmpty()) {
+        return;
+    }
+    // An engine may not tell that it has gone to another part of the page on show.
+    updateUrlState(m_url.matches(m_shownUrl, QUrl::RemoveFragment) ? m_url : m_shownUrl);
+}
+
+// A javascript: URL opens no page, its script runs in the one on show.
+bool MobileWebViewBackendPrivate::runScriptOf(const QUrl &url)
+{
+    if (url.scheme() != QLatin1String("javascript")) {
+        return false;
+    }
+    evaluateInPageWorld(QUrl::fromPercentEncoding(url.toEncoded(QUrl::RemoveScheme)));
+    return true;
 }
 
 bool MobileWebViewBackendPrivate::isLocalPreviewUrl(const QUrl &url) const
@@ -621,6 +641,7 @@ void MobileWebViewBackendPrivate::recreateNativeViewForStore()
     clearFreezeState();
     cancelAllDownloads();
     m_bridgeInstalled = false;
+    m_shownUrl.clear();
     m_savedState.clear();
     m_pendingRestoreState.clear();
 
@@ -852,7 +873,7 @@ int MobileWebViewBackend::currentHistoryIndex() const
 void MobileWebViewBackend::setUrl(const QUrl &url)
 {
     Q_D(MobileWebViewBackend);
-    if (d->m_url != url) {
+    if (!d->runScriptOf(url) && d->m_url != url) {
         d->m_url = url;
         // A plain URL load supersedes any recorded local-file load.
         d->m_hasLastFileUrl = false;
@@ -1263,6 +1284,7 @@ void MobileWebViewBackendPrivate::setSavedState(const QByteArray &state)
 
 void MobileWebViewBackendPrivate::notifyRenderProcessGone(bool crashed, bool willRevive)
 {
+    m_shownUrl.clear();
     setLoading(false);
     setPlayingAudio(false);
     emit q_ptr->renderProcessGone(crashed, willRevive);
@@ -1321,6 +1343,10 @@ void MobileWebViewBackend::setFavicon(const QString &favicon)
 void MobileWebViewBackend::loadUrl(const QUrl &url)
 {
     Q_D(MobileWebViewBackend);
+
+    if (d->runScriptOf(url)) {
+        return;
+    }
 
     d->allowOnlyOriginOf(url);
 
@@ -1384,6 +1410,7 @@ void MobileWebViewBackend::loadFileUrl(const QString &fileUrlText, const QString
     d->m_pendingRestoreState.clear();
     d->m_lastFileUrl = fileUrlText;
     d->m_lastFileReadAccessUrl = readAccessDirUrl;
+    d->m_fileLoads.insert(fileUrl.adjusted(QUrl::RemoveFragment), {fileUrlText, readAccessDirUrl});
     if (d->m_url != fileUrl) {
         d->m_url = fileUrl;
         emit urlChanged();
@@ -1434,6 +1461,8 @@ void MobileWebViewBackend::stop()
 {
     Q_D(MobileWebViewBackend);
     d->stopImpl();
+    // Engines may say nothing about a load that has not begun.
+    d->loadOpenedNothing();
 }
 
 void MobileWebViewBackend::clearHistory()

@@ -121,11 +121,7 @@ API_AVAILABLE(macos(11.3), ios(14.5))
                 backend->setLoadingState(false);
                 backend->setLoadedState(true);
                 backend->setLoadProgress(100);
-                // The page may have changed its URL since the commit (history.pushState).
                 NSURL *currentURL = wv.URL;
-                if (currentURL) {
-                    backend->updateUrlState(QUrl::fromNSURL(currentURL));
-                }
                 // Fetch favicon URL via JavaScript
                 [wv evaluateJavaScript:
                     @"(function(){"

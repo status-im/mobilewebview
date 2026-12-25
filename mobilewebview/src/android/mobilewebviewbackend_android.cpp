@@ -58,6 +58,7 @@ public:
     void clearSiteDataImpl(const QString &origin, std::function<void()> completion) override;
     bool clearSiteDataSupportedImpl() const override;
     void evaluateJavaScript(const QString &script) override;
+    void evaluateInPageWorld(const QString &script) override;
     void updateNativeGeometry(const QRectF &rect) override;
     void updateNativeVisibility(bool visible) override;
     bool installBridgeImpl(const QString &ns, const QStringList &origins, 
@@ -97,6 +98,7 @@ public:
     void finishAllPendingClears();
     bool clearJniExceptionIfAny(QJniEnvironment &env);
     jobjectArray createJavaStringArray(QJniEnvironment &env, const QStringList &values);
+    void giveScript(jmethodID method, const QString &script);
     
     // Callback handlers (called from JNI)
     void onWebMessageReceived(const QString &message, const QString &origin, bool isMainFrame);
@@ -104,7 +106,8 @@ public:
     void requestUrlDownloadImpl(const QUrl &url, const QString &suggestedFileName,
                                 const QString &token) override;
     void onNavigationStarted(const QString &url);
-    void onNavigationFinished(const QString &url);
+    void onNavigationFinished();
+    void onPageOnShow(jlong load, const QString &url);
     void onNavigationFailed();
     void onTitleChanged(const QString &title);
     void onNavigationStateChanged(bool canGoBack, bool canGoForward);
@@ -130,6 +133,7 @@ private:
     jmethodID m_reloadMethod = nullptr;
     jmethodID m_stopMethod = nullptr;
     jmethodID m_evaluateJavaScriptMethod = nullptr;
+    jmethodID m_runScriptMethod = nullptr;
     jmethodID m_setGeometryMethod = nullptr;
     jmethodID m_setVisibleMethod = nullptr;
     jmethodID m_destroyMethod = nullptr;
@@ -157,8 +161,9 @@ private:
     QMutex m_jniMutex;  // Protect JNI calls
 
     std::optional<QRect> m_lastGeometry;
-    // The page on show, as WebView named it when it began.
-    QUrl m_startedPage;
+    // The loads Java is given have numbers. After stop() none is awaited: 0.
+    jlong m_lastLoad = 0;
+    jlong m_awaitedLoad = 0;
     quint64 m_nextClearRequestId = 0;
     QHash<quint64, std::function<void()>> m_pendingClearCompletions;
 };
@@ -281,15 +286,16 @@ bool AndroidWebViewPrivate::initNativeView()
     }
 
     // Cache method IDs
-    m_loadUrlMethod = env->GetMethodID(m_webViewClass, "loadUrl", "(Ljava/lang/String;)V");
-    m_loadHtmlMethod = env->GetMethodID(m_webViewClass, "loadHtml", "(Ljava/lang/String;Ljava/lang/String;)V");
-    m_loadFileUrlMethod = env->GetMethodID(m_webViewClass, "loadFileUrl", "(Ljava/lang/String;Ljava/lang/String;)V");
+    m_loadUrlMethod = env->GetMethodID(m_webViewClass, "loadUrl", "(Ljava/lang/String;J)V");
+    m_loadHtmlMethod = env->GetMethodID(m_webViewClass, "loadHtml", "(Ljava/lang/String;Ljava/lang/String;J)V");
+    m_loadFileUrlMethod = env->GetMethodID(m_webViewClass, "loadFileUrl", "(Ljava/lang/String;Ljava/lang/String;J)V");
     m_goBackMethod = env->GetMethodID(m_webViewClass, "goBack", "()V");
     m_goForwardMethod = env->GetMethodID(m_webViewClass, "goForward", "()V");
     m_goBackOrForwardMethod = env->GetMethodID(m_webViewClass, "goBackOrForward", "(I)V");
     m_reloadMethod = env->GetMethodID(m_webViewClass, "reload", "()V");
     m_stopMethod = env->GetMethodID(m_webViewClass, "stop", "()V");
     m_evaluateJavaScriptMethod = env->GetMethodID(m_webViewClass, "evaluateJavaScript", "(Ljava/lang/String;)V");
+    m_runScriptMethod = env->GetMethodID(m_webViewClass, "runScript", "(Ljava/lang/String;)V");
     m_setGeometryMethod = env->GetMethodID(m_webViewClass, "setGeometry", "(IIII)V");
     m_setVisibleMethod = env->GetMethodID(m_webViewClass, "setVisible", "(ZZ)V");
     m_destroyMethod = env->GetMethodID(m_webViewClass, "destroy", "()V");
@@ -578,8 +584,9 @@ void AndroidWebViewPrivate::loadUrlImpl(const QUrl &url)
         return;
     }
 
+    m_awaitedLoad = ++m_lastLoad;
     jstring jUrl = env->NewStringUTF(url.toString().toUtf8().constData());
-    env->CallVoidMethod(m_webViewObject, m_loadUrlMethod, jUrl);
+    env->CallVoidMethod(m_webViewObject, m_loadUrlMethod, jUrl, m_awaitedLoad);
     env->DeleteLocalRef(jUrl);
 
     clearJniExceptionIfAny(env);
@@ -599,9 +606,10 @@ void AndroidWebViewPrivate::loadHtmlImpl(const QString &html, const QUrl &baseUr
         return;
     }
 
+    m_awaitedLoad = ++m_lastLoad;
     jstring jHtml = env->NewStringUTF(html.toUtf8().constData());
     jstring jBaseUrl = env->NewStringUTF(baseUrl.toString().toUtf8().constData());
-    env->CallVoidMethod(m_webViewObject, m_loadHtmlMethod, jHtml, jBaseUrl);
+    env->CallVoidMethod(m_webViewObject, m_loadHtmlMethod, jHtml, jBaseUrl, m_awaitedLoad);
     env->DeleteLocalRef(jHtml);
     env->DeleteLocalRef(jBaseUrl);
 
@@ -624,10 +632,11 @@ void AndroidWebViewPrivate::loadFileUrlImpl(const QString &fileUrl, const QStrin
         return;
     }
 
+    m_awaitedLoad = ++m_lastLoad;
     // As the host named them: Java opens a content:// URI by its exact authority.
     jstring jUrl = env->NewStringUTF(fileUrl.toUtf8().constData());
     jstring jReadAccess = env->NewStringUTF(readAccessUrl.toUtf8().constData());
-    env->CallVoidMethod(m_webViewObject, m_loadFileUrlMethod, jUrl, jReadAccess);
+    env->CallVoidMethod(m_webViewObject, m_loadFileUrlMethod, jUrl, jReadAccess, m_awaitedLoad);
     env->DeleteLocalRef(jUrl);
     env->DeleteLocalRef(jReadAccess);
 
@@ -674,6 +683,7 @@ void AndroidWebViewPrivate::reloadAndBypassCacheImpl()
 
 void AndroidWebViewPrivate::stopImpl()
 {
+    m_awaitedLoad = 0;
     callSimpleVoidMethod(m_stopMethod);
 }
 
@@ -743,6 +753,16 @@ bool AndroidWebViewPrivate::clearSiteDataSupportedImpl() const
 
 void AndroidWebViewPrivate::evaluateJavaScript(const QString &script)
 {
+    giveScript(m_evaluateJavaScriptMethod, script);
+}
+
+void AndroidWebViewPrivate::evaluateInPageWorld(const QString &script)
+{
+    giveScript(m_runScriptMethod, script);
+}
+
+void AndroidWebViewPrivate::giveScript(jmethodID method, const QString &script)
+{
     QMutexLocker locker(&m_jniMutex);
     
     if (!m_jniInitialized) {
@@ -751,12 +771,12 @@ void AndroidWebViewPrivate::evaluateJavaScript(const QString &script)
     }
     
     QJniEnvironment env;
-    if (!env.isValid() || !m_webViewObject || !m_evaluateJavaScriptMethod) {
+    if (!env.isValid() || !m_webViewObject || !method) {
         return;
     }
 
     jstring jScript = env->NewStringUTF(script.toUtf8().constData());
-    env->CallVoidMethod(m_webViewObject, m_evaluateJavaScriptMethod, jScript);
+    env->CallVoidMethod(m_webViewObject, method, jScript);
     env->DeleteLocalRef(jScript);
 
     clearJniExceptionIfAny(env);
@@ -1325,8 +1345,7 @@ void AndroidWebViewPrivate::onNavigationStarted(const QString &url)
 {
     // Update origins before user scripts / QWebChannel handshake on the next pass.
     if (!url.isEmpty()) {
-        m_startedPage = QUrl(url);
-        updateUrlState(m_startedPage);
+        updateUrlState(QUrl(url));
     }
     setLoading(true);
     setLoaded(false);
@@ -1334,13 +1353,22 @@ void AndroidWebViewPrivate::onNavigationStarted(const QString &url)
     setFavicon(QString());
 }
 
-void AndroidWebViewPrivate::onNavigationFinished(const QString &url)
+void AndroidWebViewPrivate::onNavigationFinished()
 {
     setLoading(false);
     setLoaded(true);
     setLoadProgress(100);
-    // WebView also reports a load that was given up, and the page before it is still on show.
-    if (extractOrigin(QUrl(url)) == extractOrigin(m_startedPage)) {
+}
+
+void AndroidWebViewPrivate::onPageOnShow(jlong load, const QString &url)
+{
+    if (load < m_awaitedLoad) {
+        return; // The host's last load is still on its way to WebView.
+    }
+    if (url.isEmpty() || url == QLatin1String("about:blank")) {
+        // WebView has no name for a page of loadHtml(), and is not asked about a file that was refused.
+        loadOpenedNothing();
+    } else {
         updateUrlState(QUrl(url));
     }
 }
@@ -1500,12 +1528,20 @@ Java_org_mobilewebview_MobileWebView_nativeOnNavigationStarted(JNIEnv *env, jobj
 }
 
 JNIEXPORT void JNICALL
-Java_org_mobilewebview_MobileWebView_nativeOnNavigationFinished(JNIEnv *env, jobject,
-                                                        jlong nativePtr, jstring url)
+Java_org_mobilewebview_MobileWebView_nativeOnNavigationFinished(JNIEnv *, jobject, jlong nativePtr)
+{
+    dispatchToBackend(nativePtr, [](AndroidWebViewPrivate *backend) {
+        backend->onNavigationFinished();
+    });
+}
+
+JNIEXPORT void JNICALL
+Java_org_mobilewebview_MobileWebView_nativeOnPageOnShow(JNIEnv *env, jobject, jlong nativePtr,
+                                                        jlong load, jstring url)
 {
     const QString qUrl = toQString(env, url);
-    dispatchToBackend(nativePtr, [qUrl](AndroidWebViewPrivate *backend) {
-        backend->onNavigationFinished(qUrl);
+    dispatchToBackend(nativePtr, [load, qUrl](AndroidWebViewPrivate *backend) {
+        backend->onPageOnShow(load, qUrl);
     });
 }
 

@@ -70,6 +70,8 @@ SOURCES=(
   "$ANDROID_SRC/PageMessageListener.java"
   "$ANDROID_SRC/MediaPlaybackTracker.java"
   "$ANDROID_SRC/RendererRecovery.java"
+  "$ANDROID_SRC/PageOnShow.java"
+  "$ANDROID_SRC/MessageOrder.java"
   "$ANDROID_TEST/OriginUtilsTest.java"
   "$ANDROID_TEST/BridgeScriptBuilderTest.java"
   "$ANDROID_TEST/MobileWebViewPendingActionsTest.java"
@@ -100,6 +102,8 @@ SOURCES=(
   "$ANDROID_TEST/PageMessageListenerTest.java"
   "$ANDROID_TEST/MediaPlaybackTrackerTest.java"
   "$ANDROID_TEST/RendererRecoveryTest.java"
+  "$ANDROID_TEST/PageOnShowTest.java"
+  "$ANDROID_TEST/MessageOrderTest.java"
 )
 
 echo "Compiling Java tests..."
@@ -132,6 +136,8 @@ TESTS=(
   org.mobilewebview.PageMessageListenerTest
   org.mobilewebview.MediaPlaybackTrackerTest
   org.mobilewebview.RendererRecoveryTest
+  org.mobilewebview.PageOnShowTest
+  org.mobilewebview.MessageOrderTest
 )
 
 for test in "${TESTS[@]}"; do
