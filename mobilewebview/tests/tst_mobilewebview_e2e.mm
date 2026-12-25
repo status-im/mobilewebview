@@ -354,6 +354,7 @@ private slots:
     void pageIsStillHeardWhenItCannotBeLoadedAgain_data();
     void pageIsStillHeardWhenItCannotBeLoadedAgain();
     void urlDoesNotGoBackWhileANewerLoadIsUnderWay();
+    void urlDoesNotGoBackOnceANewerLoadIsAskedFor_data();
     void urlDoesNotGoBackOnceANewerLoadIsAskedFor();
     void urlDoesNotGoBackWhenTheHostGoesOnAtOnce();
     void urlGoesBackToWhereThePageHasMoved();
@@ -1009,13 +1010,24 @@ void MobileWebViewE2ETest::urlDoesNotGoBackWhileANewerLoadIsUnderWay()
     QVERIFY2(app.servesPage(1), qPrintable(app.state()));
 }
 
+void MobileWebViewE2ETest::urlDoesNotGoBackOnceANewerLoadIsAskedFor_data()
+{
+    QTest::addColumn<bool>("samePage");
+
+    QTest::newRow("another page") << false;
+    QTest::newRow("the same page again") << true;
+}
+
 // The engine finds out that nothing opens, and the app asks for the next page before it can be told.
 void MobileWebViewE2ETest::urlDoesNotGoBackOnceANewerLoadIsAskedFor()
 {
+    QFETCH(bool, samePage);
+
     QStringList named;
     OriginServer first;
     OriginServer second(QStringLiteral("localhost"));
     OriginServer third;
+    OriginServer &next = samePage ? second : third;
     QQuickWindow window;
     MobileWebViewBackend backend;
     attachToWindow(backend, window);
@@ -1024,7 +1036,7 @@ void MobileWebViewE2ETest::urlDoesNotGoBackOnceANewerLoadIsAskedFor()
     QVERIFY2(app.servesPage(1), qPrintable(app.state()));
     connect(&backend, &MobileWebViewBackend::urlChanged, this, [&]() { named += backend.url().toString(); });
 
-    const QStringList asked{second.origin() + QStringLiteral("/never"), third.origin() + QStringLiteral("/never")};
+    QStringList asked{second.origin() + QStringLiteral("/never"), next.origin() + QStringLiteral("/never")};
     app.mayMissCalls = true;
     backend.loadUrl(QUrl(asked.first()));
     QVERIFY(waitFor([&]() { return second.requests > 0; }));
@@ -1033,9 +1045,11 @@ void MobileWebViewE2ETest::urlDoesNotGoBackOnceANewerLoadIsAskedFor()
     // The load opens nothing, and the view hears of it after the host has asked for another page.
     second.answerTheRest();
     QThread::msleep(500);
+    const int requests = next.requests;
     backend.loadUrl(QUrl(asked.last()));
-    QVERIFY(waitFor([&]() { return third.requests > 0; }));
+    QVERIFY(waitFor([&]() { return next.requests > requests; }));
     QVERIFY(pageKeepsCalling(backend, 25));
+    asked.removeDuplicates();
     QCOMPARE(named, asked);
 }
 
