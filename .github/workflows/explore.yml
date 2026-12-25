@@ -57,18 +57,18 @@ jobs:
       fail-fast: false
       matrix:
         api: [29, 30, 35, 36]
-        code: [42, 44]
-    name: Android ${{ matrix.api }}, code of ${{ matrix.code }}
+        code: [of 42, of 44, next]
+    name: Android ${{ matrix.api }}, code ${{ matrix.code }}
     env:
-      ROOT: ${{ matrix.code == 42 && 'base' || '.' }}
+      ROOT: ${{ matrix.code != 'next' && 'base' || '.' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
-        if: matrix.code == 42
+        if: matrix.code != 'next'
         with:
-          ref: 9901ec05fbab4d56bd05a8645344c4bffec70d27
+          ref: ${{ matrix.code == 'of 42' && '41d04791493bd9c25f1ea7858665969b166e2ffe' || '0d1bd4e602d467404748050d92c47adc9d1e929e' }}
           path: base
       - uses: actions/setup-java@v4
         with:

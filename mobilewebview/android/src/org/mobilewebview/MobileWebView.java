@@ -143,7 +143,7 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
     // Counts loads and stops, so a preview that finishes opening after a later
     // one stays away.
     private final AtomicInteger mLoadGeneration = new AtomicInteger();
-    // The host's last load: its number, and WebView's name for it until it names anything else.
+    // The host's last load: its number, and WebView's name for it while it is under way.
     private long mLoad = 0;
     private String mWaitingUrl = null;
 
@@ -725,6 +725,14 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
         });
     }
 
+    /** Run a script nobody waits for the result of. */
+    public void runScript(String script) {
+        runOnMainThread(() -> {
+            if (mWebView == null) return;
+            mWebView.evaluateJavascript(script, null);
+        });
+    }
+
     /**
      * Post message to JavaScript WebChannel transport
      *
@@ -1132,10 +1140,12 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
 
     /**
      * A load of the host may open no page: a download, an answer without content, a page the
-     * user stays on. WebView then names the page on show again instead of the load.
+     * user stays on. WebView then names the page on show again instead of the load. A page that
+     * opens is left to onPageStarted(): WebView names it earlier than that, while messages of
+     * the page before it are still on their way.
      */
     private void notifyPageOnShow() {
-        final String url = mWebView != null ? mWebView.getUrl() : null;
+        final String url = mWaitingUrl != null && mWebView != null ? mWebView.getUrl() : null;
         if (url != null && !url.equals(mWaitingUrl)) {
             mWaitingUrl = null;
             withNativePtr(ptr -> nativeOnPageOnShow(ptr, mLoad, url));
@@ -1169,6 +1179,7 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
     public void onNavigationStarted(String url) {
         final String navUrl = url != null ? url : "";
         mCurrentMainFrameOrigin = OriginUtils.extractOrigin(navUrl);
+        mWaitingUrl = null;
         // Before the rest: scripts that cannot start with the page race with the page's own.
         mBridgeInjector.injectOnce(ScriptInjectionPhase.ON_PAGE_STARTED);
         mRendererRecovery.onUrl(navUrl);

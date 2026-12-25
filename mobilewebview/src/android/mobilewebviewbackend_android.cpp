@@ -58,6 +58,7 @@ public:
     void clearSiteDataImpl(const QString &origin, std::function<void()> completion) override;
     bool clearSiteDataSupportedImpl() const override;
     void evaluateJavaScript(const QString &script) override;
+    void evaluateInPageWorld(const QString &script) override;
     void updateNativeGeometry(const QRectF &rect) override;
     void updateNativeVisibility(bool visible) override;
     bool installBridgeImpl(const QString &ns, const QStringList &origins, 
@@ -97,6 +98,7 @@ public:
     void finishAllPendingClears();
     bool clearJniExceptionIfAny(QJniEnvironment &env);
     jobjectArray createJavaStringArray(QJniEnvironment &env, const QStringList &values);
+    void giveScript(jmethodID method, const QString &script);
     
     // Callback handlers (called from JNI)
     void onWebMessageReceived(const QString &message, const QString &origin, bool isMainFrame);
@@ -131,6 +133,7 @@ private:
     jmethodID m_reloadMethod = nullptr;
     jmethodID m_stopMethod = nullptr;
     jmethodID m_evaluateJavaScriptMethod = nullptr;
+    jmethodID m_runScriptMethod = nullptr;
     jmethodID m_setGeometryMethod = nullptr;
     jmethodID m_setVisibleMethod = nullptr;
     jmethodID m_destroyMethod = nullptr;
@@ -292,6 +295,7 @@ bool AndroidWebViewPrivate::initNativeView()
     m_reloadMethod = env->GetMethodID(m_webViewClass, "reload", "()V");
     m_stopMethod = env->GetMethodID(m_webViewClass, "stop", "()V");
     m_evaluateJavaScriptMethod = env->GetMethodID(m_webViewClass, "evaluateJavaScript", "(Ljava/lang/String;)V");
+    m_runScriptMethod = env->GetMethodID(m_webViewClass, "runScript", "(Ljava/lang/String;)V");
     m_setGeometryMethod = env->GetMethodID(m_webViewClass, "setGeometry", "(IIII)V");
     m_setVisibleMethod = env->GetMethodID(m_webViewClass, "setVisible", "(ZZ)V");
     m_destroyMethod = env->GetMethodID(m_webViewClass, "destroy", "()V");
@@ -749,6 +753,16 @@ bool AndroidWebViewPrivate::clearSiteDataSupportedImpl() const
 
 void AndroidWebViewPrivate::evaluateJavaScript(const QString &script)
 {
+    giveScript(m_evaluateJavaScriptMethod, script);
+}
+
+void AndroidWebViewPrivate::evaluateInPageWorld(const QString &script)
+{
+    giveScript(m_runScriptMethod, script);
+}
+
+void AndroidWebViewPrivate::giveScript(jmethodID method, const QString &script)
+{
     QMutexLocker locker(&m_jniMutex);
     
     if (!m_jniInitialized) {
@@ -757,12 +771,12 @@ void AndroidWebViewPrivate::evaluateJavaScript(const QString &script)
     }
     
     QJniEnvironment env;
-    if (!env.isValid() || !m_webViewObject || !m_evaluateJavaScriptMethod) {
+    if (!env.isValid() || !m_webViewObject || !method) {
         return;
     }
 
     jstring jScript = env->NewStringUTF(script.toUtf8().constData());
-    env->CallVoidMethod(m_webViewObject, m_evaluateJavaScriptMethod, jScript);
+    env->CallVoidMethod(m_webViewObject, method, jScript);
     env->DeleteLocalRef(jScript);
 
     clearJniExceptionIfAny(env);

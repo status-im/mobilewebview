@@ -1631,11 +1631,12 @@ void MobileWebViewBackendCommonTest::loadFileUrlReplayedUnderTheGrantOfTheFileOn
         QCOMPARE(d->lastFileReadAccessUrl, QUrl(shown));
     }
 
-    // A file opened anew is under the grant given last.
+    // A file opened anew is under the grant given last, on the way back to it as well.
     const QUrl file = QUrl::fromLocalFile(QStringLiteral("/tmp/mwv-downloads/page.html"));
     for (const QUrl &grant : {QUrl::fromLocalFile(QStringLiteral("/tmp/mwv-downloads")), file}) {
         backend.loadFileUrl(file, grant);
-        backend.updateUrlState(file);
+        for (const QUrl &shown : {file, QUrl(first), file})
+            backend.updateUrlState(shown);
         backend.setOffTheRecord(!backend.offTheRecord());
         QCOMPARE(d->lastLoadedFileUrl, file);
         QCOMPARE(d->lastFileReadAccessUrl, grant);

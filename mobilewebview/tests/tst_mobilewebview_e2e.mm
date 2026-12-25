@@ -360,6 +360,7 @@ private slots:
     void urlGoesBackToWhereThePageHasMoved();
     void urlStaysWhenTheFirstLoadOpensNothing();
     void urlStaysWhenAScriptRunsMeanwhile();
+    void javascriptUrlTellsNoResult();
     void framesGetTheirScriptsButNoBridge_data();
     void framesGetTheirScriptsButNoBridge();
     void defaultHttpUserAgentIsTheEngineDefault();
@@ -1130,6 +1131,22 @@ void MobileWebViewE2ETest::urlStaysWhenAScriptRunsMeanwhile()
 
     QVERIFY2(app.servesPage(2), qPrintable(app.state()));
     QCOMPARE(backend.url(), next);
+}
+
+void MobileWebViewE2ETest::javascriptUrlTellsNoResult()
+{
+    OriginServer site;
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    attachToWindow(backend, window);
+    backend.loadUrl(site.url());
+    QVERIFY(waitFor([&]() { return backend.loaded(); }));
+
+    QSignalSpy results(&backend, &MobileWebViewBackend::javaScriptResult);
+    backend.loadUrl(QUrl(QStringLiteral("javascript:document.title = 'ran'")));
+
+    QCOMPARE(runJs(backend, QStringLiteral("document.title + ' before'")), QStringLiteral("ran before"));
+    QCOMPARE(results.count(), 1);
 }
 
 void MobileWebViewE2ETest::framesGetTheirScriptsButNoBridge_data()
