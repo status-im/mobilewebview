@@ -1013,6 +1013,13 @@ void MobileWebViewBackendCommonTest::messagesReachOnlyPagesOfHostOrigins()
     backend.updateUrlState(QUrl(kOther + QStringLiteral("/page")));
     QVERIFY(!sends(backend));
 
+    // A page goes by the one that made it.
+    backend.updateUrlState(QUrl(QStringLiteral("blob:") + kListed + QStringLiteral("/9c4a")));
+    QVERIFY(sends(backend));
+    QCOMPARE(g_lastCreatedPrivate->messageRecipient(), kListed);
+    backend.updateUrlState(QUrl(QStringLiteral("blob:") + kOther + QStringLiteral("/9c4a")));
+    QVERIFY(!sends(backend));
+
     // Asking for a page does not put it on show.
     backend.loadUrl(QUrl(kListed + QStringLiteral("/page")));
     QVERIFY(!sends(backend));
@@ -1066,9 +1073,11 @@ void MobileWebViewBackendCommonTest::withoutHostOriginsThePageOnShowUsesTheBridg
     QVERIFY(hears(backend, kOther));
 
     // One without an origin leaves nobody to hear.
-    backend.updateUrlState(QUrl(QStringLiteral("about:blank")));
-    QVERIFY(!hears(backend, kOther));
-    QVERIFY(sends(backend));
+    for (const char *page : {"about:blank", "blob:null/9c4a"}) {
+        backend.updateUrlState(QUrl(QString::fromLatin1(page)));
+        QVERIFY2(!hears(backend, kOther), page);
+        QVERIFY2(sends(backend), page);
+    }
 }
 
 void MobileWebViewBackendCommonTest::withoutHostOriginsTheChannelFollowsThePage()

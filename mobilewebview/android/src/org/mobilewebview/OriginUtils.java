@@ -3,12 +3,18 @@ package org.mobilewebview;
 import java.net.URI;
 
 final class OriginUtils {
+    private static final String BLOB = "blob:";
+
     private OriginUtils() {
     }
 
     static String extractOrigin(String url) {
         if (url == null || url.isEmpty()) {
             return "";
+        }
+        if (url.startsWith(BLOB)) {
+            // A page at "blob:https://example.com/<id>" has the origin of the page that made it.
+            return extractOrigin(url.substring(BLOB.length()));
         }
 
         try {

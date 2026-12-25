@@ -69,6 +69,10 @@ void OriginUtilsTest::testLocationOrigin_data()
                                         << QStringLiteral("https://xn--bcher-kva.de");
     QTest::newRow("file") << QStringLiteral("file:///tmp/page.html") << QStringLiteral("file://");
     QTest::newRow("own scheme") << QStringLiteral("myapp://ui/page.html") << QStringLiteral("myapp://");
+    QTest::newRow("page made by another") << QStringLiteral("blob:https://example.com:8080/9c4a")
+                                          << QStringLiteral("https://example.com:8080");
+    QTest::newRow("page made by one without an origin") << QStringLiteral("blob:null/9c4a")
+                                                        << QStringLiteral("null");
     QTest::newRow("no page") << QString() << QString();
 }
 

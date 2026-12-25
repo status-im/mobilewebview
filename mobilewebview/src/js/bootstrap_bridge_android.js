@@ -14,8 +14,9 @@
   // bridge and no key. A page outside the web goes by its scheme, as in
   // locationOrigin() of origin_utils.h. Operators only: a page that ran first may
   // have replaced any function.
-  var web = location.protocol === 'https:' || location.protocol === 'http:';
-  if (origins && !isListed(web ? location.origin : location.protocol + '//')) {
+  var scheme = location.protocol;
+  var web = scheme === 'https:' || scheme === 'http:' || scheme === 'blob:';
+  if (origins && !isListed(web ? location.origin : scheme + '//')) {
     return;
   }
 

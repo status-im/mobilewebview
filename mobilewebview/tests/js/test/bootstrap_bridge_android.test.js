@@ -68,6 +68,14 @@ describe('bootstrap_bridge_android', () => {
     }
   });
 
+  it('knows a page made by another by its maker', () => {
+    const origins = ['https://listed.example'];
+    assert.deepEqual(runInPage('blob:https://listed.example/9c4a', origins), HEARD);
+    for (const url of ['blob:https://other.example/9c4a', 'blob:null/9c4a']) {
+      assert.deepEqual(runInPage(url, origins), NO_BRIDGE, url);
+    }
+  });
+
   it('keeps a page out even when the page has replaced the built-in functions', () => {
     const replaceBuiltIns = (window) => {
       window.eval(`
