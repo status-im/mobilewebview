@@ -165,9 +165,8 @@ jobs:
       matrix:
         include:
           # The commit that this status-app is built with, and the one that is to follow.
-          - { library: pinned, commit: f9c6b692c3b1e65e503703389f39af5d88dfabc5, scripts: before }
-          - { library: pinned, commit: f9c6b692c3b1e65e503703389f39af5d88dfabc5, scripts: after }
           - { library: pinned, commit: f9c6b692c3b1e65e503703389f39af5d88dfabc5, scripts: candidate }
+          - { library: next, commit: 310452398514973c5742b8d3b444fb7e6ea56608, scripts: candidate }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
