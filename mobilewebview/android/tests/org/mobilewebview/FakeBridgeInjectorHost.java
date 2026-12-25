@@ -3,24 +3,21 @@ package org.mobilewebview;
 import android.webkit.WebView;
 
 import java.util.Arrays;
-import java.util.Collections;
-import java.util.List;
 
 final class FakeBridgeInjectorHost implements BridgeInjectorHost {
-    WebView webView;
-    String currentOrigin = "https://app.example";
+    FakePages pages = new FakePages();
+    boolean hearsPagesFromTheStart = true;
     BridgeState state = new BridgeState(
         true,
-        Collections.singletonList("window.user=true;"),
-        "window.bootstrapPage=true;",
-        "window.bootstrapBridge=true;",
-        "window.inlineDownload=true;",
-        "window.mediaPlayback=true;",
-        Arrays.asList("https://app.example", "https://other.example"));
+        Arrays.asList(new PageScript("everywhere", true), new PageScript("pageOnly", false)),
+        "page",
+        "bridge",
+        "download",
+        "media");
 
     @Override
     public WebView webView() {
-        return webView;
+        return pages;
     }
 
     @Override
@@ -29,7 +26,7 @@ final class FakeBridgeInjectorHost implements BridgeInjectorHost {
     }
 
     @Override
-    public String currentOrigin() {
-        return currentOrigin;
+    public boolean hearsPagesFromTheStart() {
+        return hearsPagesFromTheStart;
     }
 }

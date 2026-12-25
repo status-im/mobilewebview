@@ -3,61 +3,49 @@ package org.mobilewebview;
 import android.util.Log;
 import android.webkit.WebView;
 
-import java.lang.reflect.Method;
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Set;
+import androidx.webkit.ScriptHandler;
+import androidx.webkit.WebViewCompat;
+import androidx.webkit.WebViewFeature;
 
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+
+/**
+ * Runs the scripts of the bridge and of the host in every page: together with the page where the
+ * WebView can, otherwise as soon as the page has begun.
+ */
 final class BridgeScriptInjector {
     private static final String TAG = "MobileWebView";
 
-    /** True when document-start or evaluateJavascript already loaded user scripts. */
-    private static final String SCRIPTS_ALREADY_PRESENT_JS =
-        "(function(){return !!window.__SQ_USER_SCRIPTS_LOADED__;})();";
+    /** Runs last, so a page that has it has all the scripts. */
+    private static final String MARK_LOADED_JS =
+        "(function(){try{window.__SQ_USER_SCRIPTS_LOADED__=true;}catch(e){}})();";
 
-    private static final String MARK_USER_SCRIPTS_LOADED_JS =
-        "window.__SQ_USER_SCRIPTS_LOADED__=true;";
-
-    /** Clears mobilewebview inject markers so reload of the same URL can reinject bridge scripts. */
-    private static final String CLEAR_INJECT_STATE_JS =
-        "(function(){try{"
-            + "delete window.__SQ_USER_SCRIPTS_LOADED__;"
-            + "var el=document.documentElement;"
-            + "if(el&&el.dataset){delete el.dataset.sqBridgeReady;}"
-            + "}catch(e){}})();";
+    /** A page without its root element has yet to run the scripts that start with it. */
+    private static final String IS_MISSING_JS =
+        "(function(){return !!document.documentElement&&!window.__SQ_USER_SCRIPTS_LOADED__;})();";
 
     private final BridgeInjectorHost mHost;
-
-    private volatile boolean mBridgeInjectedForCurrentNavigation = false;
-    /** Same-URL reload/back-forward: force evaluateJavascript reinject (ignore stale script markers). */
-    private volatile boolean mForceScriptReinject = false;
-    private final List<Object> mDocumentStartScriptHandlers = new ArrayList<>();
-    private volatile boolean mUseDocumentStartInjection = false;
+    private final List<ScriptHandler> mDocumentStartScripts = new ArrayList<>();
+    private boolean mScriptsStartWithThePage = false;
+    /** For a page that has begun already. Put together in advance: such a page does not wait. */
+    private List<String> mLateScripts = Collections.emptyList();
 
     BridgeScriptInjector(BridgeInjectorHost host) {
         mHost = host;
     }
 
-    void resetForNavigation(boolean sameUrlReload) {
-        mBridgeInjectedForCurrentNavigation = false;
-        if (sameUrlReload) {
-            mForceScriptReinject = true;
-        }
-    }
-
-    void markForceReinject() {
-        mBridgeInjectedForCurrentNavigation = false;
-        mForceScriptReinject = true;
-    }
-
     void injectOnce(ScriptInjectionPhase phase) {
         switch (phase) {
             case ON_PAGE_STARTED:
-                injectBridgeScriptsOnce();
+                if (!mScriptsStartWithThePage) {
+                    injectScripts();
+                }
                 break;
             case ON_PAGE_COMMIT_VISIBLE:
-                injectBridgeScriptsOnceWithFallbackCheck();
+                injectIfMissing();
                 break;
             case NONE:
             default:
@@ -66,235 +54,84 @@ final class BridgeScriptInjector {
     }
 
     void configureInjectionMode() {
-        WebView webView = mHost.webView();
-        if (webView == null) {
+        final BridgeState state = mHost.snapshot();
+        if (mHost.webView() == null || !state.bridgeInstalled) {
             return;
         }
-        BridgeState state = mHost.snapshot();
-        if (!state.bridgeInstalled) {
-            return;
+        final List<PageScript> scripts = scriptsOf(state);
+        mLateScripts = ScriptGuard.later(scripts);
+        clearDocumentStartScripts();
+        mScriptsStartWithThePage = mHost.hearsPagesFromTheStart()
+            && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
+            && registerDocumentStartScripts(scripts);
+        if (!mScriptsStartWithThePage) {
+            Log.i(TAG, "No scripts at document start in this WebView; they run once a page has begun");
         }
-
-        final boolean supportsDocumentStart = supportsDocumentStartScript();
-        if (!supportsDocumentStart) {
-            mUseDocumentStartInjection = false;
-            clearDocumentStartScripts();
-            Log.i(TAG, "DOCUMENT_START_SCRIPT unavailable; using onPageStarted fallback injection");
-            return;
-        }
-
-        boolean registeredOk;
-        try {
-            registeredOk = registerDocumentStartScripts();
-        } catch (RuntimeException ignored) {
-            clearDocumentStartScripts();
-            registeredOk = false;
-        }
-        mUseDocumentStartInjection = registeredOk;
     }
 
     void clearDocumentStartScripts() {
-        for (Object handler : mDocumentStartScriptHandlers) {
-            if (handler == null) {
-                continue;
-            }
+        mScriptsStartWithThePage = false;
+        for (ScriptHandler script : mDocumentStartScripts) {
             try {
-                Method remove = handler.getClass().getMethod("remove");
-                remove.invoke(handler);
-            } catch (Exception e) {
+                script.remove();
+            } catch (RuntimeException e) {
                 Log.w(TAG, "Failed to remove document-start script", e);
             }
         }
-        mDocumentStartScriptHandlers.clear();
+        mDocumentStartScripts.clear();
     }
 
     /**
-     * Inject bootstrap and user scripts via evaluateJavascript when document-start
-     * is unavailable or did not cover the current origin.
+     * A page may have begun before the scripts were there to start with it. Another one may be on
+     * show by the time of the answer; ScriptGuard keeps them out of it.
      */
-    private void injectBridgeScriptsOnce() {
-        if (mBridgeInjectedForCurrentNavigation && !mForceScriptReinject) {
+    private void injectIfMissing() {
+        WebView webView = mHost.webView();
+        if (webView == null || mLateScripts.isEmpty()) {
             return;
         }
-
-        if (!mForceScriptReinject
-                && mUseDocumentStartInjection
-                && isOriginCoveredByAllowedOrigins(mHost.currentOrigin())) {
-            return;
-        }
-
-        injectBridgeScripts(() -> {
-            mBridgeInjectedForCurrentNavigation = true;
-            mForceScriptReinject = false;
+        webView.evaluateJavascript(IS_MISSING_JS, missing -> {
+            if ("true".equals(missing)) {
+                injectScripts();
+            }
         });
     }
 
-    /**
-     * Fallback on onPageCommitVisible: inject only if document-start did not set bridge ready.
-     */
-    private void injectBridgeScriptsOnceWithFallbackCheck() {
-        if (mBridgeInjectedForCurrentNavigation && !mForceScriptReinject) {
-            return;
-        }
+    private void injectScripts() {
         WebView webView = mHost.webView();
         if (webView == null) {
             return;
         }
-
-        if (!mUseDocumentStartInjection || mForceScriptReinject) {
-            injectBridgeScriptsOnce();
-            return;
-        }
-
-        webView.evaluateJavascript(SCRIPTS_ALREADY_PRESENT_JS, value -> {
-            if (mBridgeInjectedForCurrentNavigation && !mForceScriptReinject) {
-                return;
-            }
-            if ("true".equals(value) && !mForceScriptReinject) {
-                mBridgeInjectedForCurrentNavigation = true;
-                return;
-            }
-            injectBridgeScripts(() -> {
-                mBridgeInjectedForCurrentNavigation = true;
-                mForceScriptReinject = false;
-            });
-        });
-    }
-
-    private void injectBridgeScripts(Runnable onComplete) {
-        BridgeState state = mHost.snapshot();
-        if (!state.bridgeInstalled) {
-            Log.w(TAG, "injectBridgeScripts skipped: bridge not installed");
-            return;
-        }
-        WebView webView = mHost.webView();
-        if (webView == null) {
-            Log.w(TAG, "injectBridgeScripts skipped: WebView is null");
-            return;
-        }
-
-        final Runnable injectBody = () -> {
-            injectScriptIfPresent(webView, state.bootstrapPageScript, "bootstrap_page");
-            injectScriptIfPresent(webView, state.bootstrapBridgeScript, "bootstrap_bridge_android");
-            injectScriptIfPresent(webView, state.inlineDownloadScript, "inline_download_interceptor");
-            injectScriptIfPresent(webView, state.mediaPlaybackScript, "media_playback_watcher");
-
-            for (String scriptContent : state.userScripts) {
-                if (scriptContent != null && !scriptContent.isEmpty()) {
-                    webView.evaluateJavascript(scriptContent, null);
-                }
-            }
-            webView.evaluateJavascript(MARK_USER_SCRIPTS_LOADED_JS, value -> {
-                if (onComplete != null) {
-                    onComplete.run();
-                }
-            });
-        };
-
-        if (mForceScriptReinject) {
-            webView.evaluateJavascript(CLEAR_INJECT_STATE_JS, value -> injectBody.run());
-            return;
-        }
-
-        injectBody.run();
-    }
-
-    private boolean isOriginCoveredByAllowedOrigins(String origin) {
-        return OriginUtils.isOriginAllowed(origin, mHost.snapshot().allowedOrigins);
-    }
-
-    private void injectScriptIfPresent(WebView webView, String script, String scriptName) {
-        if (script != null && !script.isEmpty()) {
+        for (String script : mLateScripts) {
             webView.evaluateJavascript(script, null);
-            return;
         }
-        Log.w(TAG, scriptName + " script is empty");
     }
 
-    private boolean registerDocumentStartScripts() {
-        clearDocumentStartScripts();
-
-        BridgeState state = mHost.snapshot();
-        final Set<String> allowedOriginRules = buildAllowedOriginRules(state.allowedOrigins);
-        boolean ok = addDocumentStartScriptIfPresent(state.bootstrapPageScript, allowedOriginRules)
-            && addDocumentStartScriptIfPresent(state.bootstrapBridgeScript, allowedOriginRules)
-            && addDocumentStartScriptIfPresent(state.inlineDownloadScript, allowedOriginRules)
-            && addDocumentStartScriptIfPresent(state.mediaPlaybackScript, allowedOriginRules);
-
-        for (String scriptContent : state.userScripts) {
-            if (scriptContent == null || scriptContent.isEmpty()) {
-                continue;
-            }
-            ok = ok && addDocumentStartScriptIfPresent(scriptContent, allowedOriginRules);
+    private static List<PageScript> scriptsOf(BridgeState state) {
+        final List<PageScript> scripts = new ArrayList<>();
+        // The scripts of the library find out themselves whether they are in a frame.
+        for (String source : Arrays.asList(state.bootstrapPageScript, state.bootstrapBridgeScript,
+                state.inlineDownloadScript, state.mediaPlaybackScript)) {
+            scripts.add(new PageScript(source, true));
         }
+        scripts.addAll(state.userScripts);
+        scripts.add(new PageScript(MARK_LOADED_JS, true));
+        scripts.removeIf(script -> script.source.isEmpty());
+        return scripts;
+    }
 
-        final String markScript =
-            "(function(){try{" + MARK_USER_SCRIPTS_LOADED_JS + "}catch(e){}})();";
-        ok = ok && addDocumentStartScriptIfPresent(markScript, allowedOriginRules);
-
-        if (!ok) {
-            Log.w(TAG, "document-start registration failed; using onPageStarted fallback injection");
+    private boolean registerDocumentStartScripts(List<PageScript> scripts) {
+        try {
+            for (String script : ScriptGuard.atDocumentStart(scripts)) {
+                // For every page: the list of the host is kept by the bridge script and by the C++ side.
+                mDocumentStartScripts.add(WebViewCompat.addDocumentStartJavaScript(
+                        mHost.webView(), script, Collections.singleton("*")));
+            }
+            return true;
+        } catch (RuntimeException e) {
+            Log.w(TAG, "addDocumentStartJavaScript failed", e);
             clearDocumentStartScripts();
-        }
-        return ok;
-    }
-
-    private boolean addDocumentStartScriptIfPresent(String script, Set<String> allowedOriginRules) {
-        if (script == null || script.isEmpty()) {
-            return true;
-        }
-
-        Object handler = addDocumentStartJavaScript(script, allowedOriginRules);
-        if (handler != null) {
-            mDocumentStartScriptHandlers.add(handler);
-            return true;
-        }
-        Log.w(TAG, "Skipping document-start script: WebViewCompat.addDocumentStartJavaScript failed");
-        return false;
-    }
-
-    private static Set<String> buildAllowedOriginRules(List<String> allowedOrigins) {
-        Set<String> allowedOriginRules = new HashSet<>();
-        // Wallet/bootstrap scripts must run on redirect targets; NativeBridge still validates origins.
-        allowedOriginRules.add("https://*");
-        allowedOriginRules.add("http://*");
-        for (String origin : allowedOrigins) {
-            if (origin != null && !origin.isEmpty()) {
-                allowedOriginRules.add(origin);
-            }
-        }
-
-        if (allowedOriginRules.isEmpty()) {
-            allowedOriginRules.add("*");
-        }
-        return allowedOriginRules;
-    }
-
-    private static boolean supportsDocumentStartScript() {
-        try {
-            Class<?> featureClass = Class.forName("androidx.webkit.WebViewFeature");
-            Object featureName = featureClass.getField("DOCUMENT_START_SCRIPT").get(null);
-            Object supported = featureClass
-                .getMethod("isFeatureSupported", String.class)
-                .invoke(null, featureName);
-            return supported instanceof Boolean && (Boolean) supported;
-        } catch (Throwable t) {
             return false;
-        }
-    }
-
-    private Object addDocumentStartJavaScript(String script, Set<String> allowedOriginRules) {
-        WebView webView = mHost.webView();
-        if (webView == null) {
-            return null;
-        }
-        try {
-            Class<?> compatClass = Class.forName("androidx.webkit.WebViewCompat");
-            return compatClass
-                .getMethod("addDocumentStartJavaScript", WebView.class, String.class, Set.class)
-                .invoke(null, webView, script, allowedOriginRules);
-        } catch (Throwable t) {
-            return null;
         }
     }
 }

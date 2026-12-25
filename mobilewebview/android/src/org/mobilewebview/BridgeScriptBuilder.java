@@ -4,12 +4,16 @@ final class BridgeScriptBuilder {
     private BridgeScriptBuilder() {
     }
 
-    static String buildDeliverScript(String namespace, String jsonMessage) {
+    static String buildDeliverScript(String namespace, String jsonMessage, String recipient) {
         String namespaceJsLiteral = quoteJsLiteral(namespace != null ? namespace : "");
         String messageJsLiteral = quoteJsLiteral(jsonMessage != null ? jsonMessage : "");
+        String recipientJsLiteral = quoteJsLiteral(recipient != null ? recipient : "");
 
         return String.format(
-            "(function(ns, msg) {" +
+            "(function(ns, msg, recipient) {" +
+            "  var scheme = location.protocol;" +
+            "  var web = scheme === 'https:' || scheme === 'http:' || scheme === 'blob:';" +
+            "  if (recipient && recipient !== (web ? location.origin : scheme + '//')) return 'other_page';" +
             "  var t = window[ns] && window[ns].__deliverMessage;" +
             "  if (typeof t === 'function') {" +
             "    try { t(msg); return 'ok'; }" +
@@ -18,8 +22,8 @@ final class BridgeScriptBuilder {
             "    console.warn('[QtBridge] No __deliverMessage function');" +
             "    return 'no_transport';" +
             "  }" +
-            "})(%s, %s);",
-            namespaceJsLiteral, messageJsLiteral
+            "})(%s, %s, %s);",
+            namespaceJsLiteral, messageJsLiteral, recipientJsLiteral
         );
     }
 

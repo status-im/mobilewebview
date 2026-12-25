@@ -298,8 +298,15 @@ public:
     QString m_defaultHttpUserAgent;
     QVariantList m_userScripts;
     QString m_webChannelNamespace = QStringLiteral("qt");
+    QString m_webChannelScriptPath;
     QString m_invokeKey;
+    // Origins that may use the bridge. A list the host gave holds until the host
+    // changes it; without one it is the origin of the page on show, or of the one the
+    // host has asked for.
     QStringList m_allowedOrigins;
+    bool m_hostListsOrigins = false;
+    // The page on show, as it last named itself: by loading or by a message.
+    QUrl m_pageUrl;
     QWebChannel *m_channel = nullptr;
     WebChannelTransport *m_transport = nullptr;
 
@@ -323,9 +330,22 @@ public:
     // the platform reads those.
     bool isLocalPreviewUrl(const QUrl &url) const;
     void updateAllowedOrigins(const QStringList &origins);
-    void appendAllowedOrigin(const QString &origin);
+    void setHostOrigins(const QStringList &origins);
+    /// Without a host list: serves the page at \a url alone. The one before it may still be
+    /// talking.
+    void allowOnlyOriginOf(const QUrl &url);
     void ensureBridgeInstalled();
+    /// Without a host list: who may use the bridge; anyone until the view opens a page.
+    QStringList openedOrigins() const;
+    bool installHostBridge();
     void setupTransport();
+    /// Whether the host's list keeps some pages off the bridge.
+    bool keepsPagesOut() const;
+    bool mayUseBridge(const QString &origin) const;
+    void onPageMessage(const QString &message, const QString &origin, bool isMainFrame);
+    void sendToPage(const QString &json);
+    /// locationOrigin() of the only page a message may reach; empty when any may have it.
+    QString messageRecipient() const;
     void recreateNativeViewForStore();
     void beginClear();
     void endClear();

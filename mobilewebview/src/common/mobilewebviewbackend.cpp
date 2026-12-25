@@ -369,11 +369,11 @@ void MobileWebViewBackendPrivate::setFavicon(const QString &favicon)
 
 void MobileWebViewBackendPrivate::updateUrlState(const QUrl &url)
 {
+    m_pageUrl = url;
+    allowOnlyOriginOf(url);
     if (m_url == url) {
         return;
     }
-    const QString prevOrigin = extractOrigin(m_url);
-    const QString newOrigin = extractOrigin(url);
     m_url = url;
     // Keep the file-load replay pointing at whatever the view actually shows:
     // a navigation to another local file stays a file load (the granted
@@ -389,10 +389,6 @@ void MobileWebViewBackendPrivate::updateUrlState(const QUrl &url)
         }
     }
     emit q_ptr->urlChanged();
-
-    if (!newOrigin.isEmpty() && newOrigin != prevOrigin) {
-        appendAllowedOrigin(newOrigin);
-    }
 }
 
 bool MobileWebViewBackendPrivate::isLocalPreviewUrl(const QUrl &url) const
@@ -402,6 +398,14 @@ bool MobileWebViewBackendPrivate::isLocalPreviewUrl(const QUrl &url) const
 
 void MobileWebViewBackendPrivate::updateAllowedOrigins(const QStringList &origins)
 {
+    if (m_hostListsOrigins) {
+        setHostOrigins(origins);
+        if (m_bridgeInstalled) {
+            installHostBridge();
+        }
+        return;
+    }
+
     QStringList filtered;
     for (const QString &origin : origins) {
         if (!origin.isEmpty() && !filtered.contains(origin)) {
@@ -422,19 +426,27 @@ void MobileWebViewBackendPrivate::updateAllowedOrigins(const QStringList &origin
     updateAllowedOriginsImpl(m_allowedOrigins);
 }
 
-void MobileWebViewBackendPrivate::appendAllowedOrigin(const QString &origin)
+void MobileWebViewBackendPrivate::setHostOrigins(const QStringList &origins)
 {
-    if (origin.isEmpty() || m_allowedOrigins.contains(origin)) {
-        return;
+    m_hostListsOrigins = true;
+    m_allowedOrigins.clear();
+    for (const QString &origin : origins) {
+        m_allowedOrigins += originSpellings(origin);
     }
-
-    m_allowedOrigins.append(origin);
+    m_allowedOrigins.removeDuplicates();
 
     if (m_transport) {
         m_transport->setAllowedOrigins(m_allowedOrigins);
     }
+}
 
-    updateAllowedOriginsImpl(m_allowedOrigins);
+void MobileWebViewBackendPrivate::allowOnlyOriginOf(const QUrl &url)
+{
+    if (m_hostListsOrigins || url.isEmpty()) {
+        return;
+    }
+    const QString origin = extractOrigin(url);
+    updateAllowedOrigins({origin.isEmpty() ? locationOrigin(url) : origin});
 }
 
 void MobileWebViewBackendPrivate::notifySnapshotReady(quint64 requestId, const QImage &image)
@@ -484,14 +496,8 @@ void MobileWebViewBackendPrivate::setupTransport()
     if (m_channel && !m_transport) {
         m_transport = new WebChannelTransport(q_ptr);
         
-        QString origin = extractOrigin(m_url);
-        if (!origin.isEmpty()) {
-            m_transport->setAllowedOrigins({origin});
-        } else {
-            // If no valid URL yet, allow everything temporarily (will be updated on navigation)
-            m_transport->setAllowedOrigins({QStringLiteral("*")});
-        }
-        
+        m_transport->setAllowedOrigins(m_hostListsOrigins ? m_allowedOrigins : openedOrigins());
+
         // Set invokeKey if bridge is already installed
         if (m_bridgeInstalled && !m_invokeKey.isEmpty()) {
             m_transport->setInvokeKey(m_invokeKey);
@@ -500,7 +506,7 @@ void MobileWebViewBackendPrivate::setupTransport()
         // Connect sendMessageRequested -> postMessageToJavaScript
         QObject::connect(m_transport, &WebChannelTransport::sendMessageRequested,
                         q_ptr, [this](const QString &json) {
-            postMessageToJavaScript(json);
+            sendToPage(json);
         });
         
         // Connect webMessageReceived -> transport
@@ -518,19 +524,16 @@ void MobileWebViewBackendPrivate::ensureBridgeInstalled()
         return;
     }
 
-    m_invokeKey = QUuid::createUuid().toString(QUuid::WithoutBraces);
-    
-    QString origin = extractOrigin(m_url);
-    QStringList allowedOrigins;
-    if (!origin.isEmpty()) {
-        allowedOrigins = {origin};
-    } else {
-        allowedOrigins = {QStringLiteral("*")};
+    if (m_hostListsOrigins) {
+        installHostBridge();
+        return;
     }
 
+    m_invokeKey = QUuid::createUuid().toString(QUuid::WithoutBraces);
+
     m_bridgeInstalled = installBridgeImpl(
-        m_webChannelNamespace, 
-        allowedOrigins, 
+        m_webChannelNamespace,
+        openedOrigins(),
         m_invokeKey,
         QString()
     );
@@ -542,6 +545,73 @@ void MobileWebViewBackendPrivate::ensureBridgeInstalled()
     } else {
         qWarning() << "MobileWebViewBackend: Failed to install message bridge";
     }
+}
+
+QStringList MobileWebViewBackendPrivate::openedOrigins() const
+{
+    return m_allowedOrigins.isEmpty() ? QStringList{QStringLiteral("*")} : m_allowedOrigins;
+}
+
+bool MobileWebViewBackendPrivate::installHostBridge()
+{
+    // The native view hears every web page, so that one off the list can still
+    // save what it made; onPageMessage() keeps it from the channel.
+    QStringList heard{QStringLiteral("https://*"), QStringLiteral("http://*")};
+    for (const QString &origin : std::as_const(m_allowedOrigins)) {
+        if (!isOriginAllowed(origin, heard)) {
+            heard.append(origin);
+        }
+    }
+
+    m_bridgeInstalled = installBridgeImpl(m_webChannelNamespace, heard, m_invokeKey,
+                                          m_webChannelScriptPath);
+    if (m_bridgeInstalled && m_transport) {
+        m_transport->setInvokeKey(m_invokeKey);
+    }
+    return m_bridgeInstalled;
+}
+
+bool MobileWebViewBackendPrivate::keepsPagesOut() const
+{
+    return m_hostListsOrigins && !m_allowedOrigins.contains(QLatin1String("*"));
+}
+
+bool MobileWebViewBackendPrivate::mayUseBridge(const QString &origin) const
+{
+    const bool anyPage = m_hostListsOrigins ? !keepsPagesOut() : m_allowedOrigins.isEmpty();
+    return anyPage || isOriginAllowed(origin, m_allowedOrigins);
+}
+
+void MobileWebViewBackendPrivate::onPageMessage(const QString &message, const QString &origin,
+                                                bool isMainFrame)
+{
+    if (MobileWebView::tryHandleInlineDownloadMessage(q_ptr, message)) {
+        return;
+    }
+    m_pageUrl = QUrl(origin);
+    if (!mayUseBridge(origin)) {
+        qWarning() << "MobileWebViewBackend: ignoring a message from an origin off the list:" << origin;
+        return;
+    }
+    emit q_ptr->webMessageReceived(message, origin, isMainFrame);
+}
+
+void MobileWebViewBackendPrivate::sendToPage(const QString &json)
+{
+    const QString origin = extractOrigin(m_pageUrl);
+    if (keepsPagesOut()
+        && !isOriginAllowed(origin.isEmpty() ? locationOrigin(m_pageUrl) : origin, m_allowedOrigins)) {
+        return;
+    }
+    postMessageToJavaScript(json);
+}
+
+QString MobileWebViewBackendPrivate::messageRecipient() const
+{
+    if (!keepsPagesOut()) {
+        return {};
+    }
+    return locationOrigin(m_pageUrl);
 }
 
 void MobileWebViewBackendPrivate::recreateNativeViewForStore()
@@ -788,11 +858,7 @@ void MobileWebViewBackend::setUrl(const QUrl &url)
         d->m_hasLastFileUrl = false;
         emit urlChanged();
 
-        QString origin = extractOrigin(url);
-        if (!origin.isEmpty()) {
-            updateAllowedOrigins({origin});
-        }
-
+        d->allowOnlyOriginOf(url);
         d->ensureBridgeInstalled();
         d->loadUrlImpl(url);
     }
@@ -1255,11 +1321,8 @@ void MobileWebViewBackend::setFavicon(const QString &favicon)
 void MobileWebViewBackend::loadUrl(const QUrl &url)
 {
     Q_D(MobileWebViewBackend);
-    
-    QString origin = extractOrigin(url);
-    if (!origin.isEmpty()) {
-        updateAllowedOrigins({origin});
-    }
+
+    d->allowOnlyOriginOf(url);
 
     d->m_hasLastHtml = false;
     d->m_hasLastFileUrl = false;
@@ -1311,10 +1374,7 @@ void MobileWebViewBackend::loadFileUrl(const QString &fileUrlText, const QString
         readAccessDirUrl = QUrl::fromLocalFile(QFileInfo(fileUrl.toLocalFile()).absolutePath())
                                .toString(QUrl::FullyEncoded);
 
-    QString origin = extractOrigin(fileUrl);
-    if (!origin.isEmpty()) {
-        updateAllowedOrigins({origin});
-    }
+    d->allowOnlyOriginOf(fileUrl);
 
     // Record the file load so a store recreate or native-view rebuild replays it
     // through the file path; a plain loadUrlImpl() replay would blank the tab on
@@ -1336,11 +1396,7 @@ void MobileWebViewBackend::loadHtml(const QString &html, const QUrl &baseUrl)
 {
     Q_D(MobileWebViewBackend);
 
-    const QUrl originSource = baseUrl.isValid() ? baseUrl : d->m_url;
-    QString origin = extractOrigin(originSource);
-    if (!origin.isEmpty()) {
-        updateAllowedOrigins({origin});
-    }
+    d->allowOnlyOriginOf(baseUrl.isValid() ? baseUrl : d->m_url);
 
     d->m_hasLastHtml = true;
     d->m_pendingRestoreState.clear();
@@ -1539,21 +1595,23 @@ bool MobileWebViewBackend::installMessageBridge(const QString &ns,
     
     setWebChannelNamespace(ns);
     d->m_invokeKey = invokeKey;
-    d->m_allowedOrigins = allowedOrigins;
+    d->m_webChannelScriptPath = webChannelScriptPath;
+    d->setHostOrigins(allowedOrigins);
 
-    d->m_bridgeInstalled = d->installBridgeImpl(ns, allowedOrigins, invokeKey, webChannelScriptPath);
-    
-    if (d->m_bridgeInstalled && d->m_transport) {
-        d->m_transport->setInvokeKey(invokeKey);
-    }
-
-    return d->m_bridgeInstalled;
+    return d->installHostBridge();
 }
 
 void MobileWebViewBackend::postMessageToJavaScript(const QString &json)
 {
     Q_D(MobileWebViewBackend);
-    d->postMessageToJavaScript(json);
+    d->sendToPage(json);
+}
+
+void MobileWebViewBackend::receivePageMessage(const QString &message, const QString &origin,
+                                              bool isMainFrame)
+{
+    Q_D(MobileWebViewBackend);
+    d->onPageMessage(message, origin, isMainFrame);
 }
 
 void MobileWebViewBackend::runJavaScript(const QString &script)

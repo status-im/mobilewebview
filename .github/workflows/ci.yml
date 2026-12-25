@@ -37,6 +37,9 @@ jobs:
       - name: Run Java Android unit tests
         run: bash scripts/run_java_android_tests.sh
 
+      - name: Check Android Java against its C++ callers
+        run: bash scripts/run_android_jni_tests.sh
+
       - name: Install build dependencies
         run: |
           sudo apt-get update

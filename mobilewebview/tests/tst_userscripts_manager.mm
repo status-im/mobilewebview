@@ -1,5 +1,6 @@
 #include <QtTest/QtTest>
 
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QVariant>
 
@@ -13,6 +14,8 @@ class UserScriptsManagerTest : public QObject
 
 private slots:
     void installBridgeAndEvaluateAndPost();
+    void messageReachesOnlyItsRecipient_data();
+    void messageReachesOnlyItsRecipient();
     void nullWebViewBranches();
 };
 
@@ -74,6 +77,54 @@ void UserScriptsManagerTest::installBridgeAndEvaluateAndPost()
 
     [webView release];
     [cfg release];
+}
+
+void UserScriptsManagerTest::messageReachesOnlyItsRecipient_data()
+{
+    QTest::addColumn<QString>("page");
+    QTest::addColumn<QString>("recipient");
+    QTest::addColumn<QString>("got");
+
+    const QString page = QStringLiteral("https://listed.example/");
+    const QString madeByIt = QStringLiteral("blob:https://listed.example/9c4a");
+    const QString listed = QStringLiteral("https://listed.example");
+    const QString other = QStringLiteral("https://other.example");
+    QTest::newRow("any page") << page << QString() << QStringLiteral("hello");
+    QTest::newRow("this page") << page << listed << QStringLiteral("hello");
+    QTest::newRow("another page") << page << other << QStringLiteral("nothing");
+    QTest::newRow("a file") << page << QStringLiteral("file://") << QStringLiteral("nothing");
+    QTest::newRow("the page that made this one") << madeByIt << listed << QStringLiteral("hello");
+    QTest::newRow("a page that did not make this one") << madeByIt << other << QStringLiteral("nothing");
+}
+
+void UserScriptsManagerTest::messageReachesOnlyItsRecipient()
+{
+    QFETCH(QString, page);
+    QFETCH(QString, recipient);
+    QFETCH(QString, got);
+
+    WKWebView *webView = [[WKWebView alloc] initWithFrame:CGRectZero];
+    const auto release = qScopeGuard([webView]() { [webView release]; });
+    UserScriptsManager manager(webView, nullptr);
+    QVERIFY(manager.installMessageBridge(QStringLiteral("qt"), {QStringLiteral("*")}, QStringLiteral("key")));
+    const auto shown = [&manager]() {
+        QString value;
+        bool answered = false;
+        manager.evaluateJavaScript(QStringLiteral("document.documentElement.dataset.got"),
+                                   [&](id result, NSError *) {
+            value = QString::fromNSString((NSString *)result);
+            answered = true;
+        });
+        return QTest::qWaitFor([&answered]() { return answered; }) ? value : QString();
+    };
+
+    [webView loadHTMLString:@"<script>const shown = document.documentElement.dataset; shown.got = 'nothing';"
+                             "qt.webChannelTransport.onmessage = event => shown.got = event.data;</script>"
+                    baseURL:[NSURL URLWithString:page.toNSString()]];
+    QTRY_COMPARE_WITH_TIMEOUT(shown(), QStringLiteral("nothing"), 10000);
+
+    manager.postMessageToJavaScript(QStringLiteral("hello"), recipient);
+    QCOMPARE(shown(), got);
 }
 
 void UserScriptsManagerTest::nullWebViewBranches()

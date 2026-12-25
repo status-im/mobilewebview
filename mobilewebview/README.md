@@ -60,10 +60,25 @@ MobileWebViewBackend {
     }
     
     Component.onCompleted: {
-        installMessageBridge("appBridge", ["https://example.com"], "invokeKey")
+        installMessageBridge("appBridge", ["https://example.com"], bridgeKey)
     }
 }
 ```
+
+### Which pages may use the bridge
+
+With a `webChannel` alone, every page the view opens can use the bridge.
+`installMessageBridge(namespace, origins, key)` keeps it for the pages of the listed origins: a page of
+another origin is neither heard nor sent to, wherever the view goes.
+
+- List every origin that needs the bridge, redirect targets included. `"https://*.example.com"` stands for
+  the subdomains, `"*"` for every page.
+- A page of your own needs an origin as well: load it with `loadHtml()` and a base URL. A page opened with
+  `loadFileUrl()` has no origin and is never heard.
+- The frames inside a page have no bridge. A user script reaches them with `runOnSubFrames`:
+  `userScripts: [{ path: "qrc:/script.js", runOnSubFrames: true }]`.
+- The key is a secret between the app and the bridge, and a message without it is not from the bridge. Pass
+  a new random one every run, for example `QUuid::createUuid()` from C++.
 
 ## Building
 

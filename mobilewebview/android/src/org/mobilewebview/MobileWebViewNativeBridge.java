@@ -1,12 +1,13 @@
 package org.mobilewebview;
 
-import android.util.Log;
 import android.webkit.JavascriptInterface;
 
-import java.util.List;
-
+/**
+ * NativeBridge.postMessage() of the pages for a WebView without message listeners. Nothing tells
+ * who speaks here: a message goes under the origin of the page that onPageStarted() named last.
+ */
 final class MobileWebViewNativeBridge {
-    private static final String TAG = "MobileWebView";
+    static final String NAME = "NativeBridge";
 
     private final NativeBridgeHost mHost;
 
@@ -14,38 +15,18 @@ final class MobileWebViewNativeBridge {
         mHost = host;
     }
 
-    /**
-     * Called from JavaScript via NativeBridge.postMessage()
-     */
     @JavascriptInterface
     public void postMessage(String message) {
-        if (mHost.nativePtr() == 0) {
+        if (mHost.nativePtr() == 0 || message == null
+                || MediaPlaybackTracker.forwardReport(message, mHost)) {
             return;
         }
 
         // Runs on the JavaBridge thread, so the origin comes from navigation tracking,
-        // never from the WebView. No origin yet means the message is rejected.
+        // never from the WebView. No origin yet means the message is dropped.
         final String origin = mHost.currentMainFrameOrigin();
-
-        final List<String> allowedOrigins = mHost.allowedOriginsSnapshot();
-        if (!OriginUtils.isOriginAllowed(origin, allowedOrigins)) {
-            Log.w(TAG, "Rejected message from disallowed origin: " + origin);
-            return;
+        if (!origin.isEmpty()) {
+            mHost.onWebMessage(message, origin, false);
         }
-
-        mHost.onWebMessage(message, origin);
-    }
-
-    /**
-     * Called from every document's media_playback_watcher.js when it starts or
-     * stops playing audible media. Carries no page data, so any origin may
-     * report; the worst a page can do is keep its own view alive.
-     */
-    @JavascriptInterface
-    public void mediaPlaybackChanged(String documentId, boolean playing) {
-        if (mHost.nativePtr() == 0 || documentId == null || documentId.isEmpty()) {
-            return;
-        }
-        mHost.onMediaPlaybackChanged(documentId, playing);
     }
 }

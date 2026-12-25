@@ -32,7 +32,6 @@ import android.graphics.Rect;
 
 import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -55,14 +54,13 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
     private final Object mBridgeLock = new Object();
     private String mBridgeNamespace = "qt";
     private String mInvokeKey = "";
-    private final List<String> mAllowedOrigins = new ArrayList<>();
-    private final List<String> mUserScripts = new ArrayList<>();
+    private final List<PageScript> mUserScripts = new ArrayList<>();
     private String mBootstrapPageScript = "";
     private String mBootstrapBridgeScript = "";
     private String mInlineDownloadScript = "";
     private String mMediaPlaybackScript = "";
     private volatile String mCurrentMainFrameOrigin = "";
-    private volatile String mActiveNavigationUrl = "";
+    private boolean mHearsPagesFromTheStart = false;
     private boolean mLoadIssued = false;
 
     // Navigation state
@@ -235,7 +233,6 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
         mWebView.setFocusable(mInteractionEnabled);
         mWebView.setFocusableInTouchMode(mInteractionEnabled);
         WebViewSettingsPolicy.applyReadGrant(mWebView.getSettings(), mPreview.grant());
-        mActiveNavigationUrl = "";
         mBridgeInjector.configureInjectionMode();
         mWebView.setVisibility(RendererRecovery.visibleAfterRevive(mShown) ? View.VISIBLE : View.GONE);
 
@@ -364,45 +361,32 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
             }
         }
 
-        mWebView.addJavascriptInterface(new MobileWebViewNativeBridge(this), "NativeBridge");
+        mHearsPagesFromTheStart = PageMessageListener.install(mWebView, this);
+        if (!mHearsPagesFromTheStart) {
+            mWebView.addJavascriptInterface(new MobileWebViewNativeBridge(this), MobileWebViewNativeBridge.NAME);
+        }
     }
 
     /**
-     * Install WebChannel message bridge with user scripts
+     * Install WebChannel message bridge with user scripts; runOnSubFrames says of each script
+     * whether it runs in the frames inside a page as well.
      */
-    public void installMessageBridge(String namespace, String[] allowedOrigins,
-                                     String invokeKey, String[] userScripts,
+    public void installMessageBridge(String namespace, String invokeKey,
+                                     String[] userScripts, boolean[] runOnSubFrames,
                                      String bootstrapPageScript, String bootstrapBridgeScript,
                                      String inlineDownloadScript, String mediaPlaybackScript) {
         synchronized (mBridgeLock) {
             mBridgeNamespace = namespace != null ? namespace : "";
             mInvokeKey = invokeKey != null ? invokeKey : "";
-            mAllowedOrigins.clear();
-            if (allowedOrigins != null) {
-                mAllowedOrigins.addAll(Arrays.asList(allowedOrigins));
-            }
             mUserScripts.clear();
-            if (userScripts != null) {
-                mUserScripts.addAll(Arrays.asList(userScripts));
+            for (int i = 0; i < userScripts.length; i++) {
+                mUserScripts.add(new PageScript(userScripts[i], runOnSubFrames[i]));
             }
             mBootstrapPageScript = bootstrapPageScript != null ? bootstrapPageScript : "";
             mBootstrapBridgeScript = bootstrapBridgeScript != null ? bootstrapBridgeScript : "";
             mInlineDownloadScript = inlineDownloadScript != null ? inlineDownloadScript : "";
             mMediaPlaybackScript = mediaPlaybackScript != null ? mediaPlaybackScript : "";
             mBridgeInstalled = true;
-        }
-        runOnMainThread(mBridgeInjector::configureInjectionMode);
-    }
-
-    /**
-     * Update allowed origins after bridge installation (for dynamic origin changes during navigation)
-     */
-    public void updateAllowedOrigins(String[] origins) {
-        synchronized (mBridgeLock) {
-            mAllowedOrigins.clear();
-            if (origins != null) {
-                mAllowedOrigins.addAll(Arrays.asList(origins));
-            }
         }
         runOnMainThread(mBridgeInjector::configureInjectionMode);
     }
@@ -552,7 +536,6 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
                 return;
             }
             if (mWebView != null) {
-                mBridgeInjector.markForceReinject();
                 mWebView.reload();
             }
         });
@@ -634,7 +617,6 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
                 return;
             }
             if (mWebView != null) {
-                mBridgeInjector.markForceReinject();
                 mDataClearManager.reloadAndBypassCache(mWebView);
             }
         });
@@ -730,13 +712,15 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
 
     /**
      * Post message to JavaScript WebChannel transport
+     *
+     * @param recipient the only origin whose page may get it; empty for any page
      */
-    public void postMessageToJavaScript(String json) {
+    public void postMessageToJavaScript(String json, String recipient) {
         final String namespace;
         synchronized (mBridgeLock) {
             namespace = mBridgeNamespace;
         }
-        String deliverScript = BridgeScriptBuilder.buildDeliverScript(namespace, json);
+        String deliverScript = BridgeScriptBuilder.buildDeliverScript(namespace, json, recipient);
 
         runOnMainThread(() -> {
             if (mWebView == null) return;
@@ -1088,7 +1072,7 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
                 mWebView.stopLoading();
                 mWebView.loadUrl("about:blank");
                 mWebView.clearHistory();
-                mWebView.removeJavascriptInterface("NativeBridge");
+                mWebView.removeJavascriptInterface(MobileWebViewNativeBridge.NAME);
                 ViewParent parent = mWebView.getParent();
                 if (parent instanceof ViewGroup) {
                     ((ViewGroup) parent).removeView(mWebView);
@@ -1156,14 +1140,14 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
     @Override
     public void onNavigationStarted(String url) {
         final String navUrl = url != null ? url : "";
-        final boolean sameUrlReload = !navUrl.isEmpty() && navUrl.equals(mActiveNavigationUrl);
-        mActiveNavigationUrl = navUrl;
+        mCurrentMainFrameOrigin = OriginUtils.extractOrigin(navUrl);
+        // Before the rest: scripts that cannot start with the page race with the page's own.
+        mBridgeInjector.injectOnce(ScriptInjectionPhase.ON_PAGE_STARTED);
         mRendererRecovery.onUrl(navUrl);
         if (mMediaPlayback.reset()) {
             applyRendererPriority();
             withNativePtr(ptr -> nativeOnMediaPlaybackChanged(ptr, false));
         }
-        mBridgeInjector.resetForNavigation(sameUrlReload);
         withNativePtr(ptr -> nativeOnNavigationStarted(ptr, navUrl));
     }
 
@@ -1182,9 +1166,9 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
     }
 
     @Override
-    public void onNavigationLifecycle(WebView view, String url, boolean warnIfBridgeMissing,
+    public void onNavigationLifecycle(WebView view, boolean warnIfBridgeMissing,
                                       ScriptInjectionPhase injectionPhase) {
-        handleNavigationLifecycle(view, url, warnIfBridgeMissing, injectionPhase);
+        handleNavigationLifecycle(view, warnIfBridgeMissing, injectionPhase);
     }
 
     /**
@@ -1297,20 +1281,10 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
     }
 
     @Override
-    public List<String> allowedOriginsSnapshot() {
-        synchronized (mBridgeLock) {
-            return new ArrayList<>(mAllowedOrigins);
-        }
-    }
-
-    @Override
-    public WebView webView() {
-        return mWebView;
-    }
-
-    @Override
-    public void onWebMessage(String message, String origin) {
-        withNativePtr(ptr -> nativeOnWebMessageReceived(ptr, message, origin, false));
+    public void onWebMessage(String message, String origin, boolean isMainFrame) {
+        // Posted, because some WebViews hand over a message before the onPageStarted() of its page.
+        mMainHandler.post(() -> withNativePtr(ptr -> nativeOnWebMessageReceived(ptr, message,
+                OriginUtils.ofSender(origin, mCurrentMainFrameOrigin), isMainFrame)));
     }
 
     @Override
@@ -1327,6 +1301,11 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
     // --- BridgeInjectorHost ---
 
     @Override
+    public WebView webView() {
+        return mWebView;
+    }
+
+    @Override
     public BridgeState snapshot() {
         synchronized (mBridgeLock) {
             return new BridgeState(
@@ -1335,14 +1314,13 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
                 mBootstrapPageScript,
                 mBootstrapBridgeScript,
                 mInlineDownloadScript,
-                mMediaPlaybackScript,
-                new ArrayList<>(mAllowedOrigins));
+                mMediaPlaybackScript);
         }
     }
 
     @Override
-    public String currentOrigin() {
-        return mCurrentMainFrameOrigin;
+    public boolean hearsPagesFromTheStart() {
+        return mHearsPagesFromTheStart;
     }
 
     private boolean hasNativePtr() {
@@ -1356,28 +1334,11 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
         }
     }
 
-    private void handleNavigationLifecycle(WebView view, String url, boolean warnWhenBridgeMissing,
+    private void handleNavigationLifecycle(WebView view, boolean warnWhenBridgeMissing,
                                            ScriptInjectionPhase injectionPhase) {
-        final String newOrigin = OriginUtils.extractOrigin(url);
-        mCurrentMainFrameOrigin = newOrigin;
         final boolean installed;
         synchronized (mBridgeLock) {
             installed = mBridgeInstalled;
-        }
-
-        // Track redirect targets (e.g. opensea.io -> www.opensea.io) for NativeBridge and
-        // document-start re-registration.
-        if (newOrigin != null && !newOrigin.isEmpty()) {
-            boolean originsExpanded = false;
-            synchronized (mBridgeLock) {
-                if (!OriginUtils.isOriginAllowed(newOrigin, mAllowedOrigins)) {
-                    mAllowedOrigins.add(newOrigin);
-                    originsExpanded = true;
-                }
-            }
-            if (originsExpanded) {
-                mBridgeInjector.configureInjectionMode();
-            }
         }
 
         if (installed) {

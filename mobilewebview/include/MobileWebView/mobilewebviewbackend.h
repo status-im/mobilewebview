@@ -136,6 +136,7 @@ public:
     void setLoadProgress(int progress);
     void setFavicon(const QString &favicon);
     void emitNewWindowRequested(const QUrl &url, bool userInitiated);
+    void receivePageMessage(const QString &message, const QString &origin, bool isMainFrame);
 
     // Platform → common download bridge (Qt thread)
     MobileWebViewDownload *beginDownload(const QUrl &url,
@@ -210,13 +211,20 @@ public slots:
     void downloadUrl(const QUrl &url, const QString &suggestedFileName = QString(),
                      const QString &token = QString());
 
-    // Install WebChannel bridge; must be called BEFORE loadUrl/loadHtml
+    /// Installs the WebChannel bridge for the pages of \a allowedOrigins only: a page of
+    /// another origin is neither heard nor sent to, wherever the view goes from there. List
+    /// every origin that needs the bridge, redirect targets included; "https://*.example.com"
+    /// and "*" are patterns. Without this call every page the view opens has the bridge.
+    /// \a invokeKey is a secret between the host and the bridge, random for every run.
+    /// Call it before the page loads. Before the native view exists it returns false, and
+    /// the bridge is installed together with the view.
     bool installMessageBridge(const QString &ns,
                               const QStringList &allowedOrigins,
                               const QString &invokeKey,
                               const QString &webChannelScriptPath = QString());
 
-    // Post a JSON message to JavaScript via WebChannel transport
+    // Post a JSON message to JavaScript via WebChannel transport; dropped when the page
+    // on show is not of the origins given to installMessageBridge
     void postMessageToJavaScript(const QString &json);
 
     // Execute JavaScript code in the web view
@@ -277,7 +285,11 @@ signals:
     void clearSiteDataCompleted();
     void clearProfileDataCompleted();
 
-    // Emitted when a message is received from JavaScript
+    /// A message from JavaScript: {"invokeKey": <the key of the bridge>, "data": <text>}.
+    /// It comes from a page, never from a frame inside it, and only a page that has the bridge
+    /// knows the key. Without a list of origins it is always the page that url names. An Android
+    /// WebView before version 83 does not tell who speaks: there \a isMainFrame is false, and
+    /// \a origin is that of the page the view began to load last.
     void webMessageReceived(const QString &message, const QString &origin, bool isMainFrame);
     void newWindowRequested(const QUrl &url, bool userInitiated);
 
