@@ -1,5 +1,5 @@
 """The browser of the app on the test dApp of MetaMask: whose wallet a page has got after it was opened, after the
-reload button, and after a reload of a page that was connected.
+reload button, a link and the back button, and after a reload of a page that was connected.
 
 Runs among the end-to-end tests of status-app. The answers come from the debugging port of Qt WebEngine, which is
 asked only once a page has been still for a while.
@@ -28,6 +28,7 @@ RELOAD_BUTTON = {
     "icon.name": "refresh",
     "visible": True,
 }
+BACK_BUTTON = {**RELOAD_BUTTON, "icon.name": "arrow-previous"}
 LOOK = """JSON.stringify({
     owner: !window.ethereum ? "nobody" : window.ethereum.isStatus ? "Status"
         : window.ethereum.isMetaMask ? "MetaMask SDK" : "another",
@@ -107,8 +108,14 @@ def test_wallet_of_the_app(main_screen):
         page = look_when_still(mark)
         note("new tab", page)
         driver.click(RELOAD_BUTTON)
-        note("reload", look_when_still(mark, page["born"]))
-    for what in ("new tab", "reload"):
+        page = look_when_still(mark, page["born"])
+        note("reload", page)
+        ask(mark, f"location.href = '?page=2{mark}'")
+        page = look_when_still(mark, page["born"])
+        note("link within the site", page)
+        driver.click(BACK_BUTTON)
+        note("back", look_when_still(mark, page["born"]))
+    for what in ("new tab", "reload", "link within the site", "back"):
         owners = [page["owner"] for page in seen if page["what"] == what]
         LOG.info("COUNT %s: %d of %d without our wallet", what, len(owners) - owners.count("Status"), len(owners))
 
@@ -120,6 +127,9 @@ def test_wallet_of_the_app(main_screen):
     approve.wait_until_appears(30_000)
     save_failure_screenshot(RESULTS / "1-the-app-asks.png")
     approve.wait_until_enabled(30_000)
+    approve.click()
+    # The same button closes the window that says that the dApp is connected.
+    assert driver.wait_until(lambda: approve.text == "Close", 30_000)
     approve.click()
     time.sleep(5)
     page = look("#story")
