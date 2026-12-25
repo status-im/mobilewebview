@@ -29,6 +29,7 @@
 #include <QQuickWindow>
 #include <memory>
 #include <mutex>
+#include <tuple>
 
 namespace {
 bool isContentUri(const QUrl &url)
@@ -378,14 +379,15 @@ void MobileWebViewBackendPrivate::updateUrlState(const QUrl &url)
     m_url = url;
     // Keep the file-load replay pointing at whatever the view actually shows:
     // a navigation to another local file stays a file load (the granted
-    // directory still covers it), and so does the way back to one, now under the
-    // grant given last; leaving file:// drops the recorded load so a later
-    // recreate replays the live URL instead of the stale file.
+    // directory still covers it), and so does the way back to one the host has
+    // opened, under its own grant; leaving file:// drops the recorded load so a
+    // later recreate replays the live URL instead of the stale file.
     // A fragment change keeps the recorded URL, spelled as the host named it.
     m_hasLastFileUrl = isLocalPreviewUrl(url) && !m_lastFileUrl.isEmpty();
-    if (m_hasLastFileUrl
-        && QUrl(m_lastFileUrl).adjusted(QUrl::RemoveFragment) != url.adjusted(QUrl::RemoveFragment)) {
-        m_lastFileUrl = url.toString(QUrl::FullyEncoded);
+    const QUrl file = url.adjusted(QUrl::RemoveFragment);
+    if (m_hasLastFileUrl && QUrl(m_lastFileUrl).adjusted(QUrl::RemoveFragment) != file) {
+        std::tie(m_lastFileUrl, m_lastFileReadAccessUrl) =
+            m_fileLoads.value(file, {url.toString(QUrl::FullyEncoded), m_lastFileReadAccessUrl});
     }
     emit q_ptr->urlChanged();
 }
@@ -1408,6 +1410,7 @@ void MobileWebViewBackend::loadFileUrl(const QString &fileUrlText, const QString
     d->m_pendingRestoreState.clear();
     d->m_lastFileUrl = fileUrlText;
     d->m_lastFileReadAccessUrl = readAccessDirUrl;
+    d->m_fileLoads.insert(fileUrl.adjusted(QUrl::RemoveFragment), {fileUrlText, readAccessDirUrl});
     if (d->m_url != fileUrl) {
         d->m_url = fileUrl;
         emit urlChanged();
