@@ -2,8 +2,10 @@
 
 assemble.py webengine <ui/app/AppLayouts/Browser of status-app> <new folder>
 assemble.py mobilewebview <ui/app/AppLayouts/Browser of status-app> <clone of mobilewebview: its test-app becomes the stand>
+ROUNDS in the environment: how many times each kind of visit takes its turn.
 """
 
+import os
 import shutil
 import sys
 from pathlib import Path
@@ -17,6 +19,11 @@ for name in ("Plan.js", "probe.js"):
     shutil.copy(HERE / name, folder)
 shutil.copy(HERE / "Stand.qml", folder / ("Stand.qml" if engine == "webengine" else "main.qml"))
 shutil.copy(HERE / engine / "Engine.qml", folder)
+if rounds := os.environ.get("ROUNDS"):
+    plan = folder / "Plan.js"
+    text = plan.read_text(encoding="utf-8")
+    assert text.count("const ROUNDS = 20\n") == 1
+    plan.write_text(text.replace("const ROUNDS = 20\n", f"const ROUNDS = {rounds}\n"), encoding="utf-8", newline="\n")
 # BrowserConfig.qml needs the rest of status-app. The stand has its list of scripts.
 shutil.copytree(browser / "provider", folder / "provider", ignore=shutil.ignore_patterns("BrowserConfig.qml"))
 (folder / "adapters").mkdir()

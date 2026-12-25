@@ -53,7 +53,7 @@ Window {
             connector.approved = false
         since = Date.now()
         const address = sites[visit.site] + (visit.how === "link" ? "?page=" + number : "")
-            + "#visit=" + number + "&late=" + visit.late + "&pause=" + visit.pause
+            + "#visit=" + number + "&late=" + visit.late + "&pause=" + visit.pause + "&frame=" + visit.frame
         if (visit.how === "reload") {
             tab.view.reload()
         } else if (visit.how === "back") {
@@ -80,7 +80,7 @@ Window {
         const isNew = !!seen.born && seen.born !== before
         // After the answer of the app, its script tries for 1.5 s to get onto window.ethereum.
         const settled = isNew && !!seen.load && !!seen.answered
-            && seen.now - Math.max(seen.load, seen.answered) > 2500
+            && seen.now - Math.max(seen.load, seen.answered) > 2500 && (!visit.frame || !!seen.frame)
         if (!settled && Date.now() - since < 45000)
             return
         watch.stop()

@@ -16,7 +16,9 @@ env:
   QT_VERSION: "6.12.1"
   AQT_SOURCE: git+https://github.com/miurahr/aqtinstall@4c759852b1108cc801d8e24979136b895b5155d4
   QT_MODULES: qthttpserver qtwebchannel qtwebsockets
-  STATUS_APP: 3c5ff72175df6986b01996fa3c4e0874539a8fda
+  # The scripts of status-app before the repair of its issue 23845 and after it.
+  BEFORE: 3c5ff72175df6986b01996fa3c4e0874539a8fda
+  AFTER: 8169872099e61bfac3e9069c02543386bedb4031
 
 defaults:
   run:
@@ -24,7 +26,7 @@ defaults:
 
 jobs:
   webengine:
-    name: Qt WebEngine (${{ matrix.os }})
+    name: Qt WebEngine (${{ matrix.os }}), ${{ matrix.scripts }}
     strategy:
       fail-fast: false
       matrix:
@@ -32,12 +34,19 @@ jobs:
           - os: ubuntu-24.04
             arch: linux_gcc_64
             program: build/WalletStand
+            scripts: before
+          - os: ubuntu-24.04
+            arch: linux_gcc_64
+            program: build/WalletStand
+            scripts: after
           - os: macos-latest
             arch: clang_64
             program: build/WalletStand
+            scripts: after
           - os: windows-latest
             arch: win64_msvc2022_64
             program: build/Release/WalletStand.exe
+            scripts: after
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     steps:
@@ -48,7 +57,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: status-im/status-app
-          ref: ${{ env.STATUS_APP }}
+          ref: ${{ matrix.scripts == 'before' && env.BEFORE || env.AFTER }}
           path: status-app
           sparse-checkout: ui/app/AppLayouts/Browser
           submodules: false
@@ -61,6 +70,8 @@ jobs:
           modules: qtwebchannel qtpositioning qtserialport qtwebengine@6.140.0
           cache: true
       - name: Build
+        env:
+          ROUNDS: ${{ matrix.scripts == 'before' && '4' || '20' }}
         run: |
           python trial/trials/status-wallet/assemble.py webengine status-app/ui/app/AppLayouts/Browser stand
           cmake -S trial/trials/status-wallet/webengine -B build -DCMAKE_BUILD_TYPE=Release
@@ -82,18 +93,19 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: webengine-${{ matrix.os }}
+          name: webengine-${{ matrix.os }}-${{ matrix.scripts }}
           path: results
 
   ios:
-    name: iOS, MobileWebView ${{ matrix.library.name }}
+    name: iOS, MobileWebView ${{ matrix.library }}, ${{ matrix.scripts }}
     strategy:
       fail-fast: false
       matrix:
-        library:
+        include:
           # The commit that this status-app is built with, and the one that is to follow.
-          - { name: pinned, commit: f9c6b692c3b1e65e503703389f39af5d88dfabc5 }
-          - { name: next, commit: 310452398514973c5742b8d3b444fb7e6ea56608 }
+          - { library: pinned, commit: f9c6b692c3b1e65e503703389f39af5d88dfabc5, scripts: before }
+          - { library: pinned, commit: f9c6b692c3b1e65e503703389f39af5d88dfabc5, scripts: after }
+          - { library: next, commit: 310452398514973c5742b8d3b444fb7e6ea56608, scripts: after }
     runs-on: macos-latest
     timeout-minutes: 90
     steps:
@@ -103,16 +115,18 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: status-im/status-app
-          ref: ${{ env.STATUS_APP }}
+          ref: ${{ matrix.scripts == 'before' && env.BEFORE || env.AFTER }}
           path: status-app
           sparse-checkout: ui/app/AppLayouts/Browser
           submodules: false
       - uses: actions/checkout@v4
         with:
-          ref: ${{ matrix.library.commit }}
+          ref: ${{ matrix.commit }}
           path: code
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: python3 trial/trials/status-wallet/assemble.py mobilewebview status-app/ui/app/AppLayouts/Browser code
+        env:
+          ROUNDS: ${{ matrix.scripts == 'before' && '4' || '20' }}
       - name: Install Qt
         run: |
           uvx --from "$AQT_SOURCE" aqt install-qt mac desktop $QT_VERSION clang_64 -m $QT_MODULES -O "$HOME/Qt"
@@ -142,20 +156,21 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ios-${{ matrix.library.name }}
+          name: ios-${{ matrix.library }}-${{ matrix.scripts }}
           path: |
             results
             code/build.log
 
   android:
-    name: Android, MobileWebView ${{ matrix.library.name }}
+    name: Android, MobileWebView ${{ matrix.library }}, ${{ matrix.scripts }}
     strategy:
       fail-fast: false
       matrix:
-        library:
+        include:
           # The commit that this status-app is built with, and the one that is to follow.
-          - { name: pinned, commit: f9c6b692c3b1e65e503703389f39af5d88dfabc5 }
-          - { name: next, commit: 310452398514973c5742b8d3b444fb7e6ea56608 }
+          - { library: pinned, commit: f9c6b692c3b1e65e503703389f39af5d88dfabc5, scripts: before }
+          - { library: pinned, commit: f9c6b692c3b1e65e503703389f39af5d88dfabc5, scripts: after }
+          - { library: next, commit: 310452398514973c5742b8d3b444fb7e6ea56608, scripts: after }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -165,16 +180,18 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: status-im/status-app
-          ref: ${{ env.STATUS_APP }}
+          ref: ${{ matrix.scripts == 'before' && env.BEFORE || env.AFTER }}
           path: status-app
           sparse-checkout: ui/app/AppLayouts/Browser
           submodules: false
       - uses: actions/checkout@v4
         with:
-          ref: ${{ matrix.library.commit }}
+          ref: ${{ matrix.commit }}
           path: code
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: python3 trial/trials/status-wallet/assemble.py mobilewebview status-app/ui/app/AppLayouts/Browser code
+        env:
+          ROUNDS: ${{ matrix.scripts == 'before' && '4' || '20' }}
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -218,7 +235,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: android-${{ matrix.library.name }}
+          name: android-${{ matrix.library }}-${{ matrix.scripts }}
           path: |
             results
             code/build.log

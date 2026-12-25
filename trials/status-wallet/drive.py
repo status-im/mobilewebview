@@ -61,7 +61,8 @@ kinds = defaultdict(list)
 for visit in visits:
     kinds[visit["visit"]].append(visit)
 print(f"\n{'visits':32} {'all':>4} {'lost':>5} {'as Status':>9} {'late for parsed':>15} {'for load':>8} "
-      f"{'unfinished':>10} | medians in ms: {'answer':>7} {'SDK':>6} {'parsed':>7} {'load':>6}")
+      f"{'unfinished':>10} {'1st request':>11} | medians in ms: {'answer':>7} {'SDK':>6} {'parsed':>7} {'load':>6} "
+      f"{'asked':>6} {'got':>6}")
 for name, kind in kinds.items():
     pages = [visit["seen"] for visit in kind if visit["seen"]]
     # The page has got the wallet of the dApp itself, and no longer gets ours.
@@ -72,17 +73,29 @@ for name, kind in kinds.items():
     at_parsed = [page for page in pages if page.get("ownerAtParsed") != "Status"]
     at_load = [page for page in pages if page.get("ownerAtLoad") != "Status"]
     unfinished = [visit for visit in kind if not visit["seen"] or "answered" not in visit["seen"]]
+    # Our wallet was there, and the request made at that moment got its answer.
+    early = [page["early"] for page in pages if "early" in page]
+    good = [one for one in early if one.get("result") == "0x1"]
 
     def middle(values: list) -> str:
         return str(round(median(values))) if values else "-"
 
     print(f"{name:32} {len(kind):4} {len(lost):5} {len(renamed):9} {len(at_parsed):15} {len(at_load):8} "
-          f"{len(unfinished):10} | {'':15}"
+          f"{len(unfinished):10} {f'{len(good)}/{len(early)}':>11} | {'':15}"
           f"{middle([page['answered'] for page in pages if 'answered' in page]):>7} "
           f"{middle([at for page in pages for at, whose in page['owners'] if whose == 'MetaMask SDK']):>6} "
           f"{middle([page['parsed'] for page in pages if 'parsed' in page]):>7} "
-          f"{middle([page['load'] for page in pages if 'load' in page]):>6}")
+          f"{middle([page['load'] for page in pages if 'load' in page]):>6} "
+          f"{middle([one['asked'] for one in early]):>6} {middle([one['got'] for one in good]):>6}")
 print()
+for visit in visits:
+    page = visit["seen"] or {}
+    if "frame" in page:
+        print(visit["number"], "in a frame:", json.dumps(page["frame"]))
+    if visit["visit"] == "link to another site" or page.get("early", {}).get("result", "0x1") != "0x1" \
+            or "error" in page.get("early", {}):
+        print(visit["number"], visit["visit"], "|", json.dumps(
+            {key: page.get(key) for key in ("owner", "answered", "load", "now", "early", "announced", "accounts")}))
 for visit in visits:
     if visit["pressed"]:
         page = visit["seen"]
