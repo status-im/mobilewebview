@@ -56,9 +56,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [29, 30, 35, 36]
+        api: [29]
+        again: [1, 2]
         code: [of 42, of 44, next]
-    name: Android ${{ matrix.api }}, code ${{ matrix.code }}
+    name: Android ${{ matrix.api }}, code ${{ matrix.code }}, ${{ matrix.again }}
     env:
       ROOT: ${{ matrix.code != 'next' && 'base' || '.' }}
     runs-on: ubuntu-24.04

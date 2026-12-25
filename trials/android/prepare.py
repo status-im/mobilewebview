@@ -108,7 +108,8 @@ static int run(QObject &test, const QStringList &functions = {})
 {
     const QString path = QDir(QDir::tempPath()).filePath(QStringLiteral("live.txt"));
     const int failed = QTest::qExec(&test, QStringList{QStringLiteral("live"), QStringLiteral("-o"),
-                                                       path + QStringLiteral(",txt")} + functions);
+                                                       path + QStringLiteral(",txt"),
+                                                       QStringLiteral("-maxwarnings"), QStringLiteral("0")} + functions);
     QFile log(path);
     QByteArray before;
     if (log.open(QIODevice::ReadOnly))
