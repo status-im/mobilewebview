@@ -45,14 +45,14 @@ LOOK = """JSON.stringify({
 })"""
 
 
-def ask(mark, script):
-    """The value of a script in the page whose address ends with the mark."""
+def ask(mark, script, as_person=False):
+    """The value of a script in the page whose address ends with the mark, run as a press of a person if asked."""
     address = f"http://127.0.0.1:{os.environ['QTWEBENGINE_REMOTE_DEBUGGING']}/json/list"
     with urllib.request.urlopen(address, timeout=10) as answer:
         pages = json.load(answer)
     page = next(page for page in pages if page["type"] == "page" and page["url"].endswith(mark))
     with connect(page["webSocketDebuggerUrl"], open_timeout=10, max_size=None) as port:
-        question = {"expression": script, "returnByValue": True}
+        question = {"expression": script, "returnByValue": True, "userGesture": as_person}
         port.send(json.dumps({"id": 1, "method": "Runtime.evaluate", "params": question}))
         while True:
             said = json.loads(port.recv(timeout=20))
@@ -86,9 +86,9 @@ def connect_with_status(mark):
             .find((one) => one.textContent === "Use Status");
         button?.click();
         return Boolean(button);
-    })()""")
+    })()""", as_person=True)
     time.sleep(3)
-    ask(mark, "document.getElementById('connectButton').click()")
+    ask(mark, "document.getElementById('connectButton').click()", as_person=True)
     return found
 
 
@@ -110,7 +110,7 @@ def test_wallet_of_the_app(main_screen):
         driver.click(RELOAD_BUTTON)
         page = look_when_still(mark, page["born"])
         note("reload", page)
-        ask(mark, f"location.href = '?page=2{mark}'")
+        ask(mark, f"location.href = '?page=2{mark}'", as_person=True)
         page = look_when_still(mark, page["born"])
         note("link within the site", page)
         driver.click(BACK_BUTTON)
