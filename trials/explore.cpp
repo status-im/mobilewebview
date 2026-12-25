@@ -18,111 +18,83 @@ static void mark(const QString &text) { qInfo().noquote() << "SAYS CASE" << text
 static bool keepBusy() { return false; }
 #endif
 
-// Each page calls once when it starts, goes to the other site 10 ms later, 40 times in a row, and the
-// last one stays. How many of the 41 are heard?
-void CLASS::whatWhenPagesGoToAnotherSite()
+// The host waits for a page, and the page on show goes to another one by itself. WebView then drops
+// one of the two loads, and the next page never opens.
+void CLASS::whatWhenThePageAsksAsWell()
 {
-    for (const bool busy : {false, true}) {
-        QStringList heard;
-        for (int round = 0; round < (busy ? 10 : 25); ++round) {
-            OriginServer first;
-            OriginServer second(QStringLiteral("localhost"));
-            QQuickWindow window;
-            MobileWebViewBackend backend;
-            attachToWindow(backend, window);
-            int pages = 0;
-            connect(&backend, &MobileWebViewBackend::webMessageReceived, &backend, [&](const QString &message) {
-                const QJsonObject envelope = QJsonDocument::fromJson(message.toUtf8()).object();
-                if (envelope.value(QStringLiteral("data")).toString() == QLatin1String("1"))
-                    ++pages;
-            });
-            QTimer work;
-            connect(&work, &QTimer::timeout, &backend, []() { keepBusy(); });
-            if (busy)
-                work.start(45);
-            mark(QStringLiteral("40 hops%1").arg(busy ? QStringLiteral(", the app is busy") : QString()));
-            backend.loadUrl(QUrl(first.origin() + QStringLiteral("/hop?40,") + second.origin()));
-            const bool arrived = waitFor([&]() { return backend.url().toString().contains(QStringLiteral("/hop?0,")); }, 60000);
-            work.stop();
-            waitFor([]() { return false; }, 700);
-            heard += arrived ? QString::number(pages) : QString::number(pages) + QStringLiteral(" (stuck at %1)").arg(backend.url().toString());
-        }
-        int all = 0;
-        for (const QString &one : std::as_const(heard))
-            all += one == QLatin1String("41");
-        tell(QStringLiteral("%1 of %2 rounds of 41 pages are heard in full%3: %4").arg(all).arg(heard.count())
-                 .arg(busy ? QStringLiteral(" while the app is busy") : QString(), heard.join(QLatin1Char(' '))));
-        if (!keepBusy())
-            break;
-    }
-}
-
-// Does the app get a result of a script it has not asked for?
-void CLASS::whatIsToldOfAJavascriptUrl()
-{
-    OriginServer site;
-    QQuickWindow window;
-    MobileWebViewBackend backend;
-    attachToWindow(backend, window);
-    backend.loadUrl(site.url());
-    QVERIFY(waitFor([&]() { return callsMade(backend) > 1; }));
-    QSignalSpy results(&backend, &MobileWebViewBackend::javaScriptResult);
-    backend.loadUrl(QUrl(QStringLiteral("javascript:document.documentElement.dataset.ran=7")));
-    waitFor([]() { return false; }, 1500);
-    QStringList told;
-    for (const QList<QVariant> &result : results)
-        told += result.at(0).toString();
-    tell(QStringLiteral("a javascript: URL: %1 results [%2], the script has run: %3").arg(results.count()).arg(told.join(QLatin1String(", ")),
-             runJs(backend, QStringLiteral("document.documentElement.dataset.ran || 'no'"))));
-}
-
-// A page changes its address by itself. Does url follow, and where does it go when the next load is stopped at once?
-void CLASS::whatOfAPageThatMoves()
-{
-    for (const char *move : {"history.pushState({}, '', '/moved')", "history.replaceState({}, '', '/moved')", "location.hash = 'part'"}) {
-        OriginServer site;
-        OriginServer other(QStringLiteral("localhost"));
+    constexpr int rounds = 60;
+    int followed = 0, back = 0;
+    for (int round = 1; round <= rounds; ++round) {
+        OriginServer first;
+        OriginServer second(QStringLiteral("localhost"));
+        OriginServer third;
         QQuickWindow window;
         MobileWebViewBackend backend;
         attachToWindow(backend, window);
         Host app(backend);
-        backend.loadUrl(site.url());
-        QVERIFY2(app.servesPage(1), qPrintable(app.state()));
-        mark(QLatin1String(move));
-        runJs(backend, QLatin1String(move) + QStringLiteral("; 1"));
-        waitFor([]() { return false; }, 1500);
-        const QString at = runJs(backend, QStringLiteral("location.href")), url = backend.url().toString();
         app.mayMissCalls = true;
-        backend.loadUrl(QUrl(other.origin() + QStringLiteral("/never")));
-        backend.stop();
-        waitFor([]() { return false; }, 1000);
-        const QString stopped = backend.url().toString();
-        const bool heard = app.servesPage(1);
-        tell(QStringLiteral("%1: the page is at %2, url %3; after a load that is stopped at once url %4, the page is %5")
-                 .arg(QLatin1String(move), at, url, stopped, heard ? QStringLiteral("heard") : QStringLiteral("NOT heard: ") + app.state()));
+        mark(QStringLiteral("asks as well %1").arg(round));
+        backend.loadUrl(first.url());
+        if (!app.servesPage(1)) {
+            tell(QStringLiteral("asks as well %1: the first page is not heard: %2").arg(QString::number(round), app.state()));
+            continue;
+        }
+        backend.loadUrl(QUrl(second.origin() + QStringLiteral("/never")));
+        if (!waitFor([&]() { return second.requests > 0; })) {
+            tell(QStringLiteral("asks as well %1: the app's page is not asked for").arg(round));
+            continue;
+        }
+        runJs(backend, QStringLiteral("location.href = '%1/never'").arg(third.origin()));
+        if (!waitFor([&]() { return third.requests > 0; }, 700))
+            continue;
+        ++followed;
+        if (waitFor([&]() { return backend.url() == first.url(); }, 4000)) {
+            ++back;
+            continue;
+        }
+        const QString stuck = backend.url().toString();
+        third.answerTheRest();
+        const bool then = waitFor([&]() { return backend.url() == first.url(); }, 3000);
+        tell(QStringLiteral("asks as well %1: url stays at %2, the page is at %3; once the page's own load has ended without a page url is %4")
+                 .arg(QString::number(round), stuck == second.origin() + QStringLiteral("/never") ? QStringLiteral("the app's page") : stuck,
+                      runJs(backend, QStringLiteral("location.href")), then ? QStringLiteral("back") : backend.url().toString()));
     }
+    tell(QStringLiteral("the page asks as well: WebView has followed the page in %1 of %2 rounds, url went back in %3 of them")
+             .arg(followed).arg(rounds).arg(back));
 }
 
-// A page goes by itself to a site nobody answers at, and the user goes back.
-void CLASS::whatOfALinkThatFails()
+// The host asks for the next page as soon as one has loaded.
+void CLASS::whatWhenTheHostGoesOnAtOnce()
 {
-    OriginServer site;
-    QTcpServer nobody;
-    nobody.listen(QHostAddress::LocalHost);
-    const QString gone = QStringLiteral("http://127.0.0.1:%1/gone").arg(nobody.serverPort());
-    nobody.close();
-    QQuickWindow window;
-    MobileWebViewBackend backend;
-    attachToWindow(backend, window);
-    Host app(backend);
-    backend.loadUrl(site.url());
-    QVERIFY2(app.servesPage(1), qPrintable(app.state()));
-    mark(QStringLiteral("a link that fails"));
-    runJs(backend, QStringLiteral("location.href = '%1'").arg(gone));
-    waitFor([]() { return false; }, 2500);
-    const QString failed = backend.url().toString(), at = runJs(backend, QStringLiteral("location.href"));
-    backend.goBack();
-    waitFor([]() { return false; }, 1500);
-    tell(QStringLiteral("a link to %1 that fails: url %2, the page is at %3; after going back url %4, %5")
-             .arg(gone, failed, at, backend.url().toString(), app.state()));
+    constexpr int rounds = 100;
+    int asked = 0;
+    for (int round = 1; round <= rounds; ++round) {
+        OriginServer first;
+        OriginServer second(QStringLiteral("localhost"));
+        QQuickWindow window;
+        MobileWebViewBackend backend;
+        attachToWindow(backend, window);
+        int loads = 0, connections = 0;
+        connect(&second, &QTcpServer::newConnection, &backend, [&]() { ++connections; });
+        const QUrl next(second.origin() + QStringLiteral("/never"));
+        connect(&backend, &MobileWebViewBackend::loadedChanged, &backend, [&]() {
+            if (backend.loaded()) {
+                ++loads;
+                backend.loadUrl(next);
+            }
+        });
+        mark(QStringLiteral("goes on at once %1").arg(round));
+        backend.loadUrl(first.url());
+        if (waitFor([&]() { return second.requests > 0; }, 5000)) {
+            ++asked;
+            continue;
+        }
+        const QString before = QStringLiteral("loads %1, connections %2, loading %3, url %4").arg(loads).arg(connections)
+                                   .arg(backend.loading()).arg(backend.url() == next ? QStringLiteral("the next page") : backend.url().toString());
+        const bool late = waitFor([&]() { return second.requests > 0; }, 10000);
+        tell(QStringLiteral("goes on at once %1: not asked for in 5 s, %2; the page is at %3, %4")
+                 .arg(QString::number(round), before, runJs(backend, QStringLiteral("location.href")),
+                      late ? QStringLiteral("asked for in 10 s more") : QStringLiteral("nor in 10 s more")));
+    }
+    tell(QStringLiteral("the app goes on at once: the next page is asked for in %1 of %2 rounds").arg(asked).arg(rounds));
 }

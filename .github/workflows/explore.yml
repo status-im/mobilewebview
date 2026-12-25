@@ -57,7 +57,7 @@ jobs:
       fail-fast: false
       matrix:
         api: [29, 30, 35, 36]
-        code: [of 42, next]
+        code: [of 42, of 44, next]
     name: Android ${{ matrix.api }}, code ${{ matrix.code }}
     env:
       ROOT: ${{ matrix.code != 'next' && 'base' || '.' }}
