@@ -26,6 +26,7 @@ defaults:
 
 jobs:
   webengine:
+    if: false
     name: Qt WebEngine (${{ matrix.os }}), ${{ matrix.scripts }}
     strategy:
       fail-fast: false
@@ -93,6 +94,7 @@ jobs:
           path: results
 
   ios:
+    if: false
     name: iOS, MobileWebView ${{ matrix.library }}, ${{ matrix.scripts }}
     strategy:
       fail-fast: false
@@ -165,7 +167,7 @@ jobs:
           # The commit that this status-app is built with, and the one that is to follow.
           - { library: pinned, commit: f9c6b692c3b1e65e503703389f39af5d88dfabc5, scripts: before }
           - { library: pinned, commit: f9c6b692c3b1e65e503703389f39af5d88dfabc5, scripts: after }
-          - { library: next, commit: 310452398514973c5742b8d3b444fb7e6ea56608, scripts: after }
+          - { library: pinned, commit: f9c6b692c3b1e65e503703389f39af5d88dfabc5, scripts: candidate }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -183,10 +185,13 @@ jobs:
         with:
           ref: ${{ matrix.commit }}
           path: code
+      - if: matrix.scripts == 'candidate'
+        run: git -C status-app apply --verbose "$PWD/trial/trials/status-wallet/candidate.patch"
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: python3 trial/trials/status-wallet/assemble.py mobilewebview status-app/ui/app/AppLayouts/Browser code
         env:
-          ROUNDS: 10
+          ROUNDS: 40
+          ONLY: light page
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

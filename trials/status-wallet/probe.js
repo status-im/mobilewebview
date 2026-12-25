@@ -7,14 +7,20 @@
 // #assign=1: puts a wallet of its own into window.ethereum as strict code does, and says what came of it.
 (() => {
     // The library may run the scripts of a page twice.
-    if (window.top !== window || window.standProbe)
+    if (window.top !== window)
         return;
-    window.standProbe = true;
+    if (window.standProbe) {
+        window.standProbe.ranAgain = [...(window.standProbe.ranAgain ?? []), Math.round(performance.now())];
+        return;
+    }
     const wanted = new URLSearchParams(location.hash.slice(1));
     const late = Number(wanted.get("late"));
     const pause = Number(wanted.get("pause"));
     const now = () => Math.round(performance.now());
     const seen = { hash: location.hash, born: performance.timeOrigin, start: now(), owners: [], announced: [] };
+    window.standProbe = seen;
+    if (document.readyState === "complete")
+        seen.load = seen.start;
     const whose = (provider) =>
         !provider ? "nobody" : provider.isStatus ? "Status" : provider.isMetaMask ? "MetaMask SDK" : "another";
     const tell = () => {
@@ -45,6 +51,12 @@
             (result) => Object.assign(early, { got: now(), result }),
             (error) => Object.assign(early, { got: now(), error })).then(tell);
     };
+    setTimeout(() => {
+        const later = seen.later = { asked: now(), owner: whose(window.ethereum) };
+        window.ethereum?.request({ method: "eth_chainId" }).then(
+            (result) => Object.assign(later, { got: now(), result }),
+            (error) => Object.assign(later, { got: now(), error })).then(tell);
+    }, 1500);
     // Both wallets send this once they are on window.ethereum.
     window.addEventListener("ethereum#initialized", () => {
         seen.owners.push([now(), whose(window.ethereum)]);

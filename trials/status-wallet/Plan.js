@@ -1,6 +1,7 @@
 .pragma library
 
 const ROUNDS = 20
+const ONLY = ""
 
 // The kinds of visits take turns, so that a slow minute of the machine hits them all.
 function visits(canPause) {
@@ -31,5 +32,5 @@ function visits(canPause) {
         add("new tab, connect", { press: true })
         add("then reload, connect again", { how: "reload", keep: true, press: true })
     }
-    return plan
+    return plan.filter(({ name }) => name.startsWith(ONLY))
 }

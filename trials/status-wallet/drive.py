@@ -102,6 +102,21 @@ for visit in visits:
             or "error" in page.get("early", {}):
         print(visit["number"], visit["visit"], "|", json.dumps(
             {key: page.get(key) for key in ("owner", "answered", "load", "now", "early", "announced", "accounts")}))
+print()
+for name, kind in kinds.items():
+    pages = [visit for visit in kind if visit["seen"]]
+    for title, some in (("ran once", [v for v in pages if "ranAgain" not in v["seen"]]),
+                        ("ran again", [v for v in pages if "ranAgain" in v["seen"]])):
+        first = sum(v["seen"].get("early", {}).get("result") == "0x1" for v in some)
+        later = sum(v["seen"].get("later", {}).get("result") == "0x1" for v in some)
+        twice = sum(v["askedTwice"] > 0 for v in some)
+        print(f"{name:32} scripts {title:9} {len(some):4} | answered: first request {first}, later request {later} "
+              f"| a request came twice {twice}")
+for visit in visits:
+    page = visit["seen"] or {}
+    if "ranAgain" in page:
+        print(visit["number"], "ran again:", json.dumps(
+            {key: page.get(key) for key in ("start", "answered", "ranAgain", "early", "later")}), "twice", visit["askedTwice"])
 for visit in visits:
     if visit["pressed"]:
         page = visit["seen"]

@@ -2,7 +2,7 @@
 
 assemble.py webengine <ui/app/AppLayouts/Browser of status-app> <new folder>
 assemble.py mobilewebview <ui/app/AppLayouts/Browser of status-app> <clone of mobilewebview: its test-app becomes the stand>
-ROUNDS in the environment: how many times each kind of visit takes its turn.
+ROUNDS in the environment: how many times each kind of visit takes its turn. ONLY: how the names of the kinds begin.
 """
 
 import os
@@ -17,6 +17,11 @@ folder = target if engine == "webengine" else target / "test-app/qml"
 folder.mkdir(parents=True, exist_ok=True)
 for name in ("Plan.js", "probe.js"):
     shutil.copy(HERE / name, folder)
+if only := os.environ.get("ONLY"):
+    plan = folder / "Plan.js"
+    text = plan.read_text(encoding="utf-8")
+    assert text.count('const ONLY = ""\n') == 1
+    plan.write_text(text.replace('const ONLY = ""\n', f'const ONLY = "{only}"\n'), encoding="utf-8", newline="\n")
 shutil.copy(HERE / "Stand.qml", folder / ("Stand.qml" if engine == "webengine" else "main.qml"))
 shutil.copy(HERE / engine / "Engine.qml", folder)
 if rounds := os.environ.get("ROUNDS"):
