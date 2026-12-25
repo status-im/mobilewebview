@@ -1,0 +1,33 @@
+From 6cb64812299d787b14e087131d8f740fa017d326 Mon Sep 17 00:00:00 2001
+From: Andrey Bocharnikov <andrey.bocharnikov@gmail.com>
+Date: Fri, 25 Dec 2026 22:06:59 +0400
+Subject: [PATCH] test(e2e): pick our wallet from the list of the test dApp
+
+The dApp takes a wallet when its page has loaded. If ours comes a moment later,
+it takes one of its own, shows a QR code and never asks us. On macOS that was
+about one visit in nine. Ours is on its list either way (EIP-6963), so the
+scenario picks it there, as a person does.
+---
+ test-app/e2e/test_wallet.py | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/test-app/e2e/test_wallet.py b/test-app/e2e/test_wallet.py
+index 1cc4425..98ab402 100644
+--- a/test-app/e2e/test_wallet.py
++++ b/test-app/e2e/test_wallet.py
+@@ -99,6 +99,12 @@ def test_dapp_of_metamask_accepts_the_signature(app: App) -> None:
+     app.set(isMetaMask=True)
+     app.go("https://metamask.github.io/test-dapp/")
+ 
++    # Once loaded, it takes a wallet: one of its own if ours is late. Ours gets onto its list either way.
++    ours = "document.querySelector('#providers button')"
++    wait_until(lambda: app.js(f"{ours} !== null"), "the wallet on the list of the dApp")
++    app.js(f"({ours}.click(), true)")
++    expect_text(app, "activeProviderName", "MetaMask")
++
+     press(app, "connectButton")
+     assert asked(app, "eth_requestAccounts")["site"] == "https://metamask.github.io"
+     app.invoke("approve")
+-- 
+2.50.1 (Apple Git-155)
+

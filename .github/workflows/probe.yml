@@ -18,15 +18,18 @@ defaults:
 
 jobs:
   wallet:
-    name: wallet (${{ matrix.os }}, ${{ matrix.part }})
+    name: wallet (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest]
-        arch: [clang_64]
-        program: [build/MobileWebViewTest.app/Contents/MacOS/MobileWebViewTest]
-        options: [-G Ninja -DCMAKE_OSX_DEPLOYMENT_TARGET=14.4]
-        part: [1, 2, 3, 4, 5]
+        include:
+          - os: macos-latest
+            arch: clang_64
+            program: build/MobileWebViewTest.app/Contents/MacOS/MobileWebViewTest
+            options: -G Ninja -DCMAKE_OSX_DEPLOYMENT_TARGET=14.4
+          - os: windows-latest
+            arch: win64_msvc2022_64
+            program: build/bin/Release/MobileWebViewTest.exe
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
@@ -35,15 +38,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           path: trial
-      # The head of the pull request with the wallet, before the change.
+      # The head of the pull request with the wallet.
       - uses: actions/checkout@v4
         with:
-          ref: 9c111f31f92b40db4eb799a3c3266497af3104b6
+          ref: 21022a59127d8abab91c906e213452b3ba60198d
           path: code
-      - uses: actions/checkout@v4
-        with:
-          ref: 9c111f31f92b40db4eb799a3c3266497af3104b6
-          path: old
       - uses: jurplel/install-qt-action@v4
         with:
           version: "6.12.1"
@@ -52,17 +51,14 @@ jobs:
           modules: qthttpserver qtwebchannel qtwebsockets
           cache: true
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - name: Build both
+      - name: Run
+        working-directory: code
         run: |
-          (cd code && git apply ../trial/trials/wallet/scenarios.patch ../trial/trials/wallet/wallet.patch)
-          for clone in old code; do
-            cmake -S $clone/test-app -B $clone/build ${{ matrix.options }} -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
-            cmake --build $clone/build --config Release --parallel
-          done
-      - name: Visit
-        run: uv run --no-project python trial/trials/wallet/visits.py 40 "${{ matrix.program }}"
+          git apply ../trial/trials/wallet/draft.patch
+          cmake -S test-app -B build ${{ matrix.options }} -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+          uv run --no-project python ../trial/trials/wallet/draft.py "${{ matrix.program }}"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: wallet-${{ matrix.os }}-${{ matrix.part }}
-          path: results
+          name: wallet-${{ matrix.os }}
+          path: code/results
