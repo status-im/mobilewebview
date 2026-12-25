@@ -24,7 +24,7 @@ void CLASS::whatWhenPagesGoToAnotherSite()
 {
     for (const bool busy : {false, true}) {
         QStringList heard;
-        for (int round = 0; round < (busy ? 10 : 20); ++round) {
+        for (int round = 0; round < (busy ? 10 : 25); ++round) {
             OriginServer first;
             OriginServer second(QStringLiteral("localhost"));
             QQuickWindow window;
@@ -103,25 +103,26 @@ void CLASS::whatOfAPageThatMoves()
     }
 }
 
-// Addresses no page can be at. Is the page on show heard afterwards?
-void CLASS::whatOfAnAddressNoPageIsAt()
+// A page goes by itself to a site nobody answers at, and the user goes back.
+void CLASS::whatOfALinkThatFails()
 {
-    for (const char *address : {"nonsense", "http://", "https://exa mple.org/", "foo:bar", "myapp://other/page.html", "mailto:a@example.org",
-                                "tel:123", "intent://scan/#Intent;scheme=zxing;end", "content://nowhere/1", "blob:http://127.0.0.1/1", "view-source:http://127.0.0.1/", "about:blank", ""}) {
-        OriginServer site;
-        QQuickWindow window;
-        MobileWebViewBackend backend;
-        attachToWindow(backend, window);
-        Host app(backend);
-        backend.loadUrl(site.url());
-        QVERIFY2(app.servesPage(1), qPrintable(app.state()));
-        mark(QStringLiteral("load of '%1'").arg(QLatin1String(address)));
-        app.mayMissCalls = true;
-        backend.loadUrl(QUrl(QLatin1String(address)));
-        waitFor([]() { return false; }, 2500);
-        const QString shows = runJs(backend, QStringLiteral("location.href + ', calls ' + document.documentElement.dataset.calls"));
-        const bool heard = app.servesPage(1, 1000);
-        tell(QStringLiteral("load of '%1': the page is at %2, url '%3', loading %4, %5").arg(QLatin1String(address), shows, backend.url().toString())
-                 .arg(backend.loading()).arg(heard ? QStringLiteral("heard") : QStringLiteral("not heard: ") + app.state()));
-    }
+    OriginServer site;
+    QTcpServer nobody;
+    nobody.listen(QHostAddress::LocalHost);
+    const QString gone = QStringLiteral("http://127.0.0.1:%1/gone").arg(nobody.serverPort());
+    nobody.close();
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    attachToWindow(backend, window);
+    Host app(backend);
+    backend.loadUrl(site.url());
+    QVERIFY2(app.servesPage(1), qPrintable(app.state()));
+    mark(QStringLiteral("a link that fails"));
+    runJs(backend, QStringLiteral("location.href = '%1'").arg(gone));
+    waitFor([]() { return false; }, 2500);
+    const QString failed = backend.url().toString(), at = runJs(backend, QStringLiteral("location.href"));
+    backend.goBack();
+    waitFor([]() { return false; }, 1500);
+    tell(QStringLiteral("a link to %1 that fails: url %2, the page is at %3; after going back url %4, %5")
+             .arg(gone, failed, at, backend.url().toString(), app.state()));
 }

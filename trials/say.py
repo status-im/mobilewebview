@@ -29,8 +29,21 @@ if sys.argv[1] == 'apple':
     if head in text:
         file.write_text(swap(text, (head, head + '        NSLog(@"SAYS loading %d url %@", webView.loading, webView.URL);\n')))
 else:
+    native = pathlib.Path('mobilewebview/src/android/mobilewebviewbackend_android.cpp')
+    text = native.read_text()
+    first = re.search(r'^#include ', text, re.M).group()
+    text = text.replace(first, '#include <android/log.h>\n' + first, 1)
+    native.write_text(swap(
+        text,
+        ('    const QString sender = extractOrigin(QUrl(origin));\n', '    const QString sender = extractOrigin(QUrl(origin));\n'
+         '    __android_log_print(ANDROID_LOG_INFO, "LIVE", "SAYS C++ message of %s %s | url %s", qPrintable(sender), qPrintable(message.left(60)), qPrintable(m_url.toString()));\n'),
+        ('void AndroidWebViewPrivate::onNavigationStarted(const QString &url)\n{\n', 'void AndroidWebViewPrivate::onNavigationStarted(const QString &url)\n{\n'
+         '    __android_log_print(ANDROID_LOG_INFO, "LIVE", "SAYS C++ start of %s", qPrintable(url));\n')))
     host = pathlib.Path('mobilewebview/android/src/org/mobilewebview/MobileWebView.java')
     text = host.read_text()
+    text = swap(text, ('    public void onWebMessage(String message, String origin, boolean isMainFrame) {\n',
+                       '    public void onWebMessage(String message, String origin, boolean isMainFrame) {\n'
+                       '        android.util.Log.i("LIVE", "SAYS heard " + origin + " " + message + " | started " + mCurrentMainFrameOrigin);\n'))
     finished = re.search(r'    public void onNavigationFinished\(.*\) \{\n', text).group()
     host.write_text(swap(
         text,

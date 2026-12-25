@@ -143,9 +143,11 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
     // Counts loads and stops, so a preview that finishes opening after a later
     // one stays away.
     private final AtomicInteger mLoadGeneration = new AtomicInteger();
-    // The host's last load: its number, and WebView's name for it while it is under way.
+    // The host's last load: its number, and WebView's name for it until it names anything else.
     private long mLoad = 0;
     private String mWaitingUrl = null;
+    // The page on show as onPageStarted() named it. It may have moved within its site since.
+    private String mStartedUrl = "";
 
     // WebView-local px; HitTestResult has no coordinates.
     private float mLastTouchX = 0f;
@@ -1140,14 +1142,18 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
 
     /**
      * A load of the host may open no page: a download, an answer without content, a page the
-     * user stays on. WebView then names the page on show again instead of the load. A page that
-     * opens is left to onPageStarted(): WebView names it earlier than that, while messages of
-     * the page before it are still on their way.
+     * user stays on. WebView then names the page on show again instead of the load.
+     *
+     * A page of another site is left to onPageStarted(): WebView names it here a little earlier,
+     * while messages of the page before it are still on their way.
      */
     private void notifyPageOnShow() {
-        final String url = mWaitingUrl != null && mWebView != null ? mWebView.getUrl() : null;
-        if (url != null && !url.equals(mWaitingUrl)) {
-            mWaitingUrl = null;
+        final String url = mWebView != null ? mWebView.getUrl() : null;
+        if (url == null || url.equals(mWaitingUrl)) {
+            return;
+        }
+        mWaitingUrl = null;
+        if (url.equals("about:blank") || OriginUtils.isSameUpToPath(url, mStartedUrl)) {
             withNativePtr(ptr -> nativeOnPageOnShow(ptr, mLoad, url));
         }
     }
@@ -1179,7 +1185,7 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
     public void onNavigationStarted(String url) {
         final String navUrl = url != null ? url : "";
         mCurrentMainFrameOrigin = OriginUtils.extractOrigin(navUrl);
-        mWaitingUrl = null;
+        mStartedUrl = navUrl;
         // Before the rest: scripts that cannot start with the page race with the page's own.
         mBridgeInjector.injectOnce(ScriptInjectionPhase.ON_PAGE_STARTED);
         mRendererRecovery.onUrl(navUrl);
