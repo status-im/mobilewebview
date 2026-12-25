@@ -26,14 +26,14 @@ jobs:
         # The builds of the pull request that repairs it (status-app 23846), from its own CI.
         include:
           - os: macos-26
-            build: Status-pr23846-ce73932-macos-aarch64.dmg
-            run: 51851199977
-            ref: ce73932fce8643baa2df4964e0adbad11b61adf6
+            build: Status-pr23846-4f7636b-macos-aarch64.dmg
+            run: 51860779384
+            ref: 4f7636b0f56f29533e9151373fc55bf153b1732a
             tests: tests/browser/test_wallet_of_the_app.py tests/critical_tests_prs/test_browser_personal_sign.py
           - os: windows-2022
-            build: Status-pr23846-ce73932-windows-x86_64.7z
-            run: 51851199791
-            ref: ce73932fce8643baa2df4964e0adbad11b61adf6
+            build: Status-pr23846-4f7636b-windows-x86_64.7z
+            run: 51860779314
+            ref: 4f7636b0f56f29533e9151373fc55bf153b1732a
             tests: tests/browser/test_wallet_of_the_app.py tests/critical_tests_prs/test_browser_personal_sign.py
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
