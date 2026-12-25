@@ -43,6 +43,10 @@ jobs:
         with:
           ref: 9c111f31f92b40db4eb799a3c3266497af3104b6
           path: code
+      - uses: actions/checkout@v4
+        with:
+          ref: 9c111f31f92b40db4eb799a3c3266497af3104b6
+          path: old
       - uses: jurplel/install-qt-action@v4
         with:
           version: "6.12.1"
@@ -51,16 +55,17 @@ jobs:
           modules: qthttpserver qtwebchannel qtwebsockets
           cache: true
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - name: Configure
-        working-directory: code
+      - name: Build both
         run: |
-          git apply ../trial/trials/wallet/scenarios.patch
-          cmake -S test-app -B build ${{ matrix.options }} -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
-      - name: Run
-        working-directory: code
-        run: uv run --no-project python ../trial/trials/wallet/run.py "${{ matrix.program }}"
+          (cd code && git apply ../trial/trials/wallet/scenarios.patch ../trial/trials/wallet/wallet.patch)
+          for clone in old code; do
+            cmake -S $clone/test-app -B $clone/build ${{ matrix.options }} -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+            cmake --build $clone/build --config Release --parallel
+          done
+      - name: Visit
+        run: uv run --no-project python trial/trials/wallet/visits.py 40 "${{ matrix.program }}"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: wallet-${{ matrix.os }}
-          path: code/results
+          path: results
