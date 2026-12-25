@@ -99,6 +99,12 @@ def test_dapp_of_metamask_accepts_the_signature(app: App) -> None:
     app.set(isMetaMask=True)
     app.go("https://metamask.github.io/test-dapp/")
 
+    # Once loaded, it takes a wallet: one of its own if ours is late. Ours gets onto its list either way.
+    ours = "document.querySelector('#providers button')"
+    wait_until(lambda: app.js(f"{ours} !== null"), "the wallet on the list of the dApp")
+    app.js(f"({ours}.click(), true)")
+    expect_text(app, "activeProviderName", "MetaMask")
+
     press(app, "connectButton")
     assert asked(app, "eth_requestAccounts")["site"] == "https://metamask.github.io"
     app.invoke("approve")
