@@ -1,5 +1,8 @@
 """Breaks one piece of the Android side at a time and names the live tests that notice"""
-import pathlib, re, shutil, subprocess
+import pathlib, re, shutil, subprocess, sys
+
+# Parts of the names of the breakages to try; all by default.
+asked = sys.argv[1:]
 
 JAVA = 'mobilewebview/android/src/org/mobilewebview/'
 CPP = 'mobilewebview/src/android/mobilewebviewbackend_android.cpp'
@@ -14,10 +17,12 @@ MUTATIONS = [
      '                withNativePtr(ptr -> nativeOnPageOnShow(ptr, load, null));\n', ''),
     ('the page is followed after a file that is refused', JAVA_VIEW,
      '                mLoad = load;\n                withNativePtr', '                withNativePtr'),
-    ('a load that waits is not on show', JAVA_VIEW,
-     'if (url != null && !url.equals(mWaitingUrl)) {', 'if (url != null) {'),
-    ('a load that WebView names no more does not wait', JAVA_VIEW,
-     '            mWaitingUrl = null;\n            withNativePtr(ptr -> nativeOnPageOnShow', '            withNativePtr(ptr -> nativeOnPageOnShow'),
+    ('a load that waits is not on show', JAVA + 'PageOnShow.java',
+     'if (name == null || name.equals(mWaitingUrl)) {', 'if (name == null) {'),
+    ('a load that WebView names no more does not wait', JAVA + 'PageOnShow.java',
+     '        mWaitingUrl = null;\n        // A page of loadHtml()', '        // A page of loadHtml()'),
+    ('html of the app has no name of its own', JAVA + 'PageOnShow.java', 'name.equals("about:blank") || ', ''),
+    ('a javascript: URL tells no result', CPP, '    giveScript(m_runScriptMethod, script);\n', '    giveScript(m_evaluateJavaScriptMethod, script);\n'),
     ('stop() holds for a file as well', JAVA_VIEW,
      'public void stop() {\n        mLoadGeneration.incrementAndGet();\n', 'public void stop() {\n'),
     ('html of the app has its address', CPP, 'if (url.isEmpty() || url == QLatin1String("about:blank")) {', 'if (url.isEmpty()) {'),
@@ -63,6 +68,8 @@ if red or red is None:
 for name, path, old, new in MUTATIONS:
     source = pathlib.Path(path).read_text()
     assert source.count(old) == 1, (name, source.count(old))
+    if asked and not any(part in name for part in asked):
+        continue
     pathlib.Path(path).write_text(source.replace(old, new))
     red, log = check()
     pathlib.Path(path).write_text(source)

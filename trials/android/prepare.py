@@ -39,6 +39,7 @@ functions.remove('pageIsStillHeardWhenItCannotBeLoadedAgain')
 functions.remove('pageThatMovesMeanwhileIsStillHeard')
 staying = [name for name in functions if name.startswith(STAYING)]
 assert len(staying) == 10, staying
+staying.append('javascriptUrlTellsNoResult')
 if explore:
     # explore.py has put them into the tests.
     staying = [name for name in functions if name.startswith('what')]

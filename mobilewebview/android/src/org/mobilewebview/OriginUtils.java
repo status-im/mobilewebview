@@ -44,17 +44,6 @@ final class OriginUtils {
         return "https".equals(scheme) ? 443 : "http".equals(scheme) ? 80 : -1;
     }
 
-    /** Whether two addresses are the same up to the path. */
-    static boolean isSameUpToPath(String url, String other) {
-        return beforePath(url).equals(beforePath(other));
-    }
-
-    // Not by java.net.URI: it refuses addresses that browsers open, "https://example.com/?a|b".
-    private static String beforePath(String url) {
-        int path = url.indexOf('/', url.indexOf("://") + 3);
-        return path == -1 ? url : url.substring(0, path);
-    }
-
     /**
      * The origin of whoever sent a message, from what the browser calls it. Outside the web the
      * browser leaves out the host, "myapp://", and the page on show completes it.

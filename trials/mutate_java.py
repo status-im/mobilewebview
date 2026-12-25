@@ -8,6 +8,11 @@ MUTATIONS = [
     ('a page made by another has its origin', JAVA + 'OriginUtils.java', 'if (url.startsWith(BLOB)) {', 'if (false) {'),
     ('a page made by another gets its messages', JAVA + 'BridgeScriptBuilder.java', " || scheme === 'blob:'", ''),
     ('a page made by another has its bridge', 'mobilewebview/src/js/bootstrap_bridge_android.js', " || scheme === 'blob:'", ''),
+    ('a page of another site waits for its start', JAVA + 'PageOnShow.java', '|| beforePath(name).equals(beforePath(mStartedUrl))', '|| true'),
+    ('a page is followed within its site', JAVA + 'PageOnShow.java', '|| beforePath(name).equals(beforePath(mStartedUrl))', '|| name.equals(mStartedUrl)'),
+    ('a load under way is not on show', JAVA + 'PageOnShow.java', 'name == null || name.equals(mWaitingUrl)', 'name == null'),
+    ('a load that opened nothing does not wait', JAVA + 'PageOnShow.java', '        mWaitingUrl = null;\n        // A page', '        // A page'),
+    ('html of the host has no name of its own', JAVA + 'PageOnShow.java', 'name.equals("about:blank") || ', ''),
 ]
 TESTS = [('java', ['bash', 'scripts/run_java_android_tests.sh'], '.'), ('js', ['npm', 'test'], 'mobilewebview/tests/js')]
 

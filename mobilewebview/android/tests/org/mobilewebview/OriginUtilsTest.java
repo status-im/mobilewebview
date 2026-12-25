@@ -4,7 +4,6 @@ public final class OriginUtilsTest {
     public static void main(String[] args) {
         shouldExtractOrigin();
         shouldCompleteTheOriginOfASender();
-        shouldCompareAddressesUpToThePath();
         System.out.println("OriginUtilsTest passed");
     }
 
@@ -43,23 +42,6 @@ public final class OriginUtilsTest {
         assertEquals("myapp://", OriginUtils.ofSender("myapp://", "https://page.example"));
         assertEquals("myapp://", OriginUtils.ofSender("myapp://", ""));
         assertEquals("null", OriginUtils.ofSender("null", "https://page.example"));
-    }
-
-    private static void shouldCompareAddressesUpToThePath() {
-        final String page = "https://example.com/";
-        assertSameUpToPath(true, page, "https://example.com/moved?a|b#part");
-        assertSameUpToPath(true, "file:///data/page.html", "file:///data/page.html#part");
-        assertSameUpToPath(false, page, "https://example.com.other.example/");
-        assertSameUpToPath(false, page, "https://example.com:8080/");
-        assertSameUpToPath(false, page, "http://example.com/");
-        assertSameUpToPath(false, page, "about:blank");
-        assertSameUpToPath(false, page, "");
-    }
-
-    private static void assertSameUpToPath(boolean expected, String url, String other) {
-        if (OriginUtils.isSameUpToPath(url, other) != expected) {
-            throw new AssertionError(url + (expected ? " and not " : " and ") + other);
-        }
     }
 
     private static void assertEquals(String expected, String actual) {
