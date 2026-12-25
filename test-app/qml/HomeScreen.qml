@@ -94,6 +94,12 @@ Item {
             screen: Qt.resolvedUrl("screens/ScriptsScreen.qml")
         },
         {
+            screenId: "wallet",
+            title: "Wallet",
+            subtitle: "A dApp asks the wallet of the app for an account and a signature",
+            screen: Qt.resolvedUrl("screens/WalletScreen.qml")
+        },
+        {
             screenId: "rendering",
             title: "Snapshot & Freeze",
             subtitle: "requestSnapshot preview and freeze mode",

@@ -159,7 +159,7 @@ TestSite::Answer TestSite::answerTo(const QString &path, const QJsonObject &head
             answer.headers += "Content-Disposition: attachment; filename=\"" + name.toUtf8() + "\"\r\n";
         if (name.startsWith(QLatin1String("kept.")))
             answer.headers = "Cache-Control: max-age=3600\r\n";
-        if (name.startsWith(QLatin1String("messages.")))
+        if (name.startsWith(QLatin1String("messages.")) || name.startsWith(QLatin1String("dapp.")))
             answer.headers += "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'\r\n";
     }
     return answer;

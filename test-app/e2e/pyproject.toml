@@ -16,4 +16,5 @@ addopts = "-ra --strict-markers"
 markers = [
     "needs(capability): skipped where MobileWebViewCapabilities says that the engine cannot do it",
     "desktop: needs a machine that nobody uses, its screen, mouse, keyboard, speaker or processes, and runs only with --desktop",
+    "live: opens sites of others, and runs only with --live",
 ]

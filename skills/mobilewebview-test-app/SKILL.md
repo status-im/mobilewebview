@@ -82,6 +82,7 @@ and `mwv_eval_js` over guessing UI coordinates.
 | `media` | Media |
 | `local-files` | Local files (Read Grant, PDF, text) |
 | `scripts` | Scripts & isolation |
+| `wallet` | Wallet (a dApp asks for an account and a signature) |
 | `rendering` | Snapshot & Freeze |
 | `downloads` | Downloads |
 | `opened-file` | Opened file ("Open with": receipt, in-place read, copy, Web View load) |
