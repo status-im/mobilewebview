@@ -725,6 +725,14 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
         });
     }
 
+    /** Run a script nobody waits for the result of. */
+    public void runScript(String script) {
+        runOnMainThread(() -> {
+            if (mWebView == null) return;
+            mWebView.evaluateJavascript(script, null);
+        });
+    }
+
     /**
      * Post message to JavaScript WebChannel transport
      *
