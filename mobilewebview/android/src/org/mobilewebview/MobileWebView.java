@@ -68,6 +68,7 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
     private String mPendingUrl = null;
     private final Handler mMainHandler = new Handler(Looper.getMainLooper());
     private final PendingActionQueue mPendingActionQueue = new PendingActionQueue();
+    private final MessageOrder mMessageOrder = new MessageOrder(mMainHandler::post);
     private final BridgeScriptInjector mBridgeInjector = new BridgeScriptInjector(this);
     private final FullscreenVideo mFullscreen = new FullscreenVideo();
     private final MediaPlaybackTracker mMediaPlayback = new MediaPlaybackTracker();
@@ -1315,9 +1316,14 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
 
     @Override
     public void onWebMessage(String message, String origin, boolean isMainFrame) {
-        // Posted, because some WebViews hand over a message before the onPageStarted() of its page.
-        mMainHandler.post(() -> withNativePtr(ptr -> nativeOnWebMessageReceived(ptr, message,
-                OriginUtils.ofSender(origin, mCurrentMainFrameOrigin), isMainFrame)));
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mMainHandler.post(() -> onWebMessage(message, origin, isMainFrame));
+            return;
+        }
+        final String page = mCurrentMainFrameOrigin;
+        mMessageOrder.tell(OriginUtils.ofSender(origin, page).equals(page),
+                () -> withNativePtr(ptr -> nativeOnWebMessageReceived(ptr, message,
+                        OriginUtils.ofSender(origin, mCurrentMainFrameOrigin), isMainFrame)));
     }
 
     @Override
