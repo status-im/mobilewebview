@@ -43,6 +43,15 @@ if ! adb logcat -d -s LIVE:I | grep -q "DONE, failed"; then
 fi
 echo "== what the tests told"
 adb shell run-as "$app" cat cache/live.txt | grep -E "TELLS|FAIL!|Totals" | sort | uniq
+# What the system said while a page did not come, and in the round before.
+adb logcat -d -v threadtime > all.txt
+for n in $(adb shell run-as "$app" cat cache/live.txt | sed -n 's/.*TELLS goes on at once \([0-9]*\): not asked.*/\1/p' | head -3); do
+  for k in $((n - 1)) $n; do
+    echo "== the system in round $k"
+    awk -v a="CASE goes on at once $k\$" -v b="CASE goes on at once $((k + 1))\$" '$0 ~ a {on = 1} $0 ~ b {on = 0} on' all.txt \
+      | grep -v -E "SAYS (heard|C\+\+ message)|input|monkey" | cut -c1-240 | head -90
+  done
+done
 echo "== what the library said about its scripts"
 adb logcat -d -v raw -s MobileWebView:V BridgeScriptInjector:V | grep -iE "document.start|refused|failed" | sort | uniq -c
 adb logcat -d -s LIVE:I | grep -q "DONE, failed: 0"
