@@ -49,11 +49,13 @@ Window {
 
     function open() {
         connector.asked = []
+        connector.ids = []
         if (!visit.keep)
             connector.approved = false
         since = Date.now()
         const address = sites[visit.site] + (visit.how === "link" ? "?page=" + number : "")
             + "#visit=" + number + "&late=" + visit.late + "&pause=" + visit.pause + "&frame=" + visit.frame
+            + "&assign=" + visit.assign
         if (visit.how === "reload") {
             tab.view.reload()
         } else if (visit.how === "back") {
@@ -113,7 +115,9 @@ Window {
     }
 
     function finish(seen, pressed) {
-        say({ visit: visit.name, number: number, seen: seen, pressed: pressed })
+        const ids = connector.ids
+        say({ visit: visit.name, number: number, seen: seen, pressed: pressed,
+              asked: ids.length, askedTwice: ids.length - new Set(ids).size })
         next()
     }
 
@@ -176,6 +180,7 @@ Window {
         readonly property string address: "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266"
         property bool approved: false
         property var asked: []
+        property var ids: []
 
         signal connected(string payload)
         signal disconnected(string payload)
@@ -189,6 +194,7 @@ Window {
         function connectorCallRPC(requestId, json) {
             const request = JSON.parse(json)
             asked = asked.concat([request.method])
+            ids = ids.concat([requestId])
             Qt.callLater(() => {
                 if (request.method === "eth_requestAccounts") {
                     approved = true

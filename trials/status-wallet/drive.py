@@ -46,7 +46,10 @@ with open(results / "stand.log", "wb") as log:
         said = json.loads(found[1])
         if "picture" in said:
             if shot:
-                subprocess.run(shot.format(results / f"{said['picture']}.png"), shell=True, check=False)
+                try:
+                    subprocess.run(shot.format(results / f"{said['picture']}.png"), shell=True, check=False, timeout=30)
+                except subprocess.TimeoutExpired:
+                    print("no picture of", said["picture"], flush=True)
         elif "done" in said:
             done = True
             break
@@ -61,7 +64,7 @@ kinds = defaultdict(list)
 for visit in visits:
     kinds[visit["visit"]].append(visit)
 print(f"\n{'visits':32} {'all':>4} {'lost':>5} {'as Status':>9} {'late for parsed':>15} {'for load':>8} "
-      f"{'unfinished':>10} {'1st request':>11} | medians in ms: {'answer':>7} {'SDK':>6} {'parsed':>7} {'load':>6} "
+      f"{'unfinished':>10} {'1st request':>11} {'asked twice':>11} | medians in ms: {'answer':>7} {'SDK':>6} {'parsed':>7} {'load':>6} "
       f"{'asked':>6} {'got':>6}")
 for name, kind in kinds.items():
     pages = [visit["seen"] for visit in kind if visit["seen"]]
@@ -81,7 +84,8 @@ for name, kind in kinds.items():
         return str(round(median(values))) if values else "-"
 
     print(f"{name:32} {len(kind):4} {len(lost):5} {len(renamed):9} {len(at_parsed):15} {len(at_load):8} "
-          f"{len(unfinished):10} {f'{len(good)}/{len(early)}':>11} | {'':15}"
+          f"{len(unfinished):10} {f'{len(good)}/{len(early)}':>11} "
+          f"{f'''{sum(visit['askedTwice'] for visit in kind)}/{sum(visit['asked'] for visit in kind)}''':>11} | {'':15}"
           f"{middle([page['answered'] for page in pages if 'answered' in page]):>7} "
           f"{middle([at for page in pages for at, whose in page['owners'] if whose == 'MetaMask SDK']):>6} "
           f"{middle([page['parsed'] for page in pages if 'parsed' in page]):>7} "
@@ -92,6 +96,8 @@ for visit in visits:
     page = visit["seen"] or {}
     if "frame" in page:
         print(visit["number"], "in a frame:", json.dumps(page["frame"]))
+    if "assign" in page:
+        print(visit["number"], "assigned by the page:", json.dumps(page["assign"]))
     if visit["visit"] == "link to another site" or page.get("early", {}).get("result", "0x1") != "0x1" \
             or "error" in page.get("early", {}):
         print(visit["number"], visit["visit"], "|", json.dumps(

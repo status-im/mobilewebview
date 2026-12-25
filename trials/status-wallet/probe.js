@@ -4,6 +4,7 @@
 // In the address, #late=<ms>: the first message to the app leaves that much later.
 // #pause=<ms>: right after the page is born, the app does nothing else for that long.
 // #frame=1: puts a frame of the same site on the page and says whose wallet it has got.
+// #assign=1: puts a wallet of its own into window.ethereum as strict code does, and says what came of it.
 (() => {
     // The library may run the scripts of a page twice.
     if (window.top !== window || window.standProbe)
@@ -62,6 +63,17 @@
     window.addEventListener("load", () => {
         seen.load = now();
         seen.ownerAtLoad = whose(window.ethereum);
+        if (wanted.get("assign") === "1")
+            setTimeout(() => {
+                seen.assign = { before: whose(window.ethereum) };
+                try {
+                    window.ethereum = { isAnother: true };
+                } catch (error) {
+                    seen.assign.error = String(error);
+                }
+                seen.assign.after = whose(window.ethereum);
+                tell();
+            }, 1000);
         tell();
         if (wanted.get("frame") !== "1")
             return;

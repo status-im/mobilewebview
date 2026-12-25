@@ -18,7 +18,7 @@ env:
   QT_MODULES: qthttpserver qtwebchannel qtwebsockets
   # The scripts of status-app before the repair of its issue 23845 and after it.
   BEFORE: 3c5ff72175df6986b01996fa3c4e0874539a8fda
-  AFTER: 8169872099e61bfac3e9069c02543386bedb4031
+  AFTER: ce73932fce8643baa2df4964e0adbad11b61adf6
 
 defaults:
   run:
@@ -31,10 +31,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-24.04
-            arch: linux_gcc_64
-            program: build/WalletStand
-            scripts: before
           - os: ubuntu-24.04
             arch: linux_gcc_64
             program: build/WalletStand
@@ -71,7 +67,7 @@ jobs:
           cache: true
       - name: Build
         env:
-          ROUNDS: ${{ matrix.scripts == 'before' && '4' || '20' }}
+          ROUNDS: 10
         run: |
           python trial/trials/status-wallet/assemble.py webengine status-app/ui/app/AppLayouts/Browser stand
           cmake -S trial/trials/status-wallet/webengine -B build -DCMAKE_BUILD_TYPE=Release
@@ -103,7 +99,6 @@ jobs:
       matrix:
         include:
           # The commit that this status-app is built with, and the one that is to follow.
-          - { library: pinned, commit: f9c6b692c3b1e65e503703389f39af5d88dfabc5, scripts: before }
           - { library: pinned, commit: f9c6b692c3b1e65e503703389f39af5d88dfabc5, scripts: after }
           - { library: next, commit: 310452398514973c5742b8d3b444fb7e6ea56608, scripts: after }
     runs-on: macos-latest
@@ -126,7 +121,7 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: python3 trial/trials/status-wallet/assemble.py mobilewebview status-app/ui/app/AppLayouts/Browser code
         env:
-          ROUNDS: ${{ matrix.scripts == 'before' && '4' || '20' }}
+          ROUNDS: 10
       - name: Install Qt
         run: |
           uvx --from "$AQT_SOURCE" aqt install-qt mac desktop $QT_VERSION clang_64 -m $QT_MODULES -O "$HOME/Qt"
@@ -191,7 +186,7 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: python3 trial/trials/status-wallet/assemble.py mobilewebview status-app/ui/app/AppLayouts/Browser code
         env:
-          ROUNDS: ${{ matrix.scripts == 'before' && '4' || '20' }}
+          ROUNDS: 10
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

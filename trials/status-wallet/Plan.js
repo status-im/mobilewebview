@@ -6,7 +6,8 @@ const ROUNDS = 20
 function visits(canPause) {
     const plan = []
     const add = (name, more) => plan.push(Object.assign(
-        { name, how: "tab", site: "dapp", beside: false, late: 0, pause: 0, frame: 0, keep: false, press: false }, more))
+        { name, how: "tab", site: "dapp", beside: false, late: 0, pause: 0, frame: 0, assign: 0, keep: false, press: false },
+        more))
     for (let round = 0; round < ROUNDS; ++round) {
         add("new tab")
         add("reload", { how: "reload" })
@@ -20,7 +21,7 @@ function visits(canPause) {
         }
         if (round % 2 === 0)
             add("new tab, answer 3 s later", { late: 3000 })
-        add("light page", { site: "light", frame: round < 3 ? 1 : 0 })
+        add("light page", { site: "light", frame: round < 3 ? 1 : 0, assign: 1 })
         add("light page, reload", { site: "light", how: "reload" })
         // From the light page. One that the app never hears takes 45 s.
         if (round % 4 === 0)
