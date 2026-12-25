@@ -1,64 +1,129 @@
-name: Wallet of the test-app
+name: Wallet of status-app on a dApp with its own wallet
 
 on:
   push:
     branches: [ab/issue-38-trials]
-    paths: [trials/wallet/**, .github/workflows/probe.yml]
+    paths: [trials/status-wallet/**, .github/workflows/probe.yml]
 
 permissions:
   contents: read
 
 concurrency:
-  group: wallet
+  group: status-wallet
   cancel-in-progress: true
+
+env:
+  QT_VERSION: "6.12.1"
+  AQT_SOURCE: git+https://github.com/miurahr/aqtinstall@4c759852b1108cc801d8e24979136b895b5155d4
+  STATUS_APP: 3c5ff72175df6986b01996fa3c4e0874539a8fda
+  # The commit that this status-app is built with.
+  MOBILEWEBVIEW: f9c6b692c3b1e65e503703389f39af5d88dfabc5
 
 defaults:
   run:
     shell: bash
 
 jobs:
-  wallet:
-    name: wallet (${{ matrix.os }})
+  webengine:
+    name: Qt WebEngine (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
         include:
+          - os: ubuntu-24.04
+            arch: linux_gcc_64
+            program: build/WalletStand
           - os: macos-latest
             arch: clang_64
-            program: build/MobileWebViewTest.app/Contents/MacOS/MobileWebViewTest
-            options: -G Ninja -DCMAKE_OSX_DEPLOYMENT_TARGET=14.4
+            program: build/WalletStand
           - os: windows-latest
             arch: win64_msvc2022_64
-            program: build/bin/Release/MobileWebViewTest.exe
+            program: build/Release/WalletStand.exe
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 75
     steps:
-      # The patches have the line ends of the repository.
       - run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
         with:
           path: trial
-      # The head of the pull request with the wallet.
       - uses: actions/checkout@v4
         with:
-          ref: 21022a59127d8abab91c906e213452b3ba60198d
-          path: code
+          repository: status-im/status-app
+          ref: ${{ env.STATUS_APP }}
+          path: status-app
+          sparse-checkout: ui/app/AppLayouts/Browser
+          submodules: false
+      # As .github/actions/ci-prepare of status-app has it.
       - uses: jurplel/install-qt-action@v4
         with:
-          version: "6.12.1"
-          aqtsource: git+https://github.com/miurahr/aqtinstall@4c759852b1108cc801d8e24979136b895b5155d4
+          version: ${{ env.QT_VERSION }}
+          aqtsource: ${{ env.AQT_SOURCE }}
           arch: ${{ matrix.arch }}
-          modules: qthttpserver qtwebchannel qtwebsockets
+          modules: qtwebchannel qtpositioning qtserialport qtwebengine@6.140.0
           cache: true
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - name: Run
-        working-directory: code
+      - name: Build
         run: |
-          git apply ../trial/trials/wallet/draft.patch
-          cmake -S test-app -B build ${{ matrix.options }} -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
-          uv run --no-project python ../trial/trials/wallet/draft.py "${{ matrix.program }}"
+          python trial/trials/status-wallet/assemble.py webengine status-app/ui/app/AppLayouts/Browser stand
+          cmake -S trial/trials/status-wallet/webengine -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --config Release --parallel
+      - name: Run
+        env:
+          QT_FORCE_STDERR_LOGGING: "1"
+          # As the end-to-end tests of status-app do.
+          QTWEBENGINE_CHROMIUM_FLAGS: ${{ runner.os != 'macOS' && '--disable-gpu' || '' }}
+          QTWEBENGINE_DISABLE_SANDBOX: ${{ runner.os == 'Linux' && '1' || '0' }}
+        run: |
+          screen=()
+          if [ "$RUNNER_OS" = Linux ]; then
+            sudo apt-get install -y -q xvfb libxkbfile1 libxcb-cursor0 > /dev/null
+            screen=(xvfb-run -a -s "-screen 0 1280x1024x24")
+          fi
+          mkdir -p results
+          "${screen[@]}" python trial/trials/status-wallet/drive.py results "${{ matrix.program }}" "$PWD/stand" "$PWD/results"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: wallet-${{ matrix.os }}
-          path: code/results
+          name: webengine-${{ matrix.os }}
+          path: results
+
+  webkit:
+    name: MobileWebView (macos-latest)
+    runs-on: macos-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: trial
+      - uses: actions/checkout@v4
+        with:
+          repository: status-im/status-app
+          ref: ${{ env.STATUS_APP }}
+          path: status-app
+          sparse-checkout: ui/app/AppLayouts/Browser
+          submodules: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.MOBILEWEBVIEW }}
+          path: code
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          aqtsource: ${{ env.AQT_SOURCE }}
+          arch: clang_64
+          modules: qthttpserver qtwebchannel qtwebsockets
+          cache: true
+      - name: Build
+        run: |
+          python3 trial/trials/status-wallet/assemble.py mobilewebview status-app/ui/app/AppLayouts/Browser code
+          cmake -S code/test-app -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DCMAKE_OSX_DEPLOYMENT_TARGET=14.4
+          cmake --build build
+      - name: Run
+        env:
+          QT_FORCE_STDERR_LOGGING: "1"
+          SHOT: "screencapture -x '{}'"
+        run: python3 trial/trials/status-wallet/drive.py results build/MobileWebViewTest.app/Contents/MacOS/MobileWebViewTest
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mobilewebview-macos
+          path: results
