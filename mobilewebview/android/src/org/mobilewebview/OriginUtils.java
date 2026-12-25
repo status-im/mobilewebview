@@ -3,12 +3,18 @@ package org.mobilewebview;
 import java.net.URI;
 
 final class OriginUtils {
+    private static final String BLOB = "blob:";
+
     private OriginUtils() {
     }
 
     static String extractOrigin(String url) {
         if (url == null || url.isEmpty()) {
             return "";
+        }
+        if (url.startsWith(BLOB)) {
+            // A page at "blob:https://example.com/<id>" has the origin of the page that made it.
+            return extractOrigin(url.substring(BLOB.length()));
         }
 
         try {
@@ -24,8 +30,7 @@ final class OriginUtils {
             StringBuilder origin = new StringBuilder();
             origin.append(scheme).append("://").append(host);
 
-            // Only include port if non-standard.
-            if (port != -1 && port != 80 && port != 443) {
+            if (port != -1 && port != defaultPort(scheme)) {
                 origin.append(":").append(port);
             }
 
@@ -33,6 +38,10 @@ final class OriginUtils {
         } catch (RuntimeException e) {
             return "";
         }
+    }
+
+    private static int defaultPort(String scheme) {
+        return "https".equals(scheme) ? 443 : "http".equals(scheme) ? 80 : -1;
     }
 
     /**

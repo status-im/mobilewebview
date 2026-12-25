@@ -284,6 +284,8 @@ public:
     bool m_hasLastFileUrl = false;
     QString m_lastFileUrl;
     QString m_lastFileReadAccessUrl;
+    // Each file the host has loaded: as it was named, and the grant it was given.
+    QHash<QUrl, std::pair<QString, QString>> m_fileLoads;
     QUrl m_url;
     QByteArray m_savedState;
     QByteArray m_pendingRestoreState;

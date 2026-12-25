@@ -8,6 +8,8 @@ asked = sys.argv[2:]
 COMMON = 'mobilewebview/src/common/mobilewebviewbackend.cpp'
 DELEGATE = 'mobilewebview/src/darwin/navigationdelegate.mm'
 VIEW = 'mobilewebview/src/darwin/mobilewebviewbackend_darwin.mm'
+SCRIPTS = 'mobilewebview/src/darwin/userscripts.mm'
+ORIGIN = 'mobilewebview/src/common/origin_utils.cpp'
 MUTATIONS = [
     ('the end of a load is followed', VIEW, 'if (!webView.loading && webView.URL) {', 'if (false) {'),
     ('a load under way is not on show', VIEW, 'if (!webView.loading && webView.URL) {', 'if (webView.URL) {'),
@@ -29,24 +31,41 @@ MUTATIONS = [
      'updateUrlState(m_url.matches(m_shownUrl, QUrl::RemoveFragment) ? m_url : m_shownUrl);', 'updateUrlState(m_shownUrl);'),
     ('the way back to a file is a file load', COMMON,
      'm_hasLastFileUrl = isLocalPreviewUrl(url) && !m_lastFileUrl.isEmpty();', 'm_hasLastFileUrl = m_hasLastFileUrl && isLocalPreviewUrl(url);'),
+    ('a file goes back to its own grant', COMMON, 'm_fileLoads.value(file, {url.toString(QUrl::FullyEncoded), m_lastFileReadAccessUrl});',
+     'std::pair<QString, QString>{url.toString(QUrl::FullyEncoded), m_lastFileReadAccessUrl};'),
+    ('the grant given last holds', COMMON, '    d->m_fileLoads.insert(fileUrl.adjusted(QUrl::RemoveFragment), {fileUrlText, readAccessDirUrl});\n',
+     '    if (!d->m_fileLoads.contains(fileUrl.adjusted(QUrl::RemoveFragment)))\n'
+     '        d->m_fileLoads.insert(fileUrl.adjusted(QUrl::RemoveFragment), {fileUrlText, readAccessDirUrl});\n'),
+    ('only the default port of the scheme goes', ORIGIN, 'if ((port == 443 && scheme == QLatin1String("https"))\n'
+     '        || (port == 80 && scheme == QLatin1String("http"))) {', 'if (port == 443 || port == 80) {'),
+    ('the default port goes', ORIGIN, '        origin.setPort(-1);\n', ''),
+    ('an IPv6 address keeps its brackets', ORIGIN, '    return originUrl(page).toString();\n',
+     '    const int port = originUrl(page).port();\n'
+     '    return page.scheme() + QStringLiteral("://") + page.host()\n'
+     '        + (port == -1 ? QString() : QLatin1Char(\':\') + QString::number(port));\n'),
+    ('a page made by another has its origin', ORIGIN, 'return isBlob(url) ? QUrl(url.path(QUrl::FullyEncoded)) : url;', 'return url;'),
+    ('a page made by one without an origin has a name', ORIGIN, 'return isBlob(url) ? QStringLiteral("null") : QString();', 'return QString();'),
+    ('a page made by another gets its messages', SCRIPTS,
+     '|| scheme === \'blob:\';"\n            "  if (recipient && recipient !== (web ? self.origin', ';"\n            "  if (recipient && recipient !== (web ? self.origin'),
 ]
 LIVE = ['pageThatStaysIsStillHeard', 'pageThatFinishesMeanwhileIsStillHeard', 'pageThatAsksAsWellIsStillHeard',
         'pageThatMovesMeanwhileIsStillHeard', 'pageIsStillHeardWhenALoadIsStoppedAtOnce', 'pageIsStillHeardWhenAnotherCannotBeReached',
         'pageIsStillHeardWhenItCannotBeLoadedAgain',
         'urlDoesNotGoBackWhileANewerLoadIsUnderWay', 'urlDoesNotGoBackOnceANewerLoadIsAskedFor',
         'urlDoesNotGoBackWhenTheHostGoesOnAtOnce', 'urlGoesBackToWhereThePageHasMoved', 'urlStaysWhenTheFirstLoadOpensNothing',
-        'urlStaysWhenAScriptRunsMeanwhile']
+        'urlStaysWhenAScriptRunsMeanwhile', 'listedLocalPagesHaveTheBridge']
+WITHOUT_A_PAGE = ['tst_origin_utils', 'tst_userscripts_manager', 'tst_mobilewebviewbackend_common']
 
 TELL = re.findall(r'^    void (what\w+)\(\);$', pathlib.Path('mobilewebview/tests/tst_mobilewebview_e2e.mm').read_text(), re.M)
 
 
 def check(until_red=False):
     build = subprocess.run(['cmake', '--build', 'build', '--parallel', '--target', 'tst_mobilewebview_e2e',
-                            'tst_mobilewebviewbackend_common'], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                            *WITHOUT_A_PAGE], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     if build.returncode:
         return None, build.stdout[-3000:]
     red, said = collections.Counter(), []
-    for command in [['build/tests/tst_mobilewebviewbackend_common']] + [['build/tests/tst_mobilewebview_e2e', *LIVE]] * times \
+    for command in [['build/tests/' + name] for name in WITHOUT_A_PAGE] + [['build/tests/tst_mobilewebview_e2e', *LIVE]] * times \
             + [['build/tests/tst_mobilewebview_e2e', name] for name in TELL]:
         out = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace').stdout
         red.update(name + (':' + row if row else '')

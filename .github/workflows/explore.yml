@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        code: [before, now]
+        code: [now]
     name: macOS, ${{ matrix.code }}
     env:
       ROOT: ${{ matrix.code == 'before' && 'base' || '.' }}
@@ -42,7 +42,6 @@ jobs:
           [ "$ROOT" = . ] || { rm -rf base/mobilewebview/tests && cp -R mobilewebview/tests base/mobilewebview/tests; }
           cd "$ROOT"
           python3 "$GITHUB_WORKSPACE/trials/explore.py"
-          python3 "$GITHUB_WORKSPACE/trials/say.py" apple
       - name: Build
         run: |
           cmake -S "$ROOT/mobilewebview" -B build -G Ninja -DBUILD_TESTING=ON
@@ -57,7 +56,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [29, 35]
+        api: [29, 30, 35, 36]
     name: Android ${{ matrix.api }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -79,7 +78,6 @@ jobs:
       - name: Build the app
         run: |
           python3 trials/explore.py
-          python3 trials/say.py android
           python3 trials/android/prepare.py . ${{ matrix.api }} explore
           make build TARGET_OS=android-emulator
       - name: Let the emulator use KVM

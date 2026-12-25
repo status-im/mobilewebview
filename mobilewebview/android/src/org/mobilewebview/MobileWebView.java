@@ -143,8 +143,8 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
     // Counts loads and stops, so a preview that finishes opening after a later
     // one stays away.
     private final AtomicInteger mLoadGeneration = new AtomicInteger();
-    // The host's last load: the host's name for it, and WebView's until it names anything else.
-    private String mAskedUrl = "";
+    // The host's last load: its number, and WebView's name for it until it names anything else.
+    private long mLoad = 0;
     private String mWaitingUrl = null;
 
     // WebView-local px; HitTestResult has no coordinates.
@@ -395,9 +395,9 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
     }
 
     /**
-     * Load URL in WebView
+     * Load URL in WebView. The host numbers its loads in the order it asks for them.
      */
-    public void loadUrl(String url) {
+    public void loadUrl(String url, long load) {
         Log.d(TAG, "loadUrl: " + url);
         mLoadGeneration.incrementAndGet();
         mPendingUrl = url;
@@ -415,13 +415,13 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
             if (mWebView == null) return;
             mLoadIssued = true;
             mWebView.loadUrl(url);
-            waitForPage(url);
+            waitForPage(load);
         });
     }
 
     /** To be called once WebView has a load of the host. */
-    private void waitForPage(String askedUrl) {
-        mAskedUrl = askedUrl;
+    private void waitForPage(long load) {
+        mLoad = load;
         mWaitingUrl = mWebView.getUrl();
     }
 
@@ -436,17 +436,17 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
      * itself. The grant lasts until the next loadFileUrl on this view. Returns
      * at once; a preview that must not load reports a failed navigation.
      */
-    public void loadFileUrl(String requestedUrl, String readAccessUrl) {
+    public void loadFileUrl(String requestedUrl, String readAccessUrl, long load) {
         final int generation = mLoadGeneration.incrementAndGet();
         mPendingUrl = requestedUrl;
         try {
-            mPreviewExecutor.execute(() -> openPreview(generation, requestedUrl, readAccessUrl));
+            mPreviewExecutor.execute(() -> openPreview(generation, requestedUrl, readAccessUrl, load));
         } catch (RejectedExecutionException e) {
             Log.w(TAG, "loadFileUrl: the view is destroyed");
         }
     }
 
-    private void openPreview(int generation, String requestedUrl, String readAccessUrl) {
+    private void openPreview(int generation, String requestedUrl, String readAccessUrl, long load) {
         LocalPreview.Prepared opened;
         try {
             opened = mPreview.prepare(requestedUrl, readAccessUrl);
@@ -468,8 +468,8 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
                 return;
             }
             if (prepared == null) {
-                mAskedUrl = requestedUrl;
-                withNativePtr(ptr -> nativeOnPageOnShow(ptr, requestedUrl, null));
+                mLoad = load;
+                withNativePtr(ptr -> nativeOnPageOnShow(ptr, load, null));
                 withNativePtr(ptr -> nativeOnNavigationFailed(ptr));
                 return;
             }
@@ -490,14 +490,14 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
                 mRendererRecovery.onLoadUrl();
                 mWebView.loadUrl(prepared.url);
             }
-            waitForPage(requestedUrl);
+            waitForPage(load);
         });
     }
 
     /**
      * Load HTML content with base URL
      */
-    public void loadHtml(String html, String baseUrl) {
+    public void loadHtml(String html, String baseUrl, long load) {
         Log.d(TAG, "loadHtml: baseUrl=" + baseUrl);
         mLoadGeneration.incrementAndGet();
         mPendingUrl = baseUrl;
@@ -515,7 +515,7 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
             if (mWebView == null) return;
             mLoadIssued = true;
             mWebView.loadDataWithBaseURL(baseUrl, html, "text/html", "UTF-8", null);
-            waitForPage(baseUrl);
+            waitForPage(load);
         });
     }
 
@@ -1138,7 +1138,7 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
         final String url = mWebView != null ? mWebView.getUrl() : null;
         if (url != null && !url.equals(mWaitingUrl)) {
             mWaitingUrl = null;
-            withNativePtr(ptr -> nativeOnPageOnShow(ptr, mAskedUrl, url));
+            withNativePtr(ptr -> nativeOnPageOnShow(ptr, mLoad, url));
         }
     }
 
@@ -1470,7 +1470,7 @@ public class MobileWebView implements ChromeHost, NavigationHost, NativeBridgeHo
     }
 
     private native void nativeOnNavigationFinished(long nativePtr);
-    private native void nativeOnPageOnShow(long nativePtr, String askedUrl, String url);
+    private native void nativeOnPageOnShow(long nativePtr, long load, String url);
     private native void nativeOnNavigationFailed(long nativePtr);
     private native void nativeOnJavaScriptResult(long nativePtr, String result, String error);
     private native void nativeOnTitleChanged(long nativePtr, String title);

@@ -11,7 +11,9 @@ MUTATIONS = [
     ('the end of a load is followed', JAVA_VIEW,
      '        notifyPageOnShow();\n        if (mWebView != null) {\n            mDataClear', '        if (mWebView != null) {\n            mDataClear'),
     ('a file that is refused is told of', JAVA_VIEW,
-     '                withNativePtr(ptr -> nativeOnPageOnShow(ptr, requestedUrl, null));\n', ''),
+     '                withNativePtr(ptr -> nativeOnPageOnShow(ptr, load, null));\n', ''),
+    ('the page is followed after a file that is refused', JAVA_VIEW,
+     '                mLoad = load;\n                withNativePtr', '                withNativePtr'),
     ('a load that waits is not on show', JAVA_VIEW,
      'if (url != null && !url.equals(mWaitingUrl)) {', 'if (url != null) {'),
     ('a load that WebView names no more does not wait', JAVA_VIEW,
@@ -20,11 +22,20 @@ MUTATIONS = [
      'public void stop() {\n        mLoadGeneration.incrementAndGet();\n', 'public void stop() {\n'),
     ('html of the app has its address', CPP, 'if (url.isEmpty() || url == QLatin1String("about:blank")) {', 'if (url.isEmpty()) {'),
     ('the app may have asked for another page', CPP,
-     'if (!m_askedUrl.isEmpty() && askedUrl != m_askedUrl) {', 'if (false) {'),
+     'if (load < m_awaitedLoad) {', 'if (false) {'),
+    ('a load of the same address has a number of its own', CPP,
+     '    m_awaitedLoad = ++m_lastLoad;\n    jstring jUrl = env->NewStringUTF(url.toString()',
+     '    static QUrl before;\n    if (url != before)\n        ++m_lastLoad;\n    before = url;\n    m_awaitedLoad = m_lastLoad;\n'
+     '    jstring jUrl = env->NewStringUTF(url.toString()'),
     ('nothing is asked for after stop()', CPP,
-     '    m_askedUrl.clear();\n    callSimpleVoidMethod(m_stopMethod);', '    callSimpleVoidMethod(m_stopMethod);'),
+     '    m_awaitedLoad = 0;\n    callSimpleVoidMethod(m_stopMethod);', '    callSimpleVoidMethod(m_stopMethod);'),
     ('stop() goes back by itself', COMMON,
      'say nothing about a load that has not begun.\n    d->loadOpenedNothing();\n', 'say nothing about a load that has not begun.\n'),
+    ('a page made by another has its bridge', 'mobilewebview/src/js/bootstrap_bridge_android.js', " || scheme === 'blob:'", ''),
+    ('a page made by another gets its messages', JAVA + 'BridgeScriptBuilder.java', " || scheme === 'blob:'", ''),
+    ('a page made by another has its origin, in Java', JAVA + 'OriginUtils.java', 'if (url.startsWith(BLOB)) {', 'if (false) {'),
+    ('a page made by another has its origin, in C++', 'mobilewebview/src/common/origin_utils.cpp',
+     'return isBlob(url) ? QUrl(url.path(QUrl::FullyEncoded)) : url;', 'return url;'),
 ]
 copies = pathlib.Path('build/android-emulator/android-build/src/org/mobilewebview')
 

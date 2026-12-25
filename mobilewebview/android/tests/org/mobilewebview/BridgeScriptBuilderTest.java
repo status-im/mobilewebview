@@ -23,8 +23,9 @@ public final class BridgeScriptBuilderTest {
     private static void shouldAddressTheDeliverScript() {
         String script = BridgeScriptBuilder.buildDeliverScript("qt", "{}", "https://listed.example");
         assertContains(script, "(function(ns, msg, recipient) {"
-            + "  var web = location.protocol === 'https:' || location.protocol === 'http:';"
-            + "  if (recipient && recipient !== (web ? location.origin : location.protocol + '//')) return 'other_page';");
+            + "  var scheme = location.protocol;"
+            + "  var web = scheme === 'https:' || scheme === 'http:' || scheme === 'blob:';"
+            + "  if (recipient && recipient !== (web ? location.origin : scheme + '//')) return 'other_page';");
         assertContains(script, "})(\"qt\", \"{}\", \"https://listed.example\");");
     }
 

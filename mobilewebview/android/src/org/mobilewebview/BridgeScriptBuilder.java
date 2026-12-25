@@ -11,8 +11,9 @@ final class BridgeScriptBuilder {
 
         return String.format(
             "(function(ns, msg, recipient) {" +
-            "  var web = location.protocol === 'https:' || location.protocol === 'http:';" +
-            "  if (recipient && recipient !== (web ? location.origin : location.protocol + '//')) return 'other_page';" +
+            "  var scheme = location.protocol;" +
+            "  var web = scheme === 'https:' || scheme === 'http:' || scheme === 'blob:';" +
+            "  if (recipient && recipient !== (web ? location.origin : scheme + '//')) return 'other_page';" +
             "  var t = window[ns] && window[ns].__deliverMessage;" +
             "  if (typeof t === 'function') {" +
             "    try { t(msg); return 'ok'; }" +

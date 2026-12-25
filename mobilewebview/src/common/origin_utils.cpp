@@ -3,36 +3,52 @@
 #include <QStringList>
 #include <QRegularExpression>
 
-QString extractOrigin(const QUrl &url)
+static bool isBlob(const QUrl &url)
 {
-    // A page at "blob:https://example.com/<id>" has the origin of the page that made it.
-    const QUrl page = url.scheme() == QLatin1String("blob") ? QUrl(url.path(QUrl::FullyEncoded)) : url;
-    if (!page.isValid() || page.scheme().isEmpty() || page.host().isEmpty()) {
-        return QString();
-    }
+    return url.scheme() == QLatin1String("blob");
+}
 
-    QString origin = page.scheme() + QStringLiteral("://") + page.host();
-    int port = page.port();
-    if (port != -1 && port != 80 && port != 443) {
-        origin += QLatin1Char(':') + QString::number(port);
+// A page at "blob:https://example.com/<id>" has the origin of the page that made it.
+static QUrl originPage(const QUrl &url)
+{
+    return isBlob(url) ? QUrl(url.path(QUrl::FullyEncoded)) : url;
+}
+
+// The scheme, the host and the port, unless it is the default one of the scheme.
+static QUrl originUrl(const QUrl &page)
+{
+    QUrl origin = page.adjusted(QUrl::RemoveUserInfo | QUrl::RemovePath | QUrl::RemoveQuery
+                                | QUrl::RemoveFragment);
+    const QString scheme = page.scheme();
+    const int port = page.port();
+    if ((port == 443 && scheme == QLatin1String("https"))
+        || (port == 80 && scheme == QLatin1String("http"))) {
+        origin.setPort(-1);
     }
     return origin;
 }
 
+QString extractOrigin(const QUrl &url)
+{
+    const QUrl page = originPage(url);
+    if (!page.isValid() || page.scheme().isEmpty() || page.host().isEmpty()) {
+        return QString();
+    }
+    return originUrl(page).toString();
+}
+
 QString locationOrigin(const QUrl &url)
 {
-    const QString scheme = url.scheme();
-    const bool https = scheme == QLatin1String("https");
-    if (!https && scheme != QLatin1String("http")) {
-        return scheme.isEmpty() ? QString() : scheme + QStringLiteral("://");
+    const QUrl page = originPage(url);
+    const QString scheme = page.scheme();
+    if (scheme.isEmpty()) {
+        // "blob:null/<id>" was made by a page without an origin.
+        return isBlob(url) ? QStringLiteral("null") : QString();
     }
-
-    QUrl origin = url.adjusted(QUrl::RemoveUserInfo | QUrl::RemovePath | QUrl::RemoveQuery
-                               | QUrl::RemoveFragment);
-    if (origin.port() == (https ? 443 : 80)) {
-        origin.setPort(-1);
+    if (scheme != QLatin1String("https") && scheme != QLatin1String("http")) {
+        return scheme + QStringLiteral("://");
     }
-    return origin.toString(QUrl::FullyEncoded);
+    return originUrl(page).toString(QUrl::FullyEncoded);
 }
 
 QStringList originSpellings(const QString &entry)

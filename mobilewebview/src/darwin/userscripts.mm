@@ -64,8 +64,9 @@ public:
         // Inline deliver_direct.js - delivers message directly to __deliverMessage in page world
         static const char* kDeliverScript =
             "(function(ns, msg, recipient) {"
-            "  var web = location.protocol === 'https:' || location.protocol === 'http:';"
-            "  if (recipient && recipient !== (web ? location.origin : location.protocol + '//')) return 'other_page';"
+            "  var scheme = location.protocol;"
+            "  var web = scheme === 'https:' || scheme === 'http:' || scheme === 'blob:';"
+            "  if (recipient && recipient !== (web ? location.origin : scheme + '//')) return 'other_page';"
             "  var t = window[ns] && window[ns].__deliverMessage;"
             "  if (typeof t === 'function') {"
             "    try { t(msg); return 'ok'; }"
@@ -159,8 +160,9 @@ public:
         // Inline deliver_push.js - dispatches DOM event from bridge world to page world
         static const char* kDeliverScript =
             "(function(msg, recipient) {"
-            "  var web = location.protocol === 'https:' || location.protocol === 'http:';"
-            "  if (recipient && recipient !== (web ? self.origin : location.protocol + '//')) return 'other_page';"
+            "  var scheme = location.protocol;"
+            "  var web = scheme === 'https:' || scheme === 'http:' || scheme === 'blob:';"
+            "  if (recipient && recipient !== (web ? self.origin : scheme + '//')) return 'other_page';"
             "  try {"
             "    document.dispatchEvent(new CustomEvent('__sq_push__', { detail: msg }));"
             "    return 'ok';"

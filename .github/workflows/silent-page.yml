@@ -26,6 +26,10 @@ jobs:
           java-version: "17"
       - run: bash scripts/run_java_android_tests.sh
       - run: bash scripts/run_android_jni_tests.sh
+      - run: npm ci && npm test
+        working-directory: mobilewebview/tests/js
+      - name: Break it
+        run: python3 trials/mutate_java.py
 
   macos:
     strategy:
@@ -42,7 +46,7 @@ jobs:
       - uses: actions/checkout@v4
         if: matrix.code == 'old' || matrix.code == 'first look'
         with:
-          ref: ${{ matrix.code == 'old' && '9901ec05fbab4d56bd05a8645344c4bffec70d27' || '4053c6138c75845269d361a1f7394d5d4f0d6f87' }}
+          ref: ${{ matrix.code == 'old' && '007d05347e094af72c219642c72a2e83f71a6c32' || '4053c6138c75845269d361a1f7394d5d4f0d6f87' }}
           path: base
       - uses: jurplel/install-qt-action@v4
         with:
@@ -59,7 +63,7 @@ jobs:
       - name: Build
         run: |
           cmake -S "$ROOT/mobilewebview" -B build -G Ninja -DBUILD_TESTING=ON
-          cmake --build build --parallel --target tst_mobilewebview_e2e tst_mobilewebviewbackend_common
+          cmake --build build --parallel --target tst_mobilewebview_e2e tst_mobilewebviewbackend_common tst_userscripts_manager tst_origin_utils
       - name: The live tests
         if: matrix.code != 'broken on purpose'
         shell: bash
@@ -67,7 +71,14 @@ jobs:
       - name: The tests without a page
         if: always() && matrix.code != 'broken on purpose'
         shell: bash
-        run: build/tests/tst_mobilewebviewbackend_common | grep -E '^(FAIL!|Totals|   (Actual|Expected|Loc))'
+        run: |
+          failed=0
+          for name in tst_origin_utils tst_userscripts_manager tst_mobilewebviewbackend_common; do
+            echo "== $name"
+            build/tests/$name > said.txt 2>&1 || failed=1
+            grep -E '^(FAIL!|Totals|   (Actual|Expected|Loc))' said.txt || tail -30 said.txt
+          done
+          exit $failed
       - name: Again and again
         if: always() && (matrix.code == 'new' || matrix.code == 'same site')
         run: |
@@ -97,13 +108,13 @@ jobs:
       ROOT: ${{ (matrix.code == 'old' || matrix.code == 'first look') && 'base' || '.' }}
       SHORT: ${{ (matrix.code == 'same site' || matrix.code == 'broken on purpose') && 'short' || '' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
         if: matrix.code == 'old' || matrix.code == 'first look'
         with:
-          ref: ${{ matrix.code == 'old' && '9901ec05fbab4d56bd05a8645344c4bffec70d27' || '4053c6138c75845269d361a1f7394d5d4f0d6f87' }}
+          ref: ${{ matrix.code == 'old' && '007d05347e094af72c219642c72a2e83f71a6c32' || '4053c6138c75845269d361a1f7394d5d4f0d6f87' }}
           path: base
       - uses: actions/setup-java@v4
         with:

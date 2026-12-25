@@ -28,6 +28,57 @@ private slots:
             QVERIFY2(waitFor([&]() { return backend.url() == first.url(); }), qPrintable(backend.url().toString()));
             QVERIFY2(app.servesPage(1), qPrintable(app.state()));
         }
+
+        // The page is followed as before.
+        runJs(backend, QStringLiteral("location.hash = 'part'"));
+        QVERIFY2(waitFor([&]() { return backend.url().fragment() == QLatin1String("part"); }), qPrintable(backend.url().toString()));
+    }
+
+    void pageMadeByAnotherHasItsBridge_data()
+    {
+        QTest::addColumn<bool>("listed");
+        QTest::newRow("made by a listed page") << true;
+        QTest::newRow("made by another page") << false;
+    }
+
+    // A blob: page in place of the page that made it.
+    void pageMadeByAnotherHasItsBridge()
+    {
+        QFETCH(bool, listed);
+        OriginServer site;
+        OriginServer elsewhere(QStringLiteral("localhost"));
+        QQuickWindow window;
+        MobileWebViewBackend backend;
+        attachToWindow(backend, window);
+        QVERIFY(backend.installMessageBridge(QStringLiteral("qt"), {listed ? site.origin() : elsewhere.origin()}, QStringLiteral("key")));
+        QSignalSpy messages(&backend, &MobileWebViewBackend::webMessageReceived);
+        backend.loadUrl(QUrl(site.origin() + QStringLiteral("/silent")));
+        QTRY_VERIFY_WITH_TIMEOUT(backend.loaded(), 10000);
+
+        runJs(backend, QStringLiteral(
+            "location.href = URL.createObjectURL(new Blob([`<!doctype html><body>made<script>"
+            "const wait = setInterval(() => { if (!window.qt) return; clearInterval(wait);"
+            "const shown = document.documentElement.dataset;"
+            "qt.webChannelTransport.onmessage = event => shown.got = event.data;"
+            "onclick = () => qt.webChannelTransport.send('hello');"
+            "shown.ready = 1; }, 10);</script>`], {type: 'text/html'})); 1"));
+        QVERIFY(waitFor([&]() {
+            return runJs(backend, QStringLiteral("document.documentElement.dataset.ready || ''")) == QLatin1String("1");
+        }));
+        QVERIFY2(backend.url().toString().startsWith(QStringLiteral("blob:") + site.origin()), qPrintable(backend.url().toString()));
+
+        // Answered before the page has said anything, and after.
+        for (const int calls : {0, 1}) {
+            if (calls)
+                runJs(backend, QStringLiteral("document.body.click(); 1"));
+            QTRY_COMPARE_WITH_TIMEOUT(messages.count(), listed ? calls : 0, 5000);
+            const QString answer = QStringLiteral("answer %1").arg(calls);
+            backend.postMessageToJavaScript(answer);
+            QCOMPARE(runJs(backend, QStringLiteral("document.documentElement.dataset.got || 'nothing'")),
+                     listed ? answer : QStringLiteral("nothing"));
+        }
+        for (const QList<QVariant> &message : messages)
+            QCOMPARE(message.at(1).toString(), site.origin());
     }
 
     // prepare.py answers for the user, run.sh touches the page.

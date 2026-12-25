@@ -10,8 +10,9 @@
 // Extracts the origin string from a QUrl (format: "protocol://host" or "protocol://host:port")
 QString extractOrigin(const QUrl &url);
 
-// location.origin of a web page at this URL, as the page itself reads it. A page outside
-// the web goes by its scheme, "file://": engines disagree on the origin of such pages.
+// location.origin of a web page at this URL, as the page itself reads it; for a blob: URL that
+// is the origin of the page that made it. A page outside the web goes by its scheme, "file://":
+// engines disagree on the origin of such pages.
 QString locationOrigin(const QUrl &url);
 
 // An entry of a host's origin list in the spellings a page may be reported in:

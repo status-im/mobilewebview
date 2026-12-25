@@ -60,14 +60,11 @@ if api < 31:
                  '            "onpageshow', '            "onpageshow'),
                 ('"qt.webChannelTransport.onmessage ="\n', '"const wait = setInterval(() => { if (!window.qt) return; clearInterval(wait);"\n'
                  '                            "qt.webChannelTransport.onmessage ="\n'),
-                ('"qt.webChannelTransport.send(\'hello\');"',
-                 '"qt.webChannelTransport.send(\'hello\'); document.documentElement.dataset.ready = 1; }, 10);"'),
+                ('"onclick();"', '"onclick(); document.documentElement.dataset.ready = 1; }, 10);"'),
                 ('    // The script runs after the message', '    // The page is ready now, and the script runs after the message'),
-                ('    QTRY_VERIFY_WITH_TIMEOUT(backend.loaded(), 10000);\n\n    backend.postMessageToJavaScript(QStringLiteral("answer"));',
-                 '    QTRY_VERIFY_WITH_TIMEOUT(backend.loaded(), 10000);\n'
+                ('    // From here on the page goes by the origin of its last message.\n',
                  '    QTRY_VERIFY_WITH_TIMEOUT(baseUrl.isEmpty() || runJs(backend, QStringLiteral(\n'
-                 '        "document.documentElement.dataset.ready")) == QLatin1String("1"), 10000);\n\n'
-                 '    backend.postMessageToJavaScript(QStringLiteral("answer"));'),
+                 '        "document.documentElement.dataset.ready")) == QLatin1String("1"), 10000);\n'),
                 ('"<script>new QWebChannel(qt.webChannelTransport,"',
                  '"<script>const wait = setInterval(() => window.QWebChannel && !clearInterval(wait) &&"\n'
                  '                    "new QWebChannel(qt.webChannelTransport,"'),

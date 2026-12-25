@@ -344,7 +344,9 @@ private slots:
     void loadFileUrlDefaultsReadAccessToOwnDirectory();
     void loadFileUrlContentSurvivesStoreRecreateAsFileLoad();
     void loadFileUrlReplayDroppedAfterNavigatingAwayFromFile();
+    void loadFileUrlReplayedWhenTheViewIsBackAtTheFile_data();
     void loadFileUrlReplayedWhenTheViewIsBackAtTheFile();
+    void loadFileUrlReplayedUnderTheGrantOfTheFileOnShow();
     void loadFileUrlRefusesAGrantThatDoesNotCoverTheFile();
     void loadFileUrlTakesContentUrisWhereThePlatformReadsThem();
     void loadFileUrlContentPreviewReplaysAsFileLoadAfterAFragmentChange();
@@ -1071,6 +1073,13 @@ void MobileWebViewBackendCommonTest::messagesReachOnlyPagesOfHostOrigins()
     backend.updateUrlState(QUrl(kOther + QStringLiteral("/page")));
     QVERIFY(!sends(backend));
 
+    // A page goes by the one that made it.
+    backend.updateUrlState(QUrl(QStringLiteral("blob:") + kListed + QStringLiteral("/9c4a")));
+    QVERIFY(sends(backend));
+    QCOMPARE(g_lastCreatedPrivate->messageRecipient(), kListed);
+    backend.updateUrlState(QUrl(QStringLiteral("blob:") + kOther + QStringLiteral("/9c4a")));
+    QVERIFY(!sends(backend));
+
     // Asking for a page does not put it on show.
     backend.loadUrl(QUrl(kListed + QStringLiteral("/page")));
     QVERIFY(!sends(backend));
@@ -1124,9 +1133,11 @@ void MobileWebViewBackendCommonTest::withoutHostOriginsThePageOnShowUsesTheBridg
     QVERIFY(hears(backend, kOther));
 
     // One without an origin leaves nobody to hear.
-    backend.updateUrlState(QUrl(QStringLiteral("about:blank")));
-    QVERIFY(!hears(backend, kOther));
-    QVERIFY(sends(backend));
+    for (const char *page : {"about:blank", "blob:null/9c4a"}) {
+        backend.updateUrlState(QUrl(QString::fromLatin1(page)));
+        QVERIFY2(!hears(backend, kOther), page);
+        QVERIFY2(sends(backend), page);
+    }
 }
 
 void MobileWebViewBackendCommonTest::withoutHostOriginsTheChannelFollowsThePage()
@@ -1546,9 +1557,23 @@ void MobileWebViewBackendCommonTest::loadFileUrlReplayDroppedAfterNavigatingAway
     QCOMPARE(d->lastLoadedUrl, webUrl);
 }
 
+void MobileWebViewBackendCommonTest::loadFileUrlReplayedWhenTheViewIsBackAtTheFile_data()
+{
+    QTest::addColumn<QUrl>("next");
+    QTest::addColumn<bool>("stopped");
+
+    QTest::newRow("a page did not open") << QUrl(QStringLiteral("https://example.com/report.zip")) << false;
+    const QUrl other = QUrl::fromLocalFile(QStringLiteral("/tmp/mwv-other/report.pdf"));
+    QTest::newRow("another file did not open") << other << false;
+    QTest::newRow("another file was stopped") << other << true;
+}
+
 void MobileWebViewBackendCommonTest::loadFileUrlReplayedWhenTheViewIsBackAtTheFile()
 {
-    // The host asked for a page, no page opened, and the file is still on show.
+    // The host asked for something else, nothing opened, and the file is still on show.
+    QFETCH(QUrl, next);
+    QFETCH(bool, stopped);
+
     g_lastCreatedPrivate = nullptr;
     MobileWebViewBackend backend;
     QVERIFY(g_lastCreatedPrivate != nullptr);
@@ -1558,8 +1583,16 @@ void MobileWebViewBackendCommonTest::loadFileUrlReplayedWhenTheViewIsBackAtTheFi
     const QUrl readAccessDir = QUrl::fromLocalFile(QStringLiteral("/tmp/mwv-downloads"));
     backend.loadFileUrl(fileUrl, readAccessDir);
     d->m_nativeViewSetup = true;
-    backend.loadUrl(QUrl(QStringLiteral("https://example.com/report.zip")));
     backend.updateUrlState(fileUrl);
+    if (next.isLocalFile())
+        backend.loadFileUrl(next, next);
+    else
+        backend.loadUrl(next);
+    if (stopped)
+        backend.stop();
+    else
+        backend.updateUrlState(fileUrl);
+    QCOMPARE(backend.url(), fileUrl);
 
     const int loadFileUrlBefore = d->loadFileUrlCalls;
     const int loadUrlBefore = d->loadUrlCalls;
@@ -1570,6 +1603,43 @@ void MobileWebViewBackendCommonTest::loadFileUrlReplayedWhenTheViewIsBackAtTheFi
     QCOMPARE(d->loadUrlCalls, loadUrlBefore);
     QCOMPARE(d->lastLoadedFileUrl, fileUrl);
     QCOMPARE(d->lastFileReadAccessUrl, readAccessDir);
+}
+
+void MobileWebViewBackendCommonTest::loadFileUrlReplayedUnderTheGrantOfTheFileOnShow()
+{
+    g_lastCreatedPrivate = nullptr;
+    MobileWebViewBackend backend;
+    QVERIFY(g_lastCreatedPrivate != nullptr);
+    auto *d = g_lastCreatedPrivate;
+    d->readsContentUrisValue = true;
+
+    // As the host named them: the grant for a content:// URI is the URI itself.
+    const QString first = QStringLiteral("content://com.Example.Files/doc/1");
+    const QString second = QStringLiteral("content://com.Example.Files/doc/2");
+    backend.loadFileUrl(first, first);
+    d->m_nativeViewSetup = true;
+    backend.updateUrlState(QUrl(first));
+    backend.loadFileUrl(second, second);
+
+    // The second file opens, the user goes back to the first one, and on to the second again.
+    for (const QString &shown : {second, first, second}) {
+        backend.updateUrlState(QUrl(shown));
+        const int loadsBefore = d->loadFileUrlCalls;
+        backend.setOffTheRecord(!backend.offTheRecord());
+        QCOMPARE(d->loadFileUrlCalls, loadsBefore + 1);
+        QCOMPARE(d->lastLoadedFileText, shown);
+        QCOMPARE(d->lastFileReadAccessUrl, QUrl(shown));
+    }
+
+    // A file opened anew is under the grant given last.
+    const QUrl file = QUrl::fromLocalFile(QStringLiteral("/tmp/mwv-downloads/page.html"));
+    for (const QUrl &grant : {QUrl::fromLocalFile(QStringLiteral("/tmp/mwv-downloads")), file}) {
+        backend.loadFileUrl(file, grant);
+        backend.updateUrlState(file);
+        backend.setOffTheRecord(!backend.offTheRecord());
+        QCOMPARE(d->lastLoadedFileUrl, file);
+        QCOMPARE(d->lastFileReadAccessUrl, grant);
+    }
 }
 
 void MobileWebViewBackendCommonTest::loadFileUrlRefusesAGrantThatDoesNotCoverTheFile()

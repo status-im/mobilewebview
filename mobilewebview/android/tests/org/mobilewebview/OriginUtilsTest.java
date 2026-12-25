@@ -14,6 +14,18 @@ public final class OriginUtilsTest {
             OriginUtils.extractOrigin("http://example.com:8080/path"));
         assertEquals("http://example.com",
             OriginUtils.extractOrigin("http://example.com:80/path"));
+        assertEquals("https://example.com",
+            OriginUtils.extractOrigin("https://example.com:443/path"));
+        assertEquals("https://example.com:80",
+            OriginUtils.extractOrigin("https://example.com:80/path"));
+        assertEquals("http://example.com:443",
+            OriginUtils.extractOrigin("http://example.com:443/path"));
+        assertEquals("http://[::1]:8080",
+            OriginUtils.extractOrigin("http://[::1]:8080/path"));
+        assertEquals("https://example.com:8080",
+            OriginUtils.extractOrigin("blob:https://example.com:8080/9c4a"));
+        assertEquals("",
+            OriginUtils.extractOrigin("blob:null/9c4a"));
         assertEquals("",
             OriginUtils.extractOrigin("invalid-url"));
         assertEquals("",
