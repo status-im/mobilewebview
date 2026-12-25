@@ -18,7 +18,7 @@ env:
   QT_MODULES: qthttpserver qtwebchannel qtwebsockets
   # The scripts of status-app before the repair of its issue 23845 and after it.
   BEFORE: 3c5ff72175df6986b01996fa3c4e0874539a8fda
-  AFTER: ce73932fce8643baa2df4964e0adbad11b61adf6
+  AFTER: 4f7636b0f56f29533e9151373fc55bf153b1732a
 
 defaults:
   run:
@@ -26,7 +26,6 @@ defaults:
 
 jobs:
   webengine:
-    if: false
     name: Qt WebEngine (${{ matrix.os }}), ${{ matrix.scripts }}
     strategy:
       fail-fast: false
@@ -94,7 +93,6 @@ jobs:
           path: results
 
   ios:
-    if: false
     name: iOS, MobileWebView ${{ matrix.library }}, ${{ matrix.scripts }}
     strategy:
       fail-fast: false
@@ -165,8 +163,8 @@ jobs:
       matrix:
         include:
           # The commit that this status-app is built with, and the one that is to follow.
-          - { library: pinned, commit: f9c6b692c3b1e65e503703389f39af5d88dfabc5, scripts: candidate }
-          - { library: next, commit: 310452398514973c5742b8d3b444fb7e6ea56608, scripts: candidate }
+          - { library: pinned, commit: f9c6b692c3b1e65e503703389f39af5d88dfabc5, scripts: after }
+          - { library: next, commit: 310452398514973c5742b8d3b444fb7e6ea56608, scripts: after }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -184,13 +182,10 @@ jobs:
         with:
           ref: ${{ matrix.commit }}
           path: code
-      - if: matrix.scripts == 'candidate'
-        run: git -C status-app apply --verbose "$PWD/trial/trials/status-wallet/candidate.patch"
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: python3 trial/trials/status-wallet/assemble.py mobilewebview status-app/ui/app/AppLayouts/Browser code
         env:
-          ROUNDS: 40
-          ONLY: light page
+          ROUNDS: 10
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
