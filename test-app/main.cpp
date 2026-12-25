@@ -12,6 +12,9 @@
 #include "agentcontrol.h"
 #include "downloadtestsupport.h"
 #include "openedfileintake.h"
+#include "samplefiles.h"
+#include "testsite.h"
+#include "viewjournal.h"
 
 static QString loadTextResource(const QString &path)
 {
@@ -24,6 +27,10 @@ static QString loadTextResource(const QString &path)
 
 int main(int argc, char *argv[])
 {
+    // The controls look the same everywhere: the styles of a platform do not take ours.
+    if (!qEnvironmentVariableIsSet("QT_QUICK_CONTROLS_STYLE"))
+        qputenv("QT_QUICK_CONTROLS_STYLE", "Basic");
+
     QGuiApplication app(argc, argv);
     qmlRegisterType<MobileWebViewBackend>("MobileWebView", 1, 0, "MobileWebViewBackend");
     // Capabilities are process facts, so QML reads them off a singleton and
@@ -39,7 +46,10 @@ int main(int argc, char *argv[])
 
     DownloadTestSupport downloadTestSupport;
     OpenedFileIntake openedFileIntake;
-    AgentControl agentControl;
+    TestSite testSite;
+    SampleFiles sampleFiles;
+    ViewJournal viewJournal;
+    AgentControl agentControl(testSite, viewJournal);
 
     QQmlApplicationEngine engine;
     engine.addImportPath(QStringLiteral("qrc:/"));
@@ -53,6 +63,9 @@ int main(int argc, char *argv[])
         QStringLiteral("_downloadTest"), &downloadTestSupport);
     engine.rootContext()->setContextProperty(
         QStringLiteral("_openedFile"), &openedFileIntake);
+    engine.rootContext()->setContextProperty(QStringLiteral("_site"), &testSite);
+    engine.rootContext()->setContextProperty(QStringLiteral("_journal"), &viewJournal);
+    engine.rootContext()->setContextProperty(QStringLiteral("_samples"), &sampleFiles);
     engine.rootContext()->setContextProperty(
         QStringLiteral("_agentPort"), 0);
 

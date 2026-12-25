@@ -5,13 +5,16 @@ description: >-
   mobilewebview-test-app MCP server — open feature screens, navigate, eval JS,
   invoke harness actions, read verdicts, screenshot. Use when reproducing or
   verifying MobileWebView behavior in test-app: navigation, find, zoom, cookies,
-  localStorage, profile isolation, data clearing, downloads, scripts, or rendering.
+  localStorage, profile isolation, data clearing, downloads, scripts, messages,
+  links, media, local files, or rendering.
 ---
 
 # MobileWebView test-app (agent control)
 
-Automate the macOS test harness without clicking. The app exposes a localhost
-HTTP control API; the MCP server wraps it as tools.
+Automate the test harness without clicking. The app exposes a localhost
+HTTP control API; the MCP server wraps it as tools. The scenarios in
+[test-app/e2e](../../test-app/e2e/README.md) use the same API: look there for
+what a screen is expected to do.
 
 ## Prerequisites
 
@@ -35,7 +38,7 @@ Or point any MCP host at `test-app/mcp/mcp.json`.
 
 ```bash
 cd <repo-root>
-./run_macos.sh   # or: make run TARGET_OS=macos
+make run TARGET_OS=macos
 ```
 
 Status bar shows `agent :17321 · …`. Override with `MWV_AGENT_PORT` (`0` disables).
@@ -46,11 +49,14 @@ Status bar shows `agent :17321 · …`. Override with `MWV_AGENT_PORT` (`0` disa
 
 ```
 mwv_health
+mwv_capabilities          # what the engine of this platform can do
 mwv_list_screens          # ids: navigation, downloads, data-clearing, …
 mwv_open_screen(id)
-mwv_state                 # screenId, actions[], webView{}, screen{}
+mwv_state                 # screenId, actions[], webView{}, screen{}, site{}, window{}
 mwv_navigate / mwv_invoke / mwv_eval_js / mwv_set_prop
 mwv_wait_loaded
+mwv_events                # the signals of all views, in their order
+mwv_site_requests(path)   # what reached the site of the app
 mwv_screenshot → Read the PNG
 mwv_go_home or mwv_press_back
 ```
@@ -70,10 +76,23 @@ and `mwv_eval_js` over guessing UI coordinates.
 | `profile-isolation` | Profile isolation |
 | `data-clearing` | Data clearing |
 | `origin` | Origin |
+| `user-agent` | User-Agent |
+| `messages` | Messages (app ↔ page, by origin) |
+| `links` | Links & windows (what a page opens in a new window) |
+| `media` | Media |
+| `local-files` | Local files (Read Grant, PDF, text) |
 | `scripts` | Scripts & isolation |
 | `rendering` | Snapshot & Freeze |
 | `downloads` | Downloads |
 | `opened-file` | Opened file ("Open with": receipt, in-place read, copy, Web View load) |
+| `capabilities` | Capabilities |
+
+## Pages to test on
+
+The app serves a site itself, so nothing depends on the internet. `mwv_state().site` has its
+address twice: `url` and `otherUrl` are two sites for the engine. The pages are in
+`test-app/web/site/`, and `test-app/testsite.h` lists those that are made on request
+(`/page/<title>`, `/headers`, `/redirect/<path>`, `/never`, `/large-<MiB>.bin`, …).
 
 ## Downloads harness (example)
 

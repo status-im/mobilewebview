@@ -67,7 +67,7 @@ OpenedFileIntake::~OpenedFileIntake()
     OpenedFilePlatform::setNativeReceiver({});
 }
 
-QString OpenedFileIntake::platform() const
+QString OpenedFileIntake::platform()
 {
 #if defined(Q_OS_IOS)
     return QStringLiteral("ios");

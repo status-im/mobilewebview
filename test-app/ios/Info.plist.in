@@ -37,6 +37,13 @@
     <key>LSRequiresIPhoneOS</key>
     <true/>
 
+    <!-- The test site is at http://127.0.0.1. -->
+    <key>NSAppTransportSecurity</key>
+    <dict>
+        <key>NSAllowsLocalNetworking</key>
+        <true/>
+    </dict>
+
     <key>UILaunchStoryboardName</key>
     <string>@qt_ios_launch_screen_plist_entry@</string>
 

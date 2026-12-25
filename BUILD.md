@@ -185,3 +185,6 @@ the same on every platform, but for those named after one (`tst_windows_*`). Wit
 are skipped, or fail when `MOBILEWEBVIEW_ENGINE_REQUIRED=1` says that there is one. What the engine
 of one platform should do and does not yet stands in `mobilewebview/tests/engine_skips.txt` with the
 reason.
+
+The scenarios in `test-app/e2e` drive the whole test-app instead, on macOS and Windows. How to run
+them and what they may do to the screen of your computer: [test-app/e2e/README.md](test-app/e2e/README.md).

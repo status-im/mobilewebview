@@ -10,7 +10,7 @@ Item {
     property bool showNavBar: true
 
     property bool hasWebView: true
-    property url initialUrl: "https://example.com/"
+    property url initialUrl: _site.url
     property bool autoLoad: true
     property var userScripts: []
     property var webChannel: null
@@ -204,9 +204,9 @@ Item {
 
                         Item {
                             id: contentSlot
-                            width: parent.width
+                            width: contentColumn.width - contentColumn.leftPadding - contentColumn.rightPadding
                             implicitHeight: root.contentFillsViewport
-                                ? Math.max(0, contentFlickable.height - topPadding - bottomPadding)
+                                ? Math.max(0, contentFlickable.height - contentColumn.topPadding - contentColumn.bottomPadding)
                                 : childrenRect.height
                         }
                     }
