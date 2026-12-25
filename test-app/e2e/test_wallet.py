@@ -50,6 +50,20 @@ def test_dapp_connects_and_gets_a_signature(app: App) -> None:
     expect_text(app, "signature", app.screen["signatures"][HELLO])
 
 
+def test_dapp_hears_when_it_gets_the_account(app: App) -> None:
+    app.open("wallet")
+    account = app.screen["account"]
+    expect_text(app, "wallet", "Test wallet")
+
+    # The second time it has the account already, so nothing changes.
+    for _ in range(2):
+        press(app, "connect")
+        asked(app, "eth_requestAccounts")
+        app.invoke("approve")
+        expect_text(app, "account", account)
+        expect_text(app, "changes", account)
+
+
 @pytest.mark.live
 def test_dapp_of_metamask_accepts_the_signature(app: App) -> None:
     """It is made for tests of wallets, and finds out by itself who has signed."""

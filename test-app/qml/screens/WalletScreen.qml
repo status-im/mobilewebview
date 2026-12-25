@@ -62,6 +62,7 @@ ScreenScaffold {
         readonly property string rdns: root.isMetaMask ? "io.metamask" : "org.mobilewebview.test"
 
         signal answered(string answer)
+        signal accountsChanged(var accounts)
 
         // The page before has nobody left to answer.
         function start() { root.requests = [] }
@@ -89,7 +90,10 @@ ScreenScaffold {
         const request = root.requests[0]
         const signature = root.signatures[request.params[0]]
         if (request.method === "eth_requestAccounts") {
-            root.connectedSites = root.connectedSites.concat([request.site])
+            if (!root.connectedSites.includes(request.site)) {
+                root.connectedSites = root.connectedSites.concat([request.site])
+                wallet.accountsChanged([root.account])
+            }
             root.answer({ result: [root.account] })
         } else if (request.method === "personal_sign" && signature) {
             root.answer({ result: signature })

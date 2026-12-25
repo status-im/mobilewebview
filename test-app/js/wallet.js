@@ -6,6 +6,8 @@
   function start(channel) {
     const wallet = channel.objects.wallet;
     const waiting = new Map();
+    const listeners = new Map();
+    const listenersOf = (event) => listeners.get(event) || [];
     let last = 0;
 
     const provider = {
@@ -14,10 +16,22 @@
         waiting.set(++last, { resolve, reject });
         wallet.ask(JSON.stringify({ id: last, method, params }));
       }),
-      // The account and the chain never change, so there is nothing to tell.
-      on: () => provider,
-      removeListener: () => provider,
+      // As EventEmitter of Node.js.
+      on: (event, listener) => {
+        listeners.set(event, [...listenersOf(event), listener]);
+        return provider;
+      },
+      removeListener: (event, listener) => {
+        const place = listenersOf(event).lastIndexOf(listener);
+        listeners.set(event, listenersOf(event).filter((one, index) => index !== place));
+        return provider;
+      },
     };
+
+    // The only event: the chain never changes.
+    wallet.accountsChanged.connect((accounts) => {
+      listenersOf('accountsChanged').forEach((listener) => listener(accounts));
+    });
 
     wallet.answered.connect((answer) => {
       const { id, result, error } = JSON.parse(answer);
