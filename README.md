@@ -2,15 +2,16 @@
 
 [![CMake Tests](https://github.com/status-im/mobilewebview/actions/workflows/ci.yml/badge.svg)](https://github.com/status-im/mobilewebview/actions/workflows/ci.yml)
 
-Cross-platform native WebView for Qt applications — Android, iOS, macOS. The library also builds on
-Windows and Linux, where it has no engine yet: `MobileWebViewCapabilities.available` is false there.
+Cross-platform native WebView for Qt applications — Android, iOS, macOS, Windows. The library also
+builds on Linux, where it has no engine yet: `MobileWebViewCapabilities.available` is false there.
 
 The repository contains:
 
 - `mobilewebview/` — reusable Qt library (`MobileWebView`)
 - `test-app/` — standalone test application that exercises the library
 - `test-app/mcp/` — MCP server so a Cursor agent can drive the test-app
-- `Makefile` — single entry point for building and running on all platforms
+- `Makefile` — single entry point for building and running on Apple platforms and Android; Windows
+  and Linux are built with CMake, see [BUILD.md](BUILD.md)
 
 ## Quick start
 
@@ -74,14 +75,15 @@ See [BUILD.md](BUILD.md) for details on building `MobileWebView` as a static or 
 | iOS | 17 | Persistent storage uses per-account `WKWebsiteDataStore` identifiers |
 | macOS | 14 | Same storage model as iOS |
 | Android | WebView 113+ | Requires `androidx.webkit` MULTI_PROFILE for per-account isolation and incognito profiles |
-| Windows, Linux | — | Builds, but shows no pages yet |
+| Windows | WebView2 Runtime 131+ | A part of Windows 11, installed on most Windows 10; one WebView2 profile per account |
+| Linux | — | Builds, but shows no pages yet |
 
 ## Storage profiles (standard / incognito)
 
 `MobileWebViewBackend` exposes `offTheRecord` and `storageName` properties. Standard mode
 persists cookies, HTTP cache, and DOM storage per `storageName` partition. Incognito mode uses
-an ephemeral store (in-memory on Apple; a deletable Android profile that is removed on
-teardown and swept after crashes).
+an ephemeral store (in-memory on Apple; a deletable Android profile or a WebView2 InPrivate
+profile that is removed after use and swept after crashes).
 
 Changing either property on a live webview recreates the native view and reloads the current URL.
 

@@ -1,7 +1,6 @@
 #include "enginetest.h"
 
 #include <QFile>
-#include <QTcpSocket>
 
 namespace {
 
@@ -46,8 +45,11 @@ QHash<QString, QString> readSkips(QString *error)
 
 void EngineTest::init()
 {
-    if (!MobileWebViewCapabilities::isAvailable())
+    if (!MobileWebViewCapabilities::isAvailable()) {
+        if (qEnvironmentVariableIntValue("MOBILEWEBVIEW_ENGINE_REQUIRED"))
+            QFAIL("This machine is said to have a web engine, and the library finds none");
         QSKIP("No web engine on this system");
+    }
 
     static QString error;
     static const QHash<QString, QString> skips = readSkips(&error);
@@ -68,14 +70,20 @@ PageServer::PageServer(QObject *parent)
         qFatal("PageServer: %s", qPrintable(errorString()));
 }
 
-void PageServer::setPage(const QByteArray &path, const QByteArray &body, const QByteArray &headers)
+void PageServer::setPage(const QByteArray &path, const QByteArray &body, const QByteArray &headers,
+                         const QByteArray &status)
 {
-    m_responses.insert(path, "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: "
+    m_responses.insert(path, "HTTP/1.1 " + status + "\r\nConnection: close\r\nContent-Length: "
                            + QByteArray::number(body.size()) + "\r\n"
                            + (headers.toLower().contains("content-type:")
                                   ? QByteArray()
                                   : QByteArrayLiteral("Content-Type: text/html; charset=utf-8\r\n"))
                            + headers + "\r\n" + body);
+    const auto waiting = m_held.take(path);
+    for (QTcpSocket *socket : waiting) {
+        if (socket)
+            answer(socket, path);
+    }
 }
 
 QUrl PageServer::url(const QByteArray &path, const QString &host) const
@@ -109,11 +117,19 @@ void PageServer::serve()
                 return;
             const QByteArray path = request.split(' ').value(1);
             m_requests[path].append(request);
-            socket->write(m_responses.value(
-                path, "HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"));
-            socket->disconnectFromHost();
+            if (const auto held = m_held.find(path); held != m_held.end())
+                held->append(socket);
+            else
+                answer(socket, path);
         });
     }
+}
+
+void PageServer::answer(QTcpSocket *socket, const QByteArray &path)
+{
+    socket->write(m_responses.value(
+        path, "HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"));
+    socket->disconnectFromHost();
 }
 
 namespace EngineTesting {

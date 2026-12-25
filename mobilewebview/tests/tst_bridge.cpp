@@ -17,6 +17,7 @@ private slots:
     void onlyAllowedOriginsAreHeard();
     void framesAreNotHeard();
     void sandboxedPageIsNotHeard();
+    void bridgeStaysWhenHostScriptsChangeTwice();
     void pageSavesWhatItMade_data();
     void pageSavesWhatItMade();
 };
@@ -100,6 +101,34 @@ void BridgeTest::sandboxedPageIsNotHeard()
     QVERIFY(loadUrl(backend, site.url("/page")));
 
     QTRY_COMPARE(heard(messages), QStringList({QStringLiteral("page")}));
+}
+
+void BridgeTest::bridgeStaysWhenHostScriptsChangeTwice()
+{
+    QTemporaryDir dir;
+    QVariantList scripts;
+    for (int i = 0; i < 40; ++i) {
+        QFile script(dir.filePath(QStringLiteral("%1.js").arg(i)));
+        QVERIFY(script.open(QIODevice::WriteOnly) && script.write("window.old = true;") > 0);
+        scripts.append(script.fileName());
+    }
+    PageServer site;
+    site.setPage("/", "<script>qt.webChannelTransport.send('old: ' + window.old)</script>");
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    attachToWindow(backend, window);
+    const auto install = [&backend](const QVariantList &hostScripts) {
+        backend.setUserScripts(hostScripts);
+        return backend.installMessageBridge(QStringLiteral("qt"), {QStringLiteral("*")}, QStringLiteral("key"));
+    };
+    QVERIFY(install({}));
+    QVERIFY(loadUrl(backend, site.url("/")));
+
+    QSignalSpy messages(&backend, &MobileWebViewBackend::webMessageReceived);
+    QVERIFY(install(scripts));
+    QVERIFY(install({}));
+    QVERIFY(load(backend, [&]() { backend.reload(); }));
+    QTRY_COMPARE(heard(messages), QStringList({QStringLiteral("old: undefined")}));
 }
 
 void BridgeTest::pageSavesWhatItMade_data()

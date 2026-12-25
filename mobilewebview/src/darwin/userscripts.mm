@@ -4,17 +4,15 @@
 
 #include "userscripts.h"
 #include "../common/bridgemessage.h"
-#include "../common/inlinedownloadcodec.h"
 #include "../common/inlinedownloadmessage.h"
 #include "../common/origin_utils.h"
-#include "../common/userscript_utils.h"
+#include "../common/pagescripts.h"
 #include "origin_utils.h"
 #include "dispatch_utils.h"
 
 #import <WebKit/WebKit.h>
 #import <dispatch/dispatch.h>
 
-#include <QFile>
 #include <QDebug>
 
 #pragma mark - WorldContext Implementations
@@ -58,7 +56,7 @@ public:
     }
 
     void deliverMessage(WKWebView *webView,
-                       const QString &escapedJson,
+                       const QString &json,
                        const QString &bridgeNamespace,
                        void (^completionHandler)(id, NSError *)) override
     {
@@ -75,7 +73,7 @@ public:
             "  }"
             "})('%1', '%2');";
 
-        QString script = QString::fromLatin1(kDeliverScript).arg(bridgeNamespace, escapedJson);
+        QString script = QString::fromLatin1(kDeliverScript).arg(bridgeNamespace, escapeJsonForJs(json));
         evaluateScript(webView, script.toNSString(), completionHandler);
     }
 
@@ -150,23 +148,11 @@ public:
     }
 
     void deliverMessage(WKWebView *webView,
-                       const QString &escapedJson,
+                       const QString &json,
                        const QString &bridgeNamespace,
                        void (^completionHandler)(id, NSError *)) override
     {
-        // Inline deliver_push.js - dispatches DOM event from bridge world to page world
-        static const char* kDeliverScript =
-            "(function(msg) {"
-            "  try {"
-            "    document.dispatchEvent(new CustomEvent('__sq_push__', { detail: msg }));"
-            "    return 'ok';"
-            "  } catch (e) {"
-            "    console.error('[QtBridge/bridge] Error dispatching push event:', e);"
-            "    return 'error: ' + e.message;"
-            "  }"
-            "})('%1');";
-
-        QString script = QString::fromLatin1(kDeliverScript).arg(escapedJson);
+        const QString script = pushMessageScript(json);
         evaluateScript(webView, script.toNSString(), completionHandler);
     }
 
@@ -306,57 +292,13 @@ bool UserScriptsManager::installMessageBridge(const QString &ns,
     m_worldContext->removeMessageHandler(ucc, @"qtbridge");
     m_worldContext->addMessageHandler(ucc, m_bridgeHandler, @"qtbridge");
 
-    // Inject bootstrap_page.js (always in pageWorld)
-    QString bootstrapPageSource = loadScriptFromResources(QStringLiteral(":/CustomWebView/js/bootstrap_page.js"));
-    if (bootstrapPageSource.isEmpty()) {
-        qWarning() << "[UserScriptsManager] Failed to load bootstrap_page.js";
+    const QList<PageScript> scripts = pageScripts(ns, invokeKey, webChannelScriptPath, userScripts);
+    if (scripts.isEmpty()) {
         return false;
     }
-
-    bootstrapPageSource.replace(QStringLiteral("%NS%"), ns);
-    injectScript(bootstrapPageSource, true, false);  // pageWorld
-
-    // Inline blob:/data: <a download> → native beginInlineDownload (page world).
-    QString inlineDownloadSource =
-        loadScriptFromResources(QStringLiteral(":/CustomWebView/js/inline_download_interceptor.js"));
-    if (inlineDownloadSource.isEmpty()) {
-        qWarning() << "[UserScriptsManager] Failed to load inline_download_interceptor.js";
-        return false;
-    }
-    inlineDownloadSource.replace(
-        QStringLiteral("%MAX_INLINE_BYTES%"),
-        QString::number(MobileWebView::InlineDownloadCodec::kMaxDecodedBytes));
-    injectScript(inlineDownloadSource, true, false);  // pageWorld
-
-    // Inject bootstrap_bridge.js in isolated world if available
-    if (m_worldContext->isIsolated()) {
-        QString bootstrapBridgeSource = loadScriptFromResources(QStringLiteral(":/CustomWebView/js/bootstrap_bridge.js"));
-        if (bootstrapBridgeSource.isEmpty()) {
-            qWarning() << "[UserScriptsManager] Failed to load bootstrap_bridge.js";
-            return false;
-        }
-        bootstrapBridgeSource.replace(QStringLiteral("%INVOKE_KEY%"), invokeKey);
-        injectScript(bootstrapBridgeSource, true, true);  // bridgeWorld
-    }
-
-    // Inject qwebchannel.js if provided (always in pageWorld)
-    if (!webChannelScriptPath.isEmpty()) {
-        QString qwcSource = loadScriptFromResources(webChannelScriptPath);
-        if (!qwcSource.isEmpty()) {
-            injectScript(qwcSource, true, false);  // pageWorld
-        } else {
-            qWarning() << "UserScriptsManager: Failed to read qwebchannel.js from:" << webChannelScriptPath;
-        }
-    }
-
-    // Inject user scripts (always in pageWorld)
-    for (const UserScriptInfo &scriptInfo : userScripts) {
-        QString scriptSource = loadScriptFromResources(scriptInfo.path);
-        if (!scriptSource.isEmpty()) {
-            bool forMainFrameOnly = !scriptInfo.runOnSubFrames;
-            injectScript(scriptSource, forMainFrameOnly, false);  // pageWorld
-        } else {
-            qWarning() << "UserScriptsManager: Failed to read user script:" << scriptInfo.path;
+    for (const PageScript &script : scripts) {
+        if (!script.bridgeWorld || m_worldContext->isIsolated()) {
+            injectScript(script.source, script.mainFrameOnly, script.bridgeWorld);
         }
     }
 
@@ -371,11 +313,8 @@ void UserScriptsManager::postMessageToJavaScript(const QString &json)
         return;
     }
 
-    // Escape JSON for embedding in JavaScript string
-    QString escapedJson = escapeJsonForJs(json);
-    
     // Delegate to WorldContext - it knows how to deliver messages in its world
-    m_worldContext->deliverMessage(m_webView, escapedJson, m_bridgeNs, ^(id result, NSError *error) {
+    m_worldContext->deliverMessage(m_webView, json, m_bridgeNs, ^(id result, NSError *error) {
         if (error) {
             qWarning() << "[UserScriptsManager] postMessageToJavaScript error:"
                        << QString::fromNSString(error.localizedDescription);
@@ -419,21 +358,6 @@ void UserScriptsManager::updateAllowedOrigins(const QStringList &allowedOrigins)
         }
         m_bridgeHandler.allowedOrigins = nsAllowedOrigins;
     }
-}
-
-QString UserScriptsManager::loadScriptFromResources(const QString &scriptPath)
-{
-    QFile file(scriptPath);
-    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
-        qWarning() << "[UserScriptsManager] Cannot open script file:" << scriptPath
-                   << "Error:" << file.errorString();
-        return QString();
-    }
-
-    QByteArray content = file.readAll();
-    file.close();
-
-    return QString::fromUtf8(content);
 }
 
 void UserScriptsManager::injectScript(const QString &source, bool forMainFrameOnly, bool inIsolatedWorld)

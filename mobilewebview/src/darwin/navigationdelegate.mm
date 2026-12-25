@@ -5,6 +5,7 @@
 #include "navigationdelegate.h"
 #include "downloaddelegate.h"
 #include "dispatch_utils.h"
+#include "../common/pagescripts.h"
 
 #import <dispatch/dispatch.h>
 
@@ -114,16 +115,8 @@ API_AVAILABLE(macos(11.3), ios(14.5))
                     backend->updateUrlState(QUrl::fromNSURL(currentURL));
                 }
                 // Fetch favicon URL via JavaScript
-                [wv evaluateJavaScript:
-                    @"(function(){"
-                     "var icons=document.querySelectorAll(\"link[rel~='icon'],link[rel~='shortcut']\");"
-                     "for(var i=icons.length-1;i>=0;i--){"
-                     "  var href=icons[i].href;"
-                     "  if(href&&href.length>0) return href;"
-                     "}"
-                     "return '';"
-                     "})()"
-                 completionHandler:^(id result, NSError *error) {
+                [wv evaluateJavaScript:pageIconScript().toNSString()
+                     completionHandler:^(id result, NSError *error) {
                     if (!error && [result isKindOfClass:[NSString class]]) {
                         NSString *faviconUrl = (NSString *)result;
                         QString qFaviconUrl = QString::fromNSString(faviconUrl);

@@ -158,6 +158,7 @@ void DataClearingTest::clearSiteDataSparesOtherSites()
     QCOMPARE(runJs(backend, kStore), QStringLiteral("ok"));
     QVERIFY(site.visit(backend, "/before"));
     QCOMPARE(site.cookieSentTo("/before"), QByteArray("session=1"));
+    QCOMPARE(runJs(backend, QStringLiteral("sessionStorage.setItem('kept', 'yes'); 'ok'")), QStringLiteral("ok"));
 
     // It ends with a reload of the current page.
     QSignalSpy completed(&backend, &MobileWebViewBackend::clearSiteDataCompleted);
@@ -167,6 +168,7 @@ void DataClearingTest::clearSiteDataSparesOtherSites()
     QCOMPARE(site.server.requestCount("/before"), 2);
     QCOMPARE(site.cookieSentTo("/before"), QByteArray());
     QCOMPARE(runJs(backend, kStored), QStringLiteral("nothing"));
+    QCOMPARE(runJs(backend, QStringLiteral("sessionStorage.getItem('kept') || 'nothing'")), QStringLiteral("nothing"));
 
     QVERIFY(site.visit(backend, "/after", other));
     QCOMPARE(site.cookieSentTo("/after"), QByteArray("session=1"));

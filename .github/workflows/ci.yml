@@ -62,6 +62,7 @@ jobs:
         include:
           - os: macos-latest
             arch: clang_64
+            has-engine: 1
             # The oldest macOS this Qt runs on.
             options: -G Ninja -DCMAKE_OSX_DEPLOYMENT_TARGET=14.4
           - os: ubuntu-24.04
@@ -70,9 +71,11 @@ jobs:
             qpa: offscreen
           - os: windows-latest
             arch: win64_msvc2022_64
+            has-engine: 1
           # The static build is checked here, the shared one everywhere else.
           - os: windows-2022
             arch: win64_msvc2022_64
+            has-engine: 1
             options: -DMOBILEWEBVIEW_STATIC_LIB=ON
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
@@ -100,4 +103,5 @@ jobs:
       - name: Run tests
         env:
           QT_QPA_PLATFORM: ${{ matrix.qpa }}
-        run: ctest --test-dir build/mobilewebview -C Release --output-on-failure --no-tests=error
+          MOBILEWEBVIEW_ENGINE_REQUIRED: ${{ matrix.has-engine }}
+        run: ctest --test-dir build/mobilewebview -C Release --output-on-failure --no-tests=error --timeout 300

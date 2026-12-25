@@ -24,6 +24,7 @@ target_link_libraries(mobilewebview_common PUBLIC
 
 add_executable(tst_unavailable_backend
     tst_unavailable_backend.cpp
+    ../src/unavailable/unavailablebackend.cpp
     ../src/unavailable/mobilewebviewbackend_unavailable.cpp
     ../src/unavailable/mobilewebviewcapabilities_unavailable.cpp
 )
@@ -189,6 +190,15 @@ target_link_libraries(tst_userscript_utils PRIVATE
 )
 add_test(NAME tst_userscript_utils COMMAND tst_userscript_utils)
 
+add_executable(tst_pagescripts
+    tst_pagescripts.cpp
+)
+target_link_libraries(tst_pagescripts PRIVATE
+    mobilewebview_common
+    Qt::Test
+)
+add_test(NAME tst_pagescripts COMMAND tst_pagescripts)
+
 add_executable(tst_storage_profile_utils
     tst_storage_profile_utils.cpp
     ../src/common/storage_profile_utils.cpp
@@ -252,6 +262,9 @@ foreach(engine_test IN ITEMS
     tst_data_clearing
     tst_world_isolation
     tst_bridge
+    tst_downloads
+    tst_local_files
+    tst_view
 )
     add_executable(${engine_test} ${engine_test}.cpp)
     target_link_libraries(${engine_test} PRIVATE mobilewebview_enginetest)
@@ -290,6 +303,26 @@ if(APPLE)
     if(NOT IOS)
         target_link_libraries(tst_native_geometry PRIVATE "-framework AppKit")
     endif()
+endif()
+
+if(MSVC)
+    # What only the engine of Windows has.
+    foreach(windows_test IN ITEMS
+        tst_windows_window
+        tst_windows_data
+        tst_windows_first_view
+        tst_windows_processes
+        tst_windows_no_runtime
+    )
+        add_executable(${windows_test} ${windows_test}.cpp)
+        target_link_libraries(${windows_test} PRIVATE mobilewebview_enginetest)
+        add_test(NAME ${windows_test} COMMAND ${windows_test})
+        set_tests_properties(${windows_test} PROPERTIES
+            SKIP_REGULAR_EXPRESSION "No web engine on this system"
+        )
+    endforeach()
+    target_link_libraries(tst_windows_window PRIVATE user32)
+    target_link_libraries(tst_windows_no_runtime PRIVATE advapi32)
 endif()
 
 add_executable(tst_focus_policy

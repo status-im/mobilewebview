@@ -7,7 +7,8 @@ Cross-platform native WebView component for Qt/QML applications with WebChannel 
 - **Android** - Uses native Android WebView via JNI
 - **iOS** - Uses WKWebView
 - **macOS** - Uses WKWebView
-- **Windows, Linux** - Builds without an engine yet; `MobileWebViewCapabilities.available` is false
+- **Windows** - Uses WebView2, needs its Runtime 131 or newer
+- **Linux** - Builds without an engine yet; `MobileWebViewCapabilities.available` is false
 
 ## Features
 
@@ -27,14 +28,15 @@ Cross-platform native WebView component for Qt/QML applications with WebChannel 
   `renderProcessGone(crashed, willRevive)` tells the host. The view comes back with its history when shown
   or reloaded; a load into a dead view starts it fresh, without the old history. A system kill under a shown
   view comes back at once, once per load or reload; a crash on screen waits for the host's reload. Hidden
-  WebViews that are not playing audio leave their renderer's priority to the system
+  WebViews that are not playing audio leave their renderer's priority to the system. On Windows a dead
+  renderer leaves the view as well, and a reload brings the page back
 - `terminateRenderer()` ends the renderer shared by every WebView of the same storage profile in the process
   (all of them where WebView runs a single renderer), API 29+
 - Back/forward history hand-over between views of one app process: `saveState()` / `restoreState()` (Android).
   The bytes are in-memory only, never to be persisted; for an off-the-record view they hold its private
   history
-- `playingAudio`: whether the page plays audible media (Android). Web Audio and media autoplaying inside a
-  shadow root without `play()` are not seen
+- `playingAudio`: whether the page plays audible media (Android, Windows). On Android Web Audio and media
+  autoplaying inside a shadow root without `play()` are not seen
 - Capabilities for the above: `isPlayingAudioSupported()`, `isStateRestoreSupported()`,
   `isTerminateRendererSupported()`
 
@@ -96,6 +98,7 @@ MobileWebView/
 │   ├── common/                    # Platform-independent code
 │   ├── darwin/                    # iOS/macOS implementation (WKWebView)
 │   ├── android/                   # Android implementation (JNI)
+│   ├── windows/                   # Windows implementation (WebView2)
 │   ├── unavailable/               # Stands in where there is no engine
 │   └── js/                        # JavaScript bridge scripts
 └── android/                       # Android Java sources

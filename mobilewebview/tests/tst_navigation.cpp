@@ -28,7 +28,18 @@ private slots:
     void loadReportsItsStates();
     void failedLoadIsNotLoaded();
     void stopEndsALoad();
+    void stopAtOnceKeepsThePage();
+    void navigationWithoutAPageKeepsTheLastOne_data();
+    void navigationWithoutAPageKeepsTheLastOne();
+    void pageGoesOnLoadingAfterADownload();
+    void stepWithinALoadingPageLetsItLoad();
+    void stepsOfTheOldPageDoNotEndALoad_data();
+    void stepsOfTheOldPageDoNotEndALoad();
+    void addressOnShowIsLoadedAgain_data();
+    void addressOnShowIsLoadedAgain();
+    void addressMayBeLoadedAgainWhileItLoads();
     void urlFollowsTheNavigationsOfThePage();
+    void urlIsWhereARedirectLed();
     void urlFollowsPushState();
     void titleFollowsThePage();
     void faviconIsTheOneThePageNames();
@@ -67,8 +78,8 @@ void NavigationTest::failedLoadIsNotLoaded()
     PageServer server;
     server.setPage("/", "hello");
     QVERIFY(loadUrl(backend, server.url("/")));
-    const QUrl gone = server.url("/gone");
-    server.close();
+    // Not on this server: an engine may still have a connection to it.
+    const QUrl gone = PageServer().url("/");
 
     QSignalSpy loadingSpy(&backend, &MobileWebViewBackend::loadingChanged);
     QVERIFY(!loadUrl(backend, gone));
@@ -89,6 +100,195 @@ void NavigationTest::stopEndsALoad()
     backend.stop();
     QTRY_VERIFY_WITH_TIMEOUT(!backend.loading(), kTimeoutMs);
     QVERIFY(!backend.loaded());
+}
+
+void NavigationTest::stopAtOnceKeepsThePage()
+{
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    attachToWindow(backend, window);
+    PageServer server;
+    server.setPage("/", "<title>First</title>");
+    server.setPage("/next", "<title>Next</title>");
+    QVERIFY(loadUrl(backend, server.url("/")));
+
+    // The load has to wait for the bridge.
+    QVERIFY(backend.installMessageBridge(QStringLiteral("qt"), {QStringLiteral("*")}, QStringLiteral("key")));
+    backend.loadUrl(server.url("/next"));
+    backend.stop();
+    QTRY_VERIFY_WITH_TIMEOUT(!backend.loading(), kTimeoutMs);
+    QTest::qWait(300);
+    QVERIFY(!backend.loading());
+    QVERIFY(backend.loaded());
+    QCOMPARE(backend.url(), server.url("/"));
+    QCOMPARE(backend.title(), QStringLiteral("First"));
+}
+
+void NavigationTest::navigationWithoutAPageKeepsTheLastOne_data()
+{
+    QTest::addColumn<bool>("byPage");
+    QTest::newRow("page") << true;
+    QTest::newRow("host") << false;
+}
+
+void NavigationTest::navigationWithoutAPageKeepsTheLastOne()
+{
+    QFETCH(bool, byPage);
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    attachToWindow(backend, window);
+    PageServer server;
+    server.setPage("/", "<title>First</title>");
+    server.setPage("/empty", QByteArray(), QByteArray(), "204 No Content");
+    server.setPage("/file", "content", "Content-Disposition: attachment\r\n");
+    server.hold("/late");
+    QVERIFY(loadUrl(backend, server.url("/")));
+
+    for (const char *path : {"/empty", "/file", "/late"}) {
+        load(backend, [&]() {
+            if (byPage)
+                backend.runJavaScript(QStringLiteral("location.href = '%1'").arg(QLatin1String(path)));
+            else
+                backend.loadUrl(server.url(path));
+            if (path == QByteArray("/late") && QTest::qWaitFor([&]() { return server.requestCount(path) == 1; }, kTimeoutMs))
+                backend.stop();
+        });
+        QCOMPARE(server.requestCount(path), 1);
+        QCOMPARE(backend.url(), server.url("/"));
+        QCOMPARE(backend.title(), QStringLiteral("First"));
+        QVERIFY(backend.loaded());
+    }
+}
+
+void NavigationTest::pageGoesOnLoadingAfterADownload()
+{
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    attachToWindow(backend, window);
+    PageServer server;
+    server.setPage("/", "<title>First</title><img src=/late>");
+    server.hold("/late");
+    server.setPage("/file", "content", "Content-Disposition: attachment\r\n");
+    QSignalSpy downloads(&backend, &MobileWebViewBackend::downloadRequested);
+
+    backend.loadUrl(server.url("/"));
+    QTRY_COMPARE_WITH_TIMEOUT(server.requestCount("/late"), 1, kTimeoutMs);
+    backend.runJavaScript(QStringLiteral("location.href = '/file'"));
+    QTRY_COMPARE_WITH_TIMEOUT(downloads.size(), 1, kTimeoutMs);
+    QTest::qWait(300);
+    QVERIFY(backend.loading());
+
+    server.setPage("/late", QByteArray());
+    QTRY_VERIFY_WITH_TIMEOUT(backend.loaded() && !backend.loading(), kTimeoutMs);
+    QCOMPARE(backend.url(), server.url("/"));
+    QCOMPARE(backend.title(), QStringLiteral("First"));
+}
+
+void NavigationTest::stepWithinALoadingPageLetsItLoad()
+{
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    attachToWindow(backend, window);
+    PageServer server;
+    server.setPage("/", "<title>First</title><img src=/late>");
+    server.hold("/late");
+    backend.loadUrl(server.url("/"));
+    QTRY_COMPARE_WITH_TIMEOUT(server.requestCount("/late"), 1, kTimeoutMs);
+
+    backend.loadUrl(server.url("/#part"));
+    QTRY_COMPARE_WITH_TIMEOUT(runJs(backend, QStringLiteral("location.hash")), QStringLiteral("#part"), kTimeoutMs);
+    server.setPage("/late", QByteArray());
+    QTRY_VERIFY_WITH_TIMEOUT(backend.loaded() && !backend.loading(), kTimeoutMs);
+    QCOMPARE(backend.url(), server.url("/#part"));
+    QCOMPARE(server.requestCount("/"), 1);
+}
+
+void NavigationTest::stepsOfTheOldPageDoNotEndALoad_data()
+{
+    QTest::addColumn<QByteArray>("next");
+    QTest::newRow("page") << QByteArray("/next");
+    QTest::newRow("part of a page") << QByteArray("/next#part");
+}
+
+void NavigationTest::stepsOfTheOldPageDoNotEndALoad()
+{
+    QFETCH(QByteArray, next);
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    attachToWindow(backend, window);
+    PageServer server;
+    server.setPage("/", "<script>let n = 0; setInterval(() => history.replaceState(null, '', '/?' + ++n), 5)</script>");
+    server.hold("/next");
+    QVERIFY(loadUrl(backend, server.url("/")));
+
+    backend.loadUrl(server.url(next));
+    QTRY_COMPARE_WITH_TIMEOUT(server.requestCount("/next"), 1, kTimeoutMs);
+    QTRY_VERIFY(backend.loading());
+    for (int i = 0; i < 30; ++i) {
+        QTest::qWait(10);
+        QVERIFY(backend.loading());
+        QCOMPARE(backend.url(), server.url(next));
+    }
+    server.setPage("/next", "next");
+    QTRY_VERIFY_WITH_TIMEOUT(backend.loaded() && !backend.loading(), kTimeoutMs);
+    QCOMPARE(backend.url(), server.url(next));
+}
+
+void NavigationTest::addressOnShowIsLoadedAgain_data()
+{
+    QTest::addColumn<QByteArray>("path");
+    QTest::newRow("page") << QByteArray("/");
+    QTest::newRow("part of a page") << QByteArray("/#part");
+}
+
+void NavigationTest::addressOnShowIsLoadedAgain()
+{
+    QFETCH(QByteArray, path);
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    attachToWindow(backend, window);
+    PageServer server;
+    server.setPage("/", "page");
+    QVERIFY(loadUrl(backend, server.url(path)));
+
+    QVERIFY(loadUrl(backend, server.url(path)));
+    QCOMPARE(server.requestCount("/"), 2);
+    QCOMPARE(backend.url(), server.url(path));
+}
+
+void NavigationTest::addressMayBeLoadedAgainWhileItLoads()
+{
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    attachToWindow(backend, window);
+    PageServer server;
+    server.setPage("/", "page");
+    server.hold("/next");
+    QVERIFY(loadUrl(backend, server.url("/")));
+
+    backend.loadUrl(server.url("/next"));
+    QTRY_COMPARE_WITH_TIMEOUT(server.requestCount("/next"), 1, kTimeoutMs);
+    backend.loadUrl(server.url("/next"));
+    QTest::qWait(300);
+    server.setPage("/next", "<title>Next</title>");
+    QTRY_VERIFY_WITH_TIMEOUT(backend.loaded() && !backend.loading(), kTimeoutMs);
+    QCOMPARE(backend.url(), server.url("/next"));
+    QCOMPARE(backend.title(), QStringLiteral("Next"));
+}
+
+void NavigationTest::urlIsWhereARedirectLed()
+{
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    attachToWindow(backend, window);
+    PageServer server;
+    server.setPage("/", "page");
+    server.setPage("/moved", QByteArray(), "Location: " + server.url("/").toEncoded() + "\r\n", "302 Found");
+    QVERIFY(loadUrl(backend, server.url("/")));
+
+    // Back to the page on show, so its address does not change.
+    QVERIFY(loadUrl(backend, server.url("/moved", QStringLiteral("localhost"))));
+    QCOMPARE(backend.url(), server.url("/"));
 }
 
 void NavigationTest::urlFollowsTheNavigationsOfThePage()

@@ -29,6 +29,11 @@ private slots:
     void incognitoIsIsolatedFromStandardProfile();
     void threeSimultaneousProfilesIsolateLocalStorage();
     void newNameInALiveViewSwitchesTheStore();
+    void viewForgetsThePageOfTheStoreItLeaves();
+    void storeMayChangeOutsideOfAWindow_data();
+    void storeMayChangeOutsideOfAWindow();
+    void storeMayChangeWhenALoadEnds_data();
+    void storeMayChangeWhenALoadEnds();
 };
 
 void StorageProfilesE2ETest::threeSimultaneousProfilesIsolateLocalStorage()
@@ -142,6 +147,105 @@ void StorageProfilesE2ETest::newNameInALiveViewSwitchesTheStore()
 
     QVERIFY(load(backend, [&]() { backend.setStorageName(QStringLiteral("Profile_test_first")); }));
     QCOMPARE(stored(backend), QStringLiteral("first"));
+}
+
+void StorageProfilesE2ETest::viewForgetsThePageOfTheStoreItLeaves()
+{
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    backend.setOffTheRecord(true);
+    attachToWindow(backend, window);
+    PageServer server;
+    server.setPage("/1", "page");
+    server.setPage("/2", "<title>private</title><link rel=icon href=/icon.png>");
+    QVERIFY(loadUrl(backend, server.url("/1")));
+    QVERIFY(loadUrl(backend, server.url("/2")));
+    QTRY_COMPARE(backend.title(), QStringLiteral("private"));
+    QTRY_VERIFY(backend.canGoBack());
+    QTRY_VERIFY(!backend.favicon().isEmpty());
+
+    // The new view waits for the page.
+    server.hold("/2");
+    backend.setOffTheRecord(false);
+    QTRY_COMPARE(backend.title(), QString());
+    QTRY_VERIFY(!backend.canGoBack());
+    QTRY_COMPARE(backend.historyItems(), QVariantList());
+    QTRY_COMPARE(backend.favicon(), QString());
+}
+
+void StorageProfilesE2ETest::storeMayChangeOutsideOfAWindow_data()
+{
+    QTest::addColumn<bool>("shown");
+    QTest::newRow("after a page") << true;
+    QTest::newRow("before the first one") << false;
+}
+
+void StorageProfilesE2ETest::storeMayChangeOutsideOfAWindow()
+{
+    QFETCH(bool, shown);
+    QQuickWindow window;
+    PageServer server;
+    server.setPage("/", "page");
+    {
+        MobileWebViewBackend backend;
+        if (shown) {
+            attachToWindow(backend, window);
+            QVERIFY(loadUrl(backend, server.url("/")));
+        } else {
+            backend.setParentItem(window.contentItem());
+        }
+
+        backend.setParentItem(nullptr);
+        QCoreApplication::processEvents();
+        backend.setStorageName(QStringLiteral("Profile_test_apart"));
+        backend.setOffTheRecord(true);
+        attachToWindow(backend, window);
+        QVERIFY(loadUrl(backend, server.url("/")));
+        QCOMPARE(store(backend, QStringLiteral("secret")), QStringLiteral("ok"));
+    }
+
+    for (const QString &name : {QString(), QStringLiteral("Profile_test_apart")}) {
+        MobileWebViewBackend standard;
+        standard.setStorageName(name);
+        attachToWindow(standard, window);
+        QVERIFY(loadUrl(standard, server.url("/")));
+        QCOMPARE(stored(standard), QStringLiteral("nothing"));
+    }
+}
+
+void StorageProfilesE2ETest::storeMayChangeWhenALoadEnds_data()
+{
+    QTest::addColumn<bool>("byTitle");
+    QTest::newRow("loading") << false;
+    QTest::newRow("title") << true;
+}
+
+void StorageProfilesE2ETest::storeMayChangeWhenALoadEnds()
+{
+    QFETCH(bool, byTitle);
+    QQuickWindow window;
+    MobileWebViewBackend backend;
+    attachToWindow(backend, window);
+    PageServer server;
+    server.setPage("/", "<title>page</title>");
+
+    // The view goes while it tells about its page.
+    const auto change = [&]() {
+        if (byTitle ? !backend.title().isEmpty() : !backend.loading())
+            backend.setOffTheRecord(true);
+    };
+    connect(&backend, &MobileWebViewBackend::titleChanged, &backend, change);
+    connect(&backend, &MobileWebViewBackend::loadingChanged, &backend, change);
+    bool early = false;
+    connect(&backend, &MobileWebViewBackend::loadedChanged, &backend, [&]() {
+        early = early || (backend.loaded() && backend.offTheRecord() && server.requestCount("/") < 2);
+    });
+
+    backend.loadUrl(server.url("/"));
+    QTRY_COMPARE_WITH_TIMEOUT(server.requestCount("/"), 2, kTimeoutMs);
+    QTRY_VERIFY_WITH_TIMEOUT(backend.loaded() && !backend.loading(), kTimeoutMs);
+    QCOMPARE(backend.title(), QStringLiteral("page"));
+    QVERIFY(!early);
 }
 
 QTEST_MAIN(StorageProfilesE2ETest)
