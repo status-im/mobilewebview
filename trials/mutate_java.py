@@ -13,6 +13,10 @@ MUTATIONS = [
     ('a load under way is not on show', JAVA + 'PageOnShow.java', 'name == null || name.equals(mWaitingUrl)', 'name == null'),
     ('a load that opened nothing does not wait', JAVA + 'PageOnShow.java', '        mWaitingUrl = null;\n        // A page', '        // A page'),
     ('html of the host has no name of its own', JAVA + 'PageOnShow.java', 'name.equals("about:blank") || ', ''),
+    ('the page on show is heard at once', JAVA + 'MessageOrder.java', 'if (ofPageOnShow && mWaiting == 0) {', 'if (false) {'),
+    ('a message waits for the start of its page', JAVA + 'MessageOrder.java', 'if (ofPageOnShow && mWaiting == 0) {', 'if (mWaiting == 0) {'),
+    ('no message overtakes another', JAVA + 'MessageOrder.java', 'if (ofPageOnShow && mWaiting == 0) {', 'if (ofPageOnShow) {'),
+    ('a message that was told waits no more', JAVA + 'MessageOrder.java', '            --mWaiting;\n', ''),
 ]
 TESTS = [('java', ['bash', 'scripts/run_java_android_tests.sh'], '.'), ('js', ['npm', 'test'], 'mobilewebview/tests/js')]
 
