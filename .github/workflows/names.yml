@@ -1,0 +1,170 @@
+name: Names of downloads of status-app on phones
+
+on:
+  push:
+    branches: [ab/issue-38-trials]
+    paths: [trials/download-names/**, .github/workflows/names.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: download-names
+  cancel-in-progress: true
+
+env:
+  QT_VERSION: "6.12.1"
+  AQT_SOURCE: git+https://github.com/miurahr/aqtinstall@4c759852b1108cc801d8e24979136b895b5155d4
+  QT_MODULES: qthttpserver qtwebchannel qtwebsockets
+  # status-app before the repair of its issue 23851 and after it, and the commit of this library that it is built with.
+  BEFORE: dc1610c4aa2e5dd58b48089b1ff2d23502f8567b
+  AFTER: a5f656689028ce1805db83183ba2c5b38d7040b0
+  LIBRARY: f9c6b692c3b1e65e503703389f39af5d88dfabc5
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  ios:
+    name: iOS
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: trial
+      - uses: actions/checkout@v4
+        with:
+          repository: status-im/status-app
+          ref: ${{ env.BEFORE }}
+          path: before
+          sparse-checkout: ui/app/AppLayouts/Browser
+          submodules: false
+      - uses: actions/checkout@v4
+        with:
+          repository: status-im/status-app
+          ref: ${{ env.AFTER }}
+          path: after
+          sparse-checkout: ui/app/AppLayouts/Browser
+          submodules: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.LIBRARY }}
+          path: code
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: python3 trial/trials/download-names/assemble.py before after http://127.0.0.1:18099 code
+      - name: Install Qt
+        run: |
+          uvx --from "$AQT_SOURCE" aqt install-qt mac desktop $QT_VERSION clang_64 -m $QT_MODULES -O "$HOME/Qt"
+          uvx --from "$AQT_SOURCE" aqt install-qt mac ios $QT_VERSION ios_simulator_arm64 -m $QT_MODULES -O "$HOME/Qt"
+          chmod +x "$HOME/Qt/$QT_VERSION"/*/bin/* || true
+      - name: Build
+        working-directory: code
+        run: |
+          xcodebuild -version
+          make build TARGET_OS=ios-simulator ARCH=arm64 QTDIR="$HOME/Qt/$QT_VERSION/ios_simulator_arm64" QT_HOST_PATH="$HOME/Qt/$QT_VERSION/macos" > build.log 2>&1 || { tail -80 build.log; exit 1; }
+      - name: Boot a simulator
+        working-directory: code
+        run: |
+          udid=$(xcrun simctl list devices available | grep iPhone | grep -oE '[0-9A-F-]{36}' | head -1)
+          xcrun simctl list devices available | grep "$udid"
+          xcrun simctl list runtimes | grep iOS
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          app=build/ios-simulator/Release-iphonesimulator/MobileWebViewTest.app
+          xcrun simctl install "$udid" "$app"
+          echo "PHONE_APP=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")" >> "$GITHUB_ENV"
+      - name: Run
+        env:
+          MWV_AGENT_PORT: "17321"
+        run: |
+          mkdir -p results
+          python3 trial/trials/download-names/server.py 18099 > results/server.log 2>&1 &
+          python3 trial/trials/download-names/names.py results bash trial/trials/phone_ios.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: names-ios
+          path: |
+            results
+            code/build.log
+
+  android:
+    name: Android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: trial
+      - uses: actions/checkout@v4
+        with:
+          repository: status-im/status-app
+          ref: ${{ env.BEFORE }}
+          path: before
+          sparse-checkout: ui/app/AppLayouts/Browser
+          submodules: false
+      - uses: actions/checkout@v4
+        with:
+          repository: status-im/status-app
+          ref: ${{ env.AFTER }}
+          path: after
+          sparse-checkout: ui/app/AppLayouts/Browser
+          submodules: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.LIBRARY }}
+          path: code
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: python3 trial/trials/download-names/assemble.py before after http://10.0.2.2:18099 code
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Let the emulator use the processor
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install Qt
+        run: |
+          uvx --from "$AQT_SOURCE" aqt install-qt linux desktop $QT_VERSION linux_gcc_64 -m $QT_MODULES -O "$HOME/Qt"
+          uvx --from "$AQT_SOURCE" aqt install-qt all_os android $QT_VERSION android_x86_64 -m $QT_MODULES -O "$HOME/Qt"
+          chmod +x "$HOME/Qt/$QT_VERSION"/*/bin/* || true
+      - name: Install an emulator
+        run: |
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+          yes | "$tools/sdkmanager" "emulator" "platforms;android-36" "system-images;android-35;google_apis;x86_64" > /dev/null || true
+          echo no | "$tools/avdmanager" create avd -n probe -k "system-images;android-35;google_apis;x86_64" --device pixel_6 --force
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+      - name: Build
+        working-directory: code
+        run: |
+          export PATH="$HOME/Qt/$QT_VERSION/gcc_64/bin:$PATH" ANDROID_SDK_ROOT="$ANDROID_HOME"
+          export ANDROID_NDK_ROOT="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_ROOT}"
+          make build TARGET_OS=android-emulator QTDIR="$HOME/Qt/$QT_VERSION/android_x86_64" QT_HOST_PATH="$HOME/Qt/$QT_VERSION/gcc_64" > build.log 2>&1 || { tail -80 build.log; exit 1; }
+      - name: Boot the emulator
+        working-directory: code
+        run: |
+          bash ../trial/trials/phone_emulator.sh
+          adb shell dumpsys package com.google.android.webview | grep versionName | head -1
+          echo "PHONE_APP=$(sed -n 's/.*package="\([^"]*\)".*/\1/p' build/android-emulator/android-build/AndroidManifest.xml | head -1)" >> "$GITHUB_ENV"
+      - name: Run
+        env:
+          MWV_AGENT_PORT: "17321"
+        run: |
+          mkdir -p results
+          python3 trial/trials/download-names/server.py 18099 > results/server.log 2>&1 &
+          python3 trial/trials/download-names/names.py results bash trial/trials/phone_android.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: names-android
+          path: |
+            results
+            code/build.log
+            code/emulator.log
