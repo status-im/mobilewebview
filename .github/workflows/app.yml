@@ -19,22 +19,24 @@ defaults:
 
 jobs:
   app:
-    name: status-app (${{ matrix.os }})
+    name: status-app (${{ matrix.os }}), ${{ matrix.scripts }}
     strategy:
       fail-fast: false
       matrix:
-        # The builds of the pull request that repairs it (status-app 23846), from its own CI.
+        # The builds of two pull requests from their own CI: without the repair of the issue 23849 of status-app.
         include:
           - os: macos-26
+            scripts: before
             build: Status-pr23846-4f7636b-macos-aarch64.dmg
             run: 51860779384
             ref: 4f7636b0f56f29533e9151373fc55bf153b1732a
-            tests: tests/browser/test_wallet_of_the_app.py tests/critical_tests_prs/test_browser_personal_sign.py
+            tests: tests/browser/test_dapp_after_download.py
           - os: windows-2022
+            scripts: before
             build: Status-pr23846-4f7636b-windows-x86_64.7z
             run: 51860779314
             ref: 4f7636b0f56f29533e9151373fc55bf153b1732a
-            tests: tests/browser/test_wallet_of_the_app.py tests/critical_tests_prs/test_browser_personal_sign.py
+            tests: tests/browser/test_dapp_after_download.py
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     env:
@@ -68,13 +70,13 @@ jobs:
           TRIAL_RESULTS: ${{ github.workspace }}/results
         run: |
           status-app/test/e2e/scripts/inspector/download-plugin.sh "$RUNNER_TEMP/qmlinspector"
-          cp trial/trials/status-app/test_wallet_of_the_app.py status-app/test/e2e/tests/browser/
+          cp trial/trials/status-app/test_*.py status-app/test/e2e/tests/browser/
           status-app/test/e2e/scripts/ci/run.sh "$RUNNER_TEMP/pkg" "$RUNNER_TEMP/qmlinspector/plugins" \
             -v --timeout=2400 -o timeout_func_only=true ${{ matrix.tests }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: app-${{ matrix.os }}
+          name: app-${{ matrix.os }}-${{ matrix.scripts }}
           path: |
             results
             status-app/test/e2e/local_run_results/**/*.log
