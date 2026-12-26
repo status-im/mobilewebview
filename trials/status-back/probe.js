@@ -106,6 +106,10 @@
         });
     if (wanted.get("download") === "1")
         window.addEventListener("load", () => setTimeout(() => {
+            const waiting = seen.waiting = { asked: now() };
+            window.ethereum.request({ method: "personal_sign", params: ["0x68656c6c6f", "0x0"] }).then(
+                (result) => Object.assign(waiting, { got: now(), result }),
+                (error) => Object.assign(waiting, { got: now(), error })).then(tell);
             location.assign("https://github.com/status-im/mobilewebview/archive/refs/heads/master.zip");
             setTimeout(() => askAgain("stayed"), 6000);
         }, 3000));

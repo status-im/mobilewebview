@@ -115,7 +115,7 @@ Window {
     }
 
     function finish(seen, pressed) {
-        say({ visit: visit.name, number: number, seen: seen, pressed: pressed })
+        say({ visit: visit.name, number: number, seen: seen, pressed: pressed, asked: connector.asked.length, askedTwice: 0 })
         next()
     }
 
@@ -191,6 +191,11 @@ Window {
         function connectorCallRPC(requestId, json) {
             const request = JSON.parse(json)
             asked = asked.concat([request.method])
+            if (request.method === "personal_sign") { // The person thinks for five seconds, then says yes
+                root.later(5000, () => connectorCallRPCResult(requestId, JSON.stringify(
+                    { jsonrpc: "2.0", id: requestId, result: "0x5160" })))
+                return
+            }
             Qt.callLater(() => {
                 if (request.method === "eth_requestAccounts") {
                     approved = true

@@ -16,9 +16,9 @@ env:
   QT_VERSION: "6.12.1"
   AQT_SOURCE: git+https://github.com/miurahr/aqtinstall@4c759852b1108cc801d8e24979136b895b5155d4
   QT_MODULES: qthttpserver qtwebchannel qtwebsockets
-  # The scripts of status-app before the repair of its issue 23845 and after it.
-  BEFORE: 3c5ff72175df6986b01996fa3c4e0874539a8fda
-  AFTER: 8169872099e61bfac3e9069c02543386bedb4031
+  # The scripts of status-app before the repair of its issue 23849 and after it.
+  BEFORE: 4f7636b0f56f29533e9151373fc55bf153b1732a
+  AFTER: 286f83070fb616191418f9452c67b51e78335f1b
 
 defaults:
   run:
@@ -38,6 +38,14 @@ jobs:
           - os: ubuntu-24.04
             arch: linux_gcc_64
             program: build/WalletStand
+            scripts: after
+          - os: windows-latest
+            arch: win64_msvc2022_64
+            program: build/Release/WalletStand.exe
+            scripts: before
+          - os: windows-latest
+            arch: win64_msvc2022_64
+            program: build/Release/WalletStand.exe
             scripts: after
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
@@ -81,6 +89,9 @@ jobs:
           fi
           mkdir -p results
           "${screen[@]}" python trial/trials/status-wallet/drive.py results "${{ matrix.program }}" "$PWD/stand" "$PWD/results"
+      - name: What became of the wallet
+        if: always()
+        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} trial/trials/status-back/stays.py results/visits.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -94,7 +105,6 @@ jobs:
       matrix:
         include:
           # The commit that this status-app is built with, and the one that is to follow.
-          - { library: pinned, commit: f9c6b692c3b1e65e503703389f39af5d88dfabc5, scripts: before }
           - { library: pinned, commit: f9c6b692c3b1e65e503703389f39af5d88dfabc5, scripts: after }
     runs-on: macos-latest
     timeout-minutes: 90
@@ -144,6 +154,9 @@ jobs:
           MWV_AGENT_PORT: "17321"
           SHOT: "xcrun simctl io booted screenshot '{}'"
         run: python3 trial/trials/status-wallet/drive.py results bash trial/trials/phone_ios.sh
+      - name: What became of the wallet
+        if: always()
+        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} trial/trials/status-back/stays.py results/visits.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -161,6 +174,7 @@ jobs:
           # The commit that this status-app is built with, and the one that is to follow.
           - { library: pinned, commit: f9c6b692c3b1e65e503703389f39af5d88dfabc5, scripts: before }
           - { library: pinned, commit: f9c6b692c3b1e65e503703389f39af5d88dfabc5, scripts: after }
+          - { library: next, commit: 310452398514973c5742b8d3b444fb7e6ea56608, scripts: after }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -223,6 +237,9 @@ jobs:
           MWV_AGENT_PORT: "17321"
           SHOT: "adb exec-out screencap -p > '{}'"
         run: python3 trial/trials/status-wallet/drive.py results bash trial/trials/phone_android.sh
+      - name: What became of the wallet
+        if: always()
+        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} trial/trials/status-back/stays.py results/visits.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
