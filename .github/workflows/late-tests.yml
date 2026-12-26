@@ -1,0 +1,38 @@
+name: The new JVM tests of downloads, many times on a busy runner
+
+on:
+  push:
+    branches: [ab/issue-38-trials]
+    paths: [.github/workflows/late-tests.yml]
+
+permissions:
+  contents: read
+
+env:
+  LIBRARY: cf914b6808c54693c575fe0c1c85ca1da61c4abe
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.LIBRARY }}
+          path: code
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: 60 runs, twelve at a time on four processors
+        run: |
+          one() {
+            cp -r code "run-$1"
+            if (cd "run-$1" && bash scripts/run_java_android_tests.sh) > "log-$1" 2>&1; then echo "ok $1"; else echo "FAILED $1"; tail -25 "log-$1"; fi
+            rm -rf "run-$1"
+          }
+          export -f one
+          nproc
+          seq 60 | xargs -P 12 -I{} bash -c 'one {}' | tee all.log
+          echo "$(grep -c '^ok' all.log) of 60 passed"
+          ! grep -q FAILED all.log
