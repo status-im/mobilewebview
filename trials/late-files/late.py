@@ -6,6 +6,7 @@ late.py <folder for results> <command that runs the stand...>
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import threading
@@ -34,10 +35,10 @@ def give_up() -> None:
 def read(file: str) -> bytes | None:
     if not phone:
         return Path(file).read_bytes() if Path(file).exists() else None
-    there = subprocess.run(["adb", "exec-out", "run-as", phone, "ls", file], capture_output=True).stdout.strip()
+    there = subprocess.run(["adb", "exec-out", "run-as", phone, "ls", shlex.quote(file)], capture_output=True).stdout.strip()
     if there != file.encode():
         return None
-    return subprocess.run(["adb", "exec-out", "run-as", phone, "cat", file], capture_output=True, check=True).stdout
+    return subprocess.run(["adb", "exec-out", "run-as", phone, "cat", shlex.quote(file)], capture_output=True, check=True).stdout
 
 
 threading.Thread(target=give_up, daemon=True).start()
@@ -64,7 +65,8 @@ with open(results / "stand.log", "wb") as log:
 
 for one in seen:
     is_, name = [], one["files"][0] + ".bin"
-    found = read(f"{folder}/{name}")
+    chosen = one.get("chosen") or name
+    found = read(f"{folder}/{chosen}")
     if found is None:
         is_.append("no file")
     elif found == content(name):
@@ -77,6 +79,7 @@ for one in seen:
     right = right and (one.get("state") == "completed") == (one["wanted"] == "whole")
     one["is"] = is_[0] + f", {one.get('state')}" + (f" ({one['error']})" if one.get("error") else "") + (", LATE" if one["late"] else "")
     one["is"] += ", LEFT after the cancel" if one["left"] else ""
+    one["is"] += f", as {chosen}" if chosen != name else ""
     one["right"] = right
 app.terminate()
 (results / "late.json").write_text(json.dumps(seen, indent=1), encoding="utf-8")

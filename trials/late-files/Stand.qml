@@ -97,6 +97,8 @@ Window {
         }
     }
     function clear() { return { act: () => store.clearDownloadHistory() } }
+    // status-app keeps the name of a download whose view is gone; another host may not.
+    function forget() { return { act: () => store.downloadModel = [] } }
     function wait(ms) { return { until: () => Date.now() - since >= ms } }
     function closeView() { return { act: () => loader.active = false, until: () => !loader.item } }
     function openView() { return { act: () => loader.active = true, until: () => loader.item && loader.item.loaded } }
@@ -113,7 +115,7 @@ Window {
             { what: "cancelled before the answer, the same link again; then the answer comes", files: ["a3"], wanted: "whole",
               steps: [server("/mode/head"), link("a3"), held(), cancel(), ...again("a3"), ...lateAnswer("rest")] },
             { what: "the view closed in the middle, a new one, the same link; then the rest comes", files: ["a4"], wanted: "whole",
-              steps: [server("/mode/half"), link("a4"), onDisk(half), closeView(), openView(), ...again("a4"), ...lateAnswer("rest")] },
+              steps: [server("/mode/half"), link("a4"), onDisk(half), closeView(), openView(), forget(), ...again("a4"), ...lateAnswer("rest")] },
             { what: "paused before the answer, resumed to the end; then the first answer comes", files: ["b1"], wanted: "whole",
               steps: [server("/mode/head"), link("b1"), held(), pause(), server("/mode/whole"), resume(), state(completed), ...lateAnswer("rest")] },
             { what: "paused before the answer, 503 comes, resumed", files: ["b2"], wanted: "whole",
