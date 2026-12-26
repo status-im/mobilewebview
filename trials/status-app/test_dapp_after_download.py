@@ -28,10 +28,18 @@ def press_sign():
         document.getElementById("personalSign").click();
         return true;
     })()""")
-    button = Button(dapps_names.dapp_sign_button)
-    button.wait_until_appears(30_000)
-    time.sleep(1)
-    return button
+    Button(dapps_names.dapp_sign_button).wait_until_appears(30_000)
+
+
+def approve_signature(user_account):
+    for _ in range(3):
+        time.sleep(3)  # The window slides in
+        Button(dapps_names.dapp_sign_button).click()
+        try:
+            return sign_with_password(user_account)
+        except TimeoutError:
+            LOG.info("The app has not asked for the password")
+    raise AssertionError("The app does not take the approval")
 
 
 def outcome(timeout=20):
@@ -67,20 +75,19 @@ def test_dapp_after_a_download(main_screen, user_account):
     time.sleep(3)
     note("connected", ask(LOOK))
 
-    press_sign().click()
-    sign_with_password(user_account)
+    press_sign()
+    approve_signature(user_account)
     note("signed before the download", outcome())
 
-    button = press_sign()
-    ask("(location.href = 'https://github.com/status-im/status-app/archive/refs/heads/master.zip', true)")
+    press_sign()
+    ask("(location.href = 'https://github.com/status-im/mobilewebview/archive/refs/heads/master.zip', true)")
     time.sleep(5)
     note("asked before the download, not approved yet", ask(SIGNATURE))
     save_failure_screenshot(RESULTS / "download-1-asked-before.png")
-    button.click()
-    sign_with_password(user_account)
+    approve_signature(user_account)
     note("asked before the download, approved after it", outcome())
 
-    press_sign().click()
-    sign_with_password(user_account)
+    press_sign()
+    approve_signature(user_account)
     note("asked and approved after the download", outcome())
     save_failure_screenshot(RESULTS / "download-2-asked-after.png")
