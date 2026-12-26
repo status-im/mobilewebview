@@ -41,6 +41,8 @@ bool isUnsupportedScheme(NSURL *url)
 - (void)destroy;      // detachActive + wipe resumeData
 /// Gives WebKit the path once both are there: its question and the host's answer.
 - (void)answerDestination;
+/// Cancels the download for good.
+- (void)discard:(WKDownload *)download;
 @end
 
 @implementation MWVDownloadEntry
@@ -84,6 +86,12 @@ bool isUnsupportedScheme(NSURL *url)
     completion([NSURL fileURLWithPath:path]);
     [completion release];
     [path release];
+}
+
+- (void)discard:(WKDownload *)download
+{
+    download.delegate = nil; // or WebKit may still ask for the path
+    [download cancel:^(NSData *) {}];
 }
 
 - (void)dealloc
@@ -271,6 +279,10 @@ bool isUnsupportedScheme(NSURL *url)
             fail(self.owner);
             return;
         }
+        if (![self entryForId:downloadId create:NO]) {
+            [entry discard:download]; // cancelled meanwhile
+            return;
+        }
         download.delegate = self;
         [self registerDownload:download downloadId:downloadId];
     }];
@@ -290,9 +302,7 @@ bool isUnsupportedScheme(NSURL *url)
         completion(nil);
         [completion release];
     }
-    WKDownload *download = entry.download;
-    if (download)
-        [download cancel:^(NSData *) {}];
+    [entry discard:entry.download];
     [self destroyEntryId:downloadId];
 }
 
@@ -359,6 +369,7 @@ bool isUnsupportedScheme(NSURL *url)
     NSNumber *key = @(downloadId);
     MWVDownloadEntry *entry = self.entriesById[key];
     auto fail = ^(MobileWebViewBackend *owner, const QString &message) {
+        [self cancelDownloadId:downloadId];
         if (!owner)
             return;
         QPointer<MobileWebViewBackend> guard(owner);
@@ -386,12 +397,18 @@ bool isUnsupportedScheme(NSURL *url)
     }
 
     NSData *resumeData = [[entry.resumeData retain] autorelease];
+    [self detachActiveForId:downloadId]; // the stopped one: the next pause is not for it
     entry.resumeData = nil;
+    entry.pausing = NO; // the pause finalizer may still be on its way
     entry.resumeWhenReady = NO;
     entry.pendingResumeWebView = nil;
     [webView resumeDownloadFromResumeData:resumeData completionHandler:^(WKDownload *download) {
         if (!download) {
             fail(self.owner, QStringLiteral("Resume data unavailable"));
+            return;
+        }
+        if (![self entryForId:downloadId create:NO]) {
+            [entry discard:download]; // cancelled meanwhile
             return;
         }
         download.delegate = self;
