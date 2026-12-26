@@ -8,6 +8,8 @@
 #include <QMetaObject>
 #include <QPointer>
 #include <QUrl>
+#include <sys/stat.h>
+#include <unistd.h>
 
 namespace {
 
@@ -22,11 +24,18 @@ bool isUnsupportedScheme(NSURL *url)
     return [scheme isEqualToString:@"blob"] || [scheme isEqualToString:@"data"];
 }
 
+/// Paths of the files that downloads own until they end, across all views.
+NSMutableSet<NSString *> *ownedPaths()
+{
+    static NSMutableSet<NSString *> *paths = [[NSMutableSet alloc] init];
+    return paths;
+}
+
 } // namespace
 
-/// Per-download state: active WKDownload, destination handoff, pause resumeData.
+/// Per-download state: active WKDownload, destination handoff, pause resumeData, file on disk.
 @interface MWVDownloadEntry : NSObject
-@property (nonatomic, assign) WKDownload *download;
+@property (nonatomic, retain) WKDownload *download; // WebKit lets go of a stopped one
 @property (nonatomic, copy) void (^destinationHandler)(NSURL *_Nullable);
 @property (nonatomic, copy) NSString *pendingPath;
 @property (nonatomic, copy) NSData *resumeData;
@@ -36,9 +45,22 @@ bool isUnsupportedScheme(NSURL *url)
 @property (nonatomic, assign) WKWebView *pendingResumeWebView;
 @property (nonatomic, assign) BOOL observingProgress;
 @property (nonatomic, assign) DownloadDelegate *observer;
+/// Path of the file WebKit makes for this download; nil when the file is not its own.
+@property (nonatomic, copy) NSString *ownPath;
+/// Its inode at the last pause: another file may take its place before the resume.
+@property (nonatomic, assign) ino_t pausedInode;
+/// Where it was, once it is removed.
+@property (nonatomic, copy) NSString *removedPath;
 
 - (void)detachActive; // drop WKDownload + handler + pending; keep resumeData
-- (void)destroy;      // detachActive + wipe resumeData
+- (void)destroy;      // detachActive + wipe resumeData; the file stays
+/// Gives WebKit the path once both are there: its question and the host's answer.
+- (void)answerDestination;
+- (void)noteFileOnPause;
+- (void)disownFile;
+- (void)removeFile;
+/// Cancels the download and removes its file.
+- (void)discard:(WKDownload *)download;
 @end
 
 @implementation MWVDownloadEntry
@@ -70,9 +92,88 @@ bool isUnsupportedScheme(NSURL *url)
     self.pendingResumeWebView = nil;
 }
 
+- (void)answerDestination
+{
+    if (!self.destinationHandler || self.pendingPath.length == 0)
+        return;
+
+    void (^completion)(NSURL *) = [self.destinationHandler retain];
+    NSString *path = [self.pendingPath retain];
+    self.destinationHandler = nil;
+    self.pendingPath = nil;
+
+    // WebKit refuses a path where a file is. It would let two downloads race for
+    // the same path, so the second one is refused here, with the same outcome.
+    NSURL *url = nil;
+    if (![ownedPaths() containsObject:path]) {
+        url = [NSURL fileURLWithPath:path];
+        struct stat st;
+        if (lstat(path.fileSystemRepresentation, &st) != 0) {
+            self.ownPath = path;
+            [ownedPaths() addObject:path];
+        }
+    }
+    completion(url);
+    [completion release];
+    [path release];
+}
+
+- (void)disownFile
+{
+    if (self.ownPath)
+        [ownedPaths() removeObject:self.ownPath];
+    self.ownPath = nil;
+}
+
+- (void)noteFileOnPause
+{
+    struct stat st;
+    if (self.ownPath && lstat(self.ownPath.fileSystemRepresentation, &st) == 0)
+        self.pausedInode = st.st_ino;
+}
+
+- (void)removeFile
+{
+    struct stat st;
+    if (self.ownPath && lstat(self.ownPath.fileSystemRepresentation, &st) == 0
+        && (!self.pausedInode || self.pausedInode == st.st_ino)) {
+        unlink(self.ownPath.fileSystemRepresentation);
+        self.removedPath = self.ownPath;
+    }
+    [self disownFile];
+}
+
+- (void)discard:(WKDownload *)download
+{
+    download.delegate = nil; // or WebKit may still ask for the path
+    [self discard:download looksLeft:500];
+}
+
+- (void)discard:(WKDownload *)download looksLeft:(int)looksLeft
+{
+    // WebKit makes the file a moment after it was given the path, and does so for
+    // a cancelled download too. So cancel once it is there, or after five seconds.
+    struct stat st;
+    if (download && self.ownPath && looksLeft > 0
+        && lstat(self.ownPath.fileSystemRepresentation, &st) != 0) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_MSEC),
+                       dispatch_get_main_queue(), ^{
+            [self discard:download looksLeft:looksLeft - 1];
+        });
+        return;
+    }
+    [self removeFile];
+    [download cancel:^(NSData *) {
+        // A resume may have made it once more
+        if (self.removedPath && ![ownedPaths() containsObject:self.removedPath])
+            unlink(self.removedPath.fileSystemRepresentation);
+    }];
+}
+
 - (void)dealloc
 {
     [self destroy];
+    [self disownFile];
     [super dealloc];
 }
 
@@ -135,19 +236,9 @@ bool isUnsupportedScheme(NSURL *url)
 
 - (void)detachActiveForId:(uint64_t)downloadId
 {
-    NSNumber *key = @(downloadId);
-    MWVDownloadEntry *entry = self.entriesById[key];
-    if (!entry)
-        return;
-    entry.download = nil;
-    // NSMapTable weak keys: never call removeObjectForKey: with a possibly
-    // dangling WKDownload*. Remove by matching downloadId among live keys.
-    NSArray *mapKeys = self.idsByDownload.keyEnumerator.allObjects;
-    for (WKDownload *dl in mapKeys) {
-        NSNumber *mapped = [self.idsByDownload objectForKey:dl];
-        if (mapped && mapped.unsignedLongLongValue == downloadId)
-            [self.idsByDownload removeObjectForKey:dl];
-    }
+    MWVDownloadEntry *entry = self.entriesById[@(downloadId)];
+    if (entry.download)
+        [self.idsByDownload removeObjectForKey:entry.download];
     [entry detachActive];
 }
 
@@ -202,15 +293,6 @@ bool isUnsupportedScheme(NSURL *url)
     entry.download = download;
     [self.idsByDownload setObject:@(downloadId) forKey:download];
     [self observeProgressForDownload:download downloadId:downloadId];
-
-    if (entry.pendingPath.length > 0 && entry.destinationHandler) {
-        void (^completion)(NSURL *) = [entry.destinationHandler retain];
-        entry.destinationHandler = nil;
-        NSString *pending = [[entry.pendingPath retain] autorelease];
-        entry.pendingPath = nil;
-        completion([NSURL fileURLWithPath:pending]);
-        [completion release];
-    }
 }
 
 - (void)attachDownload:(WKDownload *)download
@@ -239,16 +321,8 @@ bool isUnsupportedScheme(NSURL *url)
         return NO;
     }
 
-    if (entry.destinationHandler) {
-        void (^completion)(NSURL *) = [entry.destinationHandler retain];
-        entry.destinationHandler = nil;
-        entry.pendingPath = nil;
-        completion([NSURL fileURLWithPath:path]);
-        [completion release];
-        return YES;
-    }
-
     entry.pendingPath = path;
+    [entry answerDestination];
     return YES;
 }
 
@@ -277,14 +351,17 @@ bool isUnsupportedScheme(NSURL *url)
     entry.pendingPath = path;
 
     NSURLRequest *request = [NSURLRequest requestWithURL:url];
-    __block DownloadDelegate *blockSelf = self;
     [webView startDownloadUsingRequest:request completionHandler:^(WKDownload *download) {
         if (!download) {
-            fail(blockSelf.owner);
+            fail(self.owner);
             return;
         }
-        download.delegate = blockSelf;
-        [blockSelf registerDownload:download downloadId:downloadId];
+        if (![self entryForId:downloadId create:NO]) {
+            [entry discard:download]; // cancelled meanwhile
+            return;
+        }
+        download.delegate = self;
+        [self registerDownload:download downloadId:downloadId];
     }];
 }
 
@@ -302,9 +379,7 @@ bool isUnsupportedScheme(NSURL *url)
         completion(nil);
         [completion release];
     }
-    WKDownload *download = entry.download;
-    if (download)
-        [download cancel:^(NSData *) {}];
+    [entry discard:entry.download];
     [self destroyEntryId:downloadId];
 }
 
@@ -324,10 +399,10 @@ bool isUnsupportedScheme(NSURL *url)
     }
 
     entry.pausing = YES;
+    [entry noteFileOnPause];
     WKDownload *download = entry.download;
-    __block DownloadDelegate *blockSelf = self;
     [download cancel:^(NSData *resumeData) {
-        MWVDownloadEntry *paused = blockSelf.entriesById[key];
+        MWVDownloadEntry *paused = self.entriesById[key];
         if (!paused)
             return;
         if (resumeData)
@@ -337,7 +412,7 @@ bool isUnsupportedScheme(NSURL *url)
         // in idsByDownload and is where resumeData usually arrives.
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)),
                        dispatch_get_main_queue(), ^{
-            MWVDownloadEntry *entry = blockSelf.entriesById[key];
+            MWVDownloadEntry *entry = self.entriesById[key];
             if (!entry || !entry.pausing)
                 return;
             const BOOL wantResume = entry.resumeWhenReady;
@@ -346,13 +421,14 @@ bool isUnsupportedScheme(NSURL *url)
             entry.pendingResumeWebView = nil;
             entry.pausing = NO;
             if (entry.download)
-                [blockSelf detachActiveForId:downloadId];
+                [self detachActiveForId:downloadId];
             if (wantResume) {
-                [blockSelf resumeDownloadId:downloadId webView:resumeWebView];
+                [self resumeDownloadId:downloadId webView:resumeWebView];
                 return;
             }
             if (!entry.resumeData) {
-                MobileWebViewBackend *owner = blockSelf.owner;
+                [entry removeFile];
+                MobileWebViewBackend *owner = self.owner;
                 if (!owner)
                     return;
                 QPointer<MobileWebViewBackend> guard(owner);
@@ -372,6 +448,7 @@ bool isUnsupportedScheme(NSURL *url)
     NSNumber *key = @(downloadId);
     MWVDownloadEntry *entry = self.entriesById[key];
     auto fail = ^(MobileWebViewBackend *owner, const QString &message) {
+        [self cancelDownloadId:downloadId];
         if (!owner)
             return;
         QPointer<MobileWebViewBackend> guard(owner);
@@ -399,17 +476,22 @@ bool isUnsupportedScheme(NSURL *url)
     }
 
     NSData *resumeData = [[entry.resumeData retain] autorelease];
+    [self detachActiveForId:downloadId]; // the stopped one: the next pause is not for it
     entry.resumeData = nil;
+    entry.pausing = NO; // the pause finalizer may still be on its way
     entry.resumeWhenReady = NO;
     entry.pendingResumeWebView = nil;
-    __block DownloadDelegate *blockSelf = self;
     [webView resumeDownloadFromResumeData:resumeData completionHandler:^(WKDownload *download) {
         if (!download) {
-            fail(blockSelf.owner, QStringLiteral("Resume data unavailable"));
+            fail(self.owner, QStringLiteral("Resume data unavailable"));
             return;
         }
-        download.delegate = blockSelf;
-        [blockSelf registerDownload:download downloadId:downloadId];
+        if (![self entryForId:downloadId create:NO]) {
+            [entry discard:download]; // cancelled meanwhile
+            return;
+        }
+        download.delegate = self;
+        [self registerDownload:download downloadId:downloadId];
     }];
 }
 
@@ -454,16 +536,9 @@ API_AVAILABLE(macos(11.3), ios(14.5))
 
     NSNumber *existingId = [self.idsByDownload objectForKey:download];
     if (existingId) {
-        const uint64_t downloadId = existingId.unsignedLongLongValue;
-        MWVDownloadEntry *entry = [self entryForId:downloadId create:NO];
-        if (entry.pendingPath.length > 0) {
-            // Retain before clearing the copy property — otherwise pending dangles.
-            NSString *pending = [[entry.pendingPath retain] autorelease];
-            entry.pendingPath = nil;
-            completionHandler([NSURL fileURLWithPath:pending]);
-            return;
-        }
+        MWVDownloadEntry *entry = [self entryForId:existingId.unsignedLongLongValue create:NO];
         entry.destinationHandler = completionHandler;
+        [entry answerDestination];
         return;
     }
 
@@ -482,40 +557,22 @@ API_AVAILABLE(macos(11.3), ios(14.5))
         total = response.expectedContentLength;
     }
 
-    void (^handlerCopy)(NSURL *) = [completionHandler copy];
+    MobileWebViewDownload *item = owner->createDownload(qUrl, suggested, mime, total);
+    if (!item) {
+        completionHandler(nil);
+        return;
+    }
+
+    const uint64_t downloadId = item->downloadId();
+    [self registerDownload:download downloadId:downloadId];
+    [self entryForId:downloadId create:NO].destinationHandler = completionHandler;
+
+    // The host is told one turn later: the view may be closed or switched by then.
     QPointer<MobileWebViewBackend> guard(owner);
-    DownloadDelegate *delegate = self;
-    QMetaObject::invokeMethod(owner, [guard, delegate, download, qUrl, suggested, mime, total, handlerCopy]() {
-        if (!guard) {
-            handlerCopy(nil);
-            [handlerCopy release];
-            return;
-        }
-
-        MobileWebViewDownload *item = guard->createDownload(qUrl, suggested, mime, total);
-        if (!item) {
-            handlerCopy(nil);
-            [handlerCopy release];
-            return;
-        }
-
-        const uint64_t downloadId = item->downloadId();
-        [delegate registerDownload:download downloadId:downloadId];
-        MWVDownloadEntry *entry = [delegate entryForId:downloadId create:NO];
-        entry.destinationHandler = handlerCopy;
-        [handlerCopy release];
-
-        // Host accept() during this emit can provideDestinationPath (known id).
-        guard->emitDownloadRequested(item);
-
-        if (entry.pendingPath.length > 0 && entry.destinationHandler) {
-            void (^completion)(NSURL *) = [entry.destinationHandler retain];
-            entry.destinationHandler = nil;
-            NSString *pending = [[entry.pendingPath retain] autorelease];
-            entry.pendingPath = nil;
-            completion([NSURL fileURLWithPath:pending]);
-            [completion release];
-        }
+    QPointer<MobileWebViewDownload> request(item);
+    QMetaObject::invokeMethod(owner, [guard, request]() {
+        if (guard && request && request->state() == MobileWebViewDownload::State::Requested)
+            guard->emitDownloadRequested(request);
     }, Qt::QueuedConnection);
 }
 
@@ -528,6 +585,7 @@ API_AVAILABLE(macos(11.3), ios(14.5))
 
     const uint64_t downloadId = idNumber.unsignedLongLongValue;
     MobileWebViewBackend *owner = self.owner;
+    [[self entryForId:downloadId create:NO] disownFile];
     [self destroyEntryId:downloadId];
     if (!owner)
         return;
@@ -568,9 +626,7 @@ API_AVAILABLE(macos(11.3), ios(14.5))
         return;
     }
 
-    // Keep resumeData for a possible host retry path that reuses WK resume.
-    if (resumeData)
-        entry.resumeData = resumeData;
+    [entry removeFile];
 
     const QString message = qStringFromNS(error.localizedDescription);
     MobileWebViewBackend *owner = self.owner;

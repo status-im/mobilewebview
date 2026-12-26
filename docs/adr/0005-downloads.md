@@ -85,6 +85,12 @@ not handing off to the OS download UI), exposing a per-transfer model to QML.
   system `DownloadManager`. Inline Downloads: pause/resume are not applicable
   (bytes are written on accept). Process-death survival / foreground service
   remains future work.
+- **What is left at the Target:** a Cancelled or Interrupted Download leaves no
+  partial file there; a Paused one keeps its bytes. Apple's WebKit leaves the file
+  to its host, so the library removes it, and only a file that WebKit made for this
+  Download: one that was there before, or took its place during a pause, stays. For
+  the same reason a Target on Apple belongs to one Download at a time: a second one
+  with the same path is Interrupted, as it is when a file is already there.
 - **Download Request policy** (scheme support + filename guessing, including
   Content-Disposition) lives in common C++ (`DownloadPolicy`). Platforms pass raw
   inputs (URL, optional platform suggestion such as WKDownload `suggestedFilename`,
