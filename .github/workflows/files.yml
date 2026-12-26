@@ -15,7 +15,7 @@ concurrency:
 env:
   # Before the repair of issue 47 and after it.
   BEFORE: f9c6b692c3b1e65e503703389f39af5d88dfabc5
-  AFTER: b5882d08fb548c0fe99905d4392eab8d325b9eb2
+  AFTER: 27ad5ab329a41985b99851e3e8ed73a4206ee995
 
 defaults:
   run:
@@ -113,7 +113,7 @@ jobs:
           done
           ls -d build-*/tests/Release-iphonesimulator/*.app
       - name: Run
-        run: bash trial/trials/download-files/ios.sh results build-after/tests/Release-iphonesimulator/ios_files.app build-before/tests/Release-iphonesimulator/ios_files.app 2
+        run: bash trial/trials/download-files/ios.sh results build-after/tests/Release-iphonesimulator/ios_files.app build-before/tests/Release-iphonesimulator/ios_files.app 4
       - uses: actions/upload-artifact@v4
         if: always()
         with:
