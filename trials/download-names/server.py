@@ -1,6 +1,7 @@
 """Hands out files to the stand. How a transfer goes, the stand says first: /mode/whole, /mode/break, /mode/hold."""
 
 import socket
+import socketserver
 import sys
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -56,6 +57,13 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection = True
 
 
-server = ThreadingHTTPServer(("0.0.0.0", int(sys.argv[1])), Handler)
-server.daemon_threads = True
-server.serve_forever()
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def server_bind(self):
+        # The parent looks up the name of the machine here, which can take half a minute on a macOS runner.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+
+Server(("0.0.0.0", int(sys.argv[1])), Handler).serve_forever()

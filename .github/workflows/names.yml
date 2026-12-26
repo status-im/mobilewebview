@@ -18,7 +18,7 @@ env:
   QT_MODULES: qthttpserver qtwebchannel qtwebsockets
   # status-app before the repair of its issue 23851 and after it, and the commit of this library that it is built with.
   BEFORE: dc1610c4aa2e5dd58b48089b1ff2d23502f8567b
-  AFTER: a5f656689028ce1805db83183ba2c5b38d7040b0
+  AFTER: a9d8474a838464b7aca534f84459fada7adaf636
   LIBRARY: f9c6b692c3b1e65e503703389f39af5d88dfabc5
 
 defaults:
@@ -81,6 +81,7 @@ jobs:
         run: |
           mkdir -p results
           python3 trial/trials/download-names/server.py 18099 > results/server.log 2>&1 &
+          until curl -sf http://127.0.0.1:18099/page > /dev/null; do sleep 0.2; done
           python3 trial/trials/download-names/names.py results bash trial/trials/phone_ios.sh
       - uses: actions/upload-artifact@v4
         if: always()
@@ -159,6 +160,7 @@ jobs:
         run: |
           mkdir -p results
           python3 trial/trials/download-names/server.py 18099 > results/server.log 2>&1 &
+          until curl -sf http://127.0.0.1:18099/page > /dev/null; do sleep 0.2; done
           python3 trial/trials/download-names/names.py results bash trial/trials/phone_android.sh
       - uses: actions/upload-artifact@v4
         if: always()
