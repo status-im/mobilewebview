@@ -6,6 +6,7 @@ import logging
 import os
 import socket
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -19,6 +20,9 @@ LOG = logging.getLogger(__name__)
 RESULTS = SystemPath(os.environ.get("TRIAL_RESULTS") or Path(__file__).resolve().parents[2] / "local_run_results/names")
 STRIP = {"container": names.statusDesktop_mainWindow, "type": "DownloadPillStrip", "visible": True}
 PILL = {"container": names.statusDesktop_mainWindow, "objectName": "downloadPill", "visible": True}
+CANCEL = {**PILL, "objectName": "downloadPillCancelButton"}
+OPTIONS = {**PILL, "objectName": "downloadPillOptionsButton"}
+RETRY = {"container": names.statusDesktop_mainWindow_overlay, "type": "StatusMenuItem", "text": "Retry", "visible": True}
 STATES = ["requested", "in progress", "completed", "cancelled", "interrupted", "paused"]
 SIZE = 600_000
 
@@ -92,6 +96,11 @@ def on_disk(folder, beginning):
     return found
 
 
+def of_the_newest(what):
+    """The newest download is the first one in the bar."""
+    return min(driver.find_all(what), key=lambda found: bounds(found).x)
+
+
 def test_download_names(main_screen, user_account):
     RESULTS.mkdir(parents=True, exist_ok=True)
     files, seen = Files(), []
@@ -124,7 +133,7 @@ def test_download_names(main_screen, user_account):
         if number == 1:
             files.broken.clear()
         asked = len(files.asked)
-        driver.click(min(driver.find_all(PILL), key=lambda pill: bounds(pill).x), 100, 22)
+        driver.click(of_the_newest(PILL), 100, 22)
         assert driver.wait_until(lambda: len(files.asked) > asked, 20_000)
         driver.wait_until(lambda: records()[0]["state"] != "interrupted", 3_000)
     tries.append(newest("completed", 4)["name"])
@@ -145,8 +154,22 @@ def test_download_names(main_screen, user_account):
     newest("completed", 7)
     note("notes.zip, there was one", on_disk(folder, "notes"))
 
+    # The person cancels a download and takes "Retry" in the menu of its pill. The server lets go of both later
+    files.gate.clear()
+    browser.open_url(files.url("slow", "stopped.zip"))
+    newest("in progress", 8)
+    driver.click(of_the_newest(CANCEL))
+    tries, asked = [newest("cancelled", 8)["name"]], len(files.asked)
+    driver.click(of_the_newest(OPTIONS))
+    driver.click(RETRY)
+    assert driver.wait_until(lambda: len(files.asked) > asked, 20_000), records()
+    files.gate.set()
+    tries.append(newest("completed", 8)["name"])
+    time.sleep(2)
+    note("stopped.zip, cancelled and retried", {"names": tries, "disk": on_disk(folder, "stopped")})
+
     # The steps of the issue
-    for count in (8, 9):
+    for count in (9, 10):
         browser.open_url("https://github.com/status-im/mobilewebview/archive/refs/heads/master.zip")
         newest("completed", count, 60_000)
     note("the archive of the issue, twice", on_disk(folder, "mobilewebview-master"))

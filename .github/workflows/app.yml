@@ -26,22 +26,22 @@ jobs:
         # Builds of status-app from its own CI: master, and the pull request that repairs its issue 23851.
         include:
           - os: ubuntu-24.04
-            scripts: before
-            build: Status-master-dc1610c-linux-x86_64.tar.gz
-            run: 51874816347
-            ref: dc1610c4aa2e5dd58b48089b1ff2d23502f8567b
+            scripts: after
+            build: Status-pr23852-a9d8474-linux-x86_64.tar.gz
+            run: 51934239068
+            ref: a9d8474a838464b7aca534f84459fada7adaf636
             tests: tests/browser/test_download_names.py
           - os: windows-2022
-            scripts: before
-            build: Status-master-dc1610c-windows-x86_64.7z
-            run: 51874816347
-            ref: dc1610c4aa2e5dd58b48089b1ff2d23502f8567b
+            scripts: after
+            build: Status-pr23852-a9d8474-windows-x86_64.7z
+            run: 51934239078
+            ref: a9d8474a838464b7aca534f84459fada7adaf636
             tests: tests/browser/test_download_names.py
           - os: macos-26
-            scripts: before
-            build: Status-master-dc1610c-macos-aarch64.dmg
-            run: 51874816347
-            ref: dc1610c4aa2e5dd58b48089b1ff2d23502f8567b
+            scripts: after
+            build: Status-pr23852-a9d8474-macos-aarch64.dmg
+            run: 51934239050
+            ref: a9d8474a838464b7aca534f84459fada7adaf636
             tests: tests/browser/test_download_names.py
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
