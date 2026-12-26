@@ -17,7 +17,7 @@ run() { # <file for the output> <arguments of the tests...>
         kill -0 "$pid" 2> /dev/null || { echo "   the process is gone"; break; }
     done
     echo "   $(grep Totals: "$out" || echo "did not end")"
-    grep -A 2 -E '^FAIL|Received signal' "$out" | cut -c1-200
+    grep -A 2 -E '^FAIL|^SKIP|Received signal' "$out" | cut -c1-200
     grep -o -E '\*\*\* [-+]\[[^]]*\]: message.*' "$out" | sort | uniq -c | head -5
 }
 

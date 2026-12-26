@@ -15,7 +15,7 @@ concurrency:
 env:
   # Before the repair of issue 47 and after it.
   BEFORE: f9c6b692c3b1e65e503703389f39af5d88dfabc5
-  AFTER: 97c83e7cdf9b7d5005d722686f0675fc275d479d
+  AFTER: 836cc5a81ee4d86448c422eecd57ec8f9d8d1272
 
 defaults:
   run:
@@ -58,7 +58,7 @@ jobs:
             fi
             build/tests/tst_download_files -maxwarnings 0 > results/run-$n.txt 2>&1 || bad=1
             echo "run $n: $(grep Totals: results/run-$n.txt || echo "did not end")"
-            grep -A 3 -E '^FAIL|Received signal' results/run-$n.txt | cut -c1-200 || true
+            grep -A 3 -E '^FAIL|^SKIP|Received signal' results/run-$n.txt | cut -c1-200 || true
             grep -o -E '\*\*\* [-+]\[[^]]*\]: message.*' results/run-$n.txt | sort | uniq -c | head -5 || true
           done
           kill $(jobs -p) 2> /dev/null || true
@@ -103,7 +103,7 @@ jobs:
           chmod +x "$HOME/Qt/$QT_VERSION"/*/bin/* || true
       - name: Build
         run: |
-          cp after/mobilewebview/tests/tst_download_files.cpp before/mobilewebview/tests/
+          cp after/mobilewebview/tests/tst_download_files.mm before/mobilewebview/tests/
           for one in after before; do
             cp trial/trials/download-files/ios-files.plist.in $one/mobilewebview/tests/
             cat trial/trials/download-files/ios.cmake >> $one/mobilewebview/tests/CMakeLists.txt
