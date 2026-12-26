@@ -253,6 +253,24 @@ if(APPLE)
     )
     add_test(NAME tst_data_clearing COMMAND tst_data_clearing)
 
+    add_executable(tst_download_files
+        tst_download_files.mm
+    )
+    target_include_directories(tst_download_files PRIVATE
+        ../include
+    )
+    target_link_libraries(tst_download_files PRIVATE
+        MobileWebView
+        Qt::Core
+        Qt::Gui
+        Qt::Network
+        Qt::Qml
+        Qt::Quick
+        Qt::Test
+        "-framework WebKit"
+    )
+    add_test(NAME tst_download_files COMMAND tst_download_files)
+
     add_executable(tst_world_isolation
         tst_world_isolation.mm
     )

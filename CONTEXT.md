@@ -114,7 +114,8 @@ The lifecycle stage of a Download: **Requested** (awaiting a Target),
 **InProgress** (bytes transferring), **Paused** (transfer suspended; may resume),
 **Completed** (fully written), **Cancelled** (stopped by host or by a profile
 switch), or **Interrupted** (failed mid-transfer). Completed, Cancelled, and
-Interrupted are terminal; Paused is not.
+Interrupted are terminal; Paused is not. A Cancelled or Interrupted Download leaves
+no partial file at its Target.
 
 ### Inline Download
 A Download whose bytes are already held by the library (typically from a page
