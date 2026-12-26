@@ -252,7 +252,7 @@ final class DownloadFetcher {
                     current = new URL(current, location);
                     continue;
                 }
-                if (offset > 0 && code == 200) {
+                if (offset > 0 && (code == 200 || code == 416)) {
                     // The server does not go on from there: start over without Range.
                     conn.disconnect();
                     offset = 0;

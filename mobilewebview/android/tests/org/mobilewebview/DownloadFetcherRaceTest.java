@@ -57,6 +57,7 @@ public final class DownloadFetcherRaceTest {
         stoppedLocalCopyLeavesTheFileAlone();
         pausedDownloadHearsNoAnswer();
         resumedWorkerWaitsForTheLastWrite();
+        pausesWithoutAGapKeepEveryByte();
         resumeWithoutAPauseChangesNothing();
         cancelWhileTheFileOpensLeavesNothing();
         cancelDoesNotWaitForTheProvider();
@@ -65,6 +66,7 @@ public final class DownloadFetcherRaceTest {
         downloadWithoutAnAnswerLeavesTheFileThatWasThere();
         resumeBeforeTheFirstByteStartsFromZero();
         failedResumeLeavesNoPartialFile();
+        resumeStartsOverWhenTheServerDoesNotGoOn();
         System.out.println("DownloadFetcherRaceTest passed");
         // DownloadFetcher pool threads idle for 60s before the JVM may exit.
         System.exit(0);
@@ -292,6 +294,28 @@ public final class DownloadFetcherRaceTest {
         }
     }
 
+    // Every pause stops a worker between two chunks, or in the middle of one.
+    private static void pausesWithoutAGapKeepEveryByte() throws Exception {
+        byte[] body = new byte[1 << 20];
+        new Random(1).nextBytes(body);
+        for (int i = 0; i < 60; ++i) {
+            try (Transfer transfer = new Transfer(body, true, null)) {
+                transfer.start();
+                long received = 0;
+                while (transfer.finishes.isEmpty()) {
+                    if (transfer.received > received) {
+                        received = transfer.received;
+                        transfer.pauseAndResume();
+                    }
+                }
+                transfer.waitForWorkers(0);
+                transfer.assertFile("download " + i, body);
+                // The last resume can come after the end, when there is nothing to resume.
+                TestAssert.assertEquals("ok", transfer.finishes.get(0));
+            }
+        }
+    }
+
     private static void resumeWithoutAPauseChangesNothing() throws Exception {
         try (Transfer transfer = new Transfer()) {
             transfer.start();
@@ -414,6 +438,25 @@ public final class DownloadFetcherRaceTest {
                 transfer.assertFile(wake.toString(), null);
                 TestAssert.assertEquals(1, transfer.finishes.size());
                 TestAssert.assertFalse(wake + ": told ok", transfer.finishes.contains("ok"));
+            }
+        }
+    }
+
+    private static void resumeStartsOverWhenTheServerDoesNotGoOn() throws Exception {
+        for (int code : new int[] {200, 416}) {
+            try (Transfer transfer = new Transfer()) {
+                transfer.start();
+                transfer.receive(transfer.request(), FIRST_CHUNK);
+                transfer.pauseAndResume();
+                Request rest = transfer.request();
+                TestAssert.assertEquals("bytes=" + FIRST_CHUNK + "-", rest.range);
+                rest.refuse(code);
+                Request whole = transfer.request();
+                TestAssert.assertNull(whole.range);
+                whole.sendRest();
+                transfer.waitForWorkers(1);
+                transfer.assertFile("HTTP " + code, PAYLOAD);
+                transfer.assertTold("HTTP " + code, "ok");
             }
         }
     }
