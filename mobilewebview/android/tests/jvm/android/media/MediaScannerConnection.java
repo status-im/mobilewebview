@@ -9,6 +9,9 @@ public final class MediaScannerConnection {
         void onScanCompleted(String path, Uri uri);
     }
 
+    /** Runs in place of the scan. */
+    public static volatile Runnable onScan = null;
+
     private MediaScannerConnection() {
     }
 
@@ -16,5 +19,9 @@ public final class MediaScannerConnection {
                                 String[] paths,
                                 String[] mimeTypes,
                                 OnScanCompletedListener callback) {
+        final Runnable hook = onScan;
+        if (hook != null) {
+            hook.run();
+        }
     }
 }

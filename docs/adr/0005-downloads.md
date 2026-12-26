@@ -107,7 +107,10 @@ not handing off to the OS download UI), exposing a per-transfer model to QML.
     UI, and leak Incognito URLs into the system download log. This mirrors
     production browsers: Chromium/Brave on Android run the transfer in-process via
     their own network stack with profile cookies, and touch the system
-    `DownloadManager` only to register *completed* files.
+    `DownloadManager` only to register *completed* files. A thread that waits for the
+    network can wake a minute after a pause or a cancel, so it touches the Target
+    only under a lock that `cancel()` takes too, and only while it is the current one
+    of its Download: once `cancel()` returns, the path is free for the next Download.
   - Android, on completion: register the finished file with the system Downloads UI
     (MediaStore / `addCompletedDownload` equivalent) — **Standard mode only**;
     Incognito downloads are never registered with the system.

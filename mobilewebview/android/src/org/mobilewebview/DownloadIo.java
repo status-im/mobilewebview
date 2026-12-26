@@ -16,9 +16,13 @@ final class DownloadIo {
 
     private DownloadIo() {}
 
+    static boolean isContentUri(String destination) {
+        return destination != null && destination.startsWith("content:");
+    }
+
     static OutputStream openDestination(String destination, Context context, long offset)
             throws Exception {
-        if (destination != null && destination.startsWith("content:")) {
+        if (isContentUri(destination)) {
             Uri uri = Uri.parse(destination);
             String mode = RangeFetchPolicy.shouldAppend(offset) ? "wa" : "w";
             OutputStream stream = context.getContentResolver().openOutputStream(uri, mode);
@@ -37,7 +41,7 @@ final class DownloadIo {
 
     static void cleanupPartial(String destination, Context context) {
         try {
-            if (destination != null && destination.startsWith("content:")) {
+            if (isContentUri(destination)) {
                 if (context != null) {
                     context.getContentResolver().delete(Uri.parse(destination), null, null);
                 }
