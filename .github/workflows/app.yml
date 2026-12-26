@@ -23,20 +23,26 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The builds of the pull request that repairs the issue 23849 of status-app, from its own CI.
+        # Builds of status-app from its own CI: master, and the pull request that repairs its issue 23851.
         include:
-          - os: macos-26
-            scripts: after
-            build: Status-pr23850-286f830-macos-aarch64.dmg
-            run: 51920744869
-            ref: 286f83070fb616191418f9452c67b51e78335f1b
-            tests: tests/browser/test_dapp_after_download.py
+          - os: ubuntu-24.04
+            scripts: before
+            build: Status-master-dc1610c-linux-x86_64.tar.gz
+            run: 51874816347
+            ref: dc1610c4aa2e5dd58b48089b1ff2d23502f8567b
+            tests: tests/browser/test_download_names.py
           - os: windows-2022
-            scripts: after
-            build: Status-pr23850-286f830-windows-x86_64.7z
-            run: 51920744939
-            ref: 286f83070fb616191418f9452c67b51e78335f1b
-            tests: tests/browser/test_dapp_after_download.py
+            scripts: before
+            build: Status-master-dc1610c-windows-x86_64.7z
+            run: 51874816347
+            ref: dc1610c4aa2e5dd58b48089b1ff2d23502f8567b
+            tests: tests/browser/test_download_names.py
+          - os: macos-26
+            scripts: before
+            build: Status-master-dc1610c-macos-aarch64.dmg
+            run: 51874816347
+            ref: dc1610c4aa2e5dd58b48089b1ff2d23502f8567b
+            tests: tests/browser/test_download_names.py
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     env:
@@ -81,3 +87,4 @@ jobs:
             results
             status-app/test/e2e/local_run_results/**/*.log
             status-app/test/e2e/local_run_results/**/screenshot_*.png
+            status-app/test/e2e/local_run_results/names
