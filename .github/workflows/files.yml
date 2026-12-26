@@ -1,0 +1,123 @@
+name: Files of downloads that end early
+
+on:
+  push:
+    branches: [ab/issue-38-trials]
+    paths: [trials/download-files/**, .github/workflows/files.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: download-files
+  cancel-in-progress: true
+
+env:
+  # Before the repair of issue 47 and after it.
+  BEFORE: f9c6b692c3b1e65e503703389f39af5d88dfabc5
+  AFTER: 97c83e7cdf9b7d5005d722686f0675fc275d479d
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  macos:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.AFTER }}
+          path: code
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: "6.11.0"
+          arch: clang_64
+          modules: qtwebchannel
+      - name: Build
+        run: |
+          sw_vers
+          { cmake -S code/mobilewebview -B build -G Ninja -DBUILD_TESTING=ON && cmake --build build --parallel --target tst_download_files; } > build.log 2>&1 || { tail -80 build.log; exit 1; }
+      - name: Run
+        env:
+          NSZombieEnabled: "YES"
+        run: |
+          mkdir -p results
+          cores=$(sysctl -n hw.ncpu)
+          bad=0
+          for n in 1 2 3 4 5 6; do
+            if [ "$n" = 4 ]; then
+              echo "From here on $((cores * 2)) other programs want all of the processor"
+              for _ in $(seq $((cores * 2))); do yes > /dev/null & done
+            fi
+            build/tests/tst_download_files -maxwarnings 0 > results/run-$n.txt 2>&1 || bad=1
+            echo "run $n: $(grep Totals: results/run-$n.txt || echo "did not end")"
+            grep -A 3 -E '^FAIL|Received signal' results/run-$n.txt | cut -c1-200 || true
+            grep -o -E '\*\*\* [-+]\[[^]]*\]: message.*' results/run-$n.txt | sort | uniq -c | head -5 || true
+          done
+          kill $(jobs -p) 2> /dev/null || true
+          exit $bad
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: files-${{ matrix.os }}
+          path: results
+
+  ios:
+    name: iOS simulators
+    runs-on: macos-15
+    timeout-minutes: 90
+    env:
+      QT_VERSION: "6.12.1"
+      AQT_SOURCE: git+https://github.com/miurahr/aqtinstall@4c759852b1108cc801d8e24979136b895b5155d4
+      QT_MODULES: qtwebchannel
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: trial
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.AFTER }}
+          path: after
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BEFORE }}
+          path: before
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Choose the newest Xcode
+        run: |
+          ls -d /Applications/Xcode_*.app
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_[0-9]*.app | grep -v -i beta | sort -V | tail -1)"
+          xcodebuild -version
+          xcrun simctl list runtimes
+      - name: Install Qt
+        run: |
+          uvx --from "$AQT_SOURCE" aqt install-qt mac desktop $QT_VERSION clang_64 -m $QT_MODULES -O "$HOME/Qt"
+          uvx --from "$AQT_SOURCE" aqt install-qt mac ios $QT_VERSION ios_simulator_arm64 -m $QT_MODULES -O "$HOME/Qt"
+          chmod +x "$HOME/Qt/$QT_VERSION"/*/bin/* || true
+      - name: Build
+        run: |
+          cp after/mobilewebview/tests/tst_download_files.cpp before/mobilewebview/tests/
+          for one in after before; do
+            cp trial/trials/download-files/ios-files.plist.in $one/mobilewebview/tests/
+            cat trial/trials/download-files/ios.cmake >> $one/mobilewebview/tests/CMakeLists.txt
+            { "$HOME/Qt/$QT_VERSION/ios_simulator_arm64/bin/qt-cmake" -S $one/mobilewebview -B build-$one -G Xcode -DCMAKE_SYSTEM_NAME=iOS \
+                -DCMAKE_OSX_SYSROOT=iphonesimulator -DCMAKE_OSX_ARCHITECTURES=arm64 -DQT_HOST_PATH="$HOME/Qt/$QT_VERSION/macos" -DBUILD_TESTING=ON -Wno-dev \
+              && cmake --build build-$one --config Release --target ios_files; } > build-$one.log 2>&1 || { grep -E 'error|Error' build-$one.log | head -40; tail -40 build-$one.log; exit 1; }
+          done
+          ls -d build-*/tests/Release-iphonesimulator/*.app
+      - name: Run
+        run: bash trial/trials/download-files/ios.sh results build-after/tests/Release-iphonesimulator/ios_files.app build-before/tests/Release-iphonesimulator/ios_files.app 2
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: files-ios
+          path: |
+            results
+            build-*.log
