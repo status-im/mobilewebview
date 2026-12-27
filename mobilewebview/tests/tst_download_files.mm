@@ -22,6 +22,7 @@ using State = MobileWebViewDownload::State;
 namespace {
 
 constexpr int kHalf = 200000;
+const auto kNoRest = QStringLiteral("The server did not send the rest of the file");
 
 QByteArray wholeFile()
 {
@@ -41,9 +42,16 @@ void writeFile(const QString &path, const QByteArray &content)
     file.write(content);
 }
 
+QByteArray httpAnswer(const QByteArray &status, const QByteArray &body, const QByteArray &headers = {})
+{
+    return "HTTP/1.1 " + status + "\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\n"
+        + headers + "\r\n" + body;
+}
+
 // "whole" comes at once. The others wait for goOn() or breakOff(): "half" in the
 // middle, "none" before the first byte, "held" before the answer has begun.
-// With "ranges" in the name it can be resumed.
+// With "ranges" in the name it can be resumed, with "sizeless" its size is not told,
+// with "deflated" it is that of the compressed file.
 class FileServer : public QTcpServer
 {
 public:
@@ -55,6 +63,9 @@ public:
     }
 
     int requests(const QString &name) const { return m_requests.count(name); }
+
+    // From now on every file is answered with this
+    void answerWith(const QByteArray &answer) { m_answer = answer; }
 
     void goOn()
     {
@@ -107,7 +118,15 @@ private:
             return;
         }
 
-        const QByteArray file = wholeFile();
+        if (!m_answer.isEmpty()) {
+            socket->write(m_answer);
+            if (!m_answer.contains("Content-Length"))
+                socket->disconnectFromHost();
+            return;
+        }
+
+        const bool deflated = name.contains(QLatin1String("deflated"));
+        const QByteArray file = deflated ? qCompress(wholeFile(), 0).mid(4) : wholeFile();
         const bool ranges = name.contains(QLatin1String("ranges"));
         const qsizetype asked = request.toLower().indexOf("range: bytes=");
         const int from = ranges && asked >= 0
@@ -115,8 +134,11 @@ private:
 
         QByteArray head = from ? "HTTP/1.1 206 Partial Content\r\n" : "HTTP/1.1 200 OK\r\n";
         head += "Content-Type: application/octet-stream\r\n"
-                "Content-Disposition: attachment; filename=\"file.bin\"\r\n"
-                "Content-Length: " + QByteArray::number(file.size() - from) + "\r\n";
+                "Content-Disposition: attachment; filename=\"file.bin\"\r\n";
+        if (from || !name.contains(QLatin1String("sizeless")))
+            head += "Content-Length: " + QByteArray::number(file.size() - from) + "\r\n";
+        if (deflated)
+            head += "Content-Encoding: deflate\r\n";
         if (ranges)
             head += "Accept-Ranges: bytes\r\nETag: \"1\"\r\n";
         if (from) {
@@ -140,6 +162,7 @@ private:
 
     QStringList m_requests;
     QList<Stopped> m_stopped;
+    QByteArray m_answer;
 };
 
 // Calls the function in the turn after the object got a child
@@ -176,6 +199,14 @@ private slots:
     void leavesNoFile();
     void pausedDownloadKeepsItsFile_data();
     void pausedDownloadKeepsItsFile();
+    void resumeWithoutTheRest_data();
+    void resumeWithoutTheRest();
+    void pausedOnAnErrorPage();
+    void resumeThatStartsOver_data();
+    void resumeThatStartsOver();
+    void fileRemovedWhilePaused_data();
+    void fileRemovedWhilePaused();
+    void wrongLengthIsNoError();
     void completedFileOutlivesTheView();
     void retryUnderTheSameNameKeepsItsFile();
     void nextDownloadKeepsItsFile();
@@ -196,6 +227,7 @@ private:
     struct Seen {
         QPointer<MobileWebViewDownload> download;
         State state = State::Requested;
+        QString error;
         bool fileWhenTold = false;
     };
 
@@ -233,6 +265,7 @@ std::shared_ptr<DownloadFilesTest::Seen> DownloadFilesTest::watch(MobileWebViewD
     seen->download = download;
     connect(download, &MobileWebViewDownload::stateChanged, this, [this, seen, download] {
         seen->state = download->state();
+        seen->error = download->errorString();
         seen->fileWhenTold = QFile::exists(m_path);
     });
     return seen;
@@ -424,6 +457,141 @@ void DownloadFilesTest::pausedDownloadKeepsItsFile()
     m_server->goOn();
     QTRY_COMPARE(m_seen->state, State::Completed);
     QCOMPARE(contentOf(m_path), wholeFile());
+}
+
+void DownloadFilesTest::resumeWithoutTheRest_data()
+{
+    QTest::addColumn<QString>("file");
+    QTest::addColumn<QByteArray>("answer");
+
+    const QString sized = QStringLiteral("half-ranges");
+    const QString sizeless = QStringLiteral("half-ranges-sizeless");
+    const QByteArray expired = httpAnswer("403 Forbidden", "Link expired");
+    QTest::newRow("error page") << sized << expired;
+    QTest::newRow("error page, size not told") << sizeless << expired;
+    QTest::newRow("long error page") << sized << httpAnswer("403 Forbidden", QByteArray(kHalf + 1, 'x'));
+    QTest::newRow("error without a page") << sized << httpAnswer("503 Service Unavailable", {});
+    QTest::newRow("another page") << sized << httpAnswer("200 OK", "Log in");
+    QTest::newRow("another version") << sized << httpAnswer("200 OK", wholeFile() + 'c', "ETag: \"2\"\r\n");
+    QTest::newRow("rest cut short")
+        << sized << QByteArray("HTTP/1.1 206 Partial Content\r\nETag: \"1\"\r\n"
+                               "Content-Range: bytes 200000-399999/400000\r\n\r\nbbbb");
+}
+
+void DownloadFilesTest::resumeWithoutTheRest()
+{
+    QFETCH(QString, file);
+    QFETCH(QByteArray, answer);
+    start(ByPage, file, [&](MobileWebViewDownload *download) {
+        m_seen = watch(download);
+        download->accept(m_path);
+    });
+    QTRY_COMPARE(QFileInfo(m_path).size(), kHalf);
+    m_server->answerWith(answer);
+    m_seen->download->pause();
+    m_seen->download->resume();
+    QTRY_COMPARE(m_server->requests(file), 2);
+    QTRY_COMPARE(m_seen->state, State::Interrupted);
+    QCOMPARE(m_seen->error, kNoRest);
+    QVERIFY(!m_seen->fileWhenTold);
+    QVERIFY(QDir(m_dir->path()).isEmpty());
+
+    m_server->answerWith({});
+    start(ByHost, QStringLiteral("whole"), [&](MobileWebViewDownload *download) {
+        m_seen = watch(download);
+        download->accept(m_path);
+    });
+    QTRY_COMPARE(m_seen->state, State::Completed);
+    QCOMPARE(contentOf(m_path), wholeFile());
+}
+
+void DownloadFilesTest::pausedOnAnErrorPage()
+{
+    const QString file = QStringLiteral("half-ranges-sizeless");
+    start(ByPage, file, [&](MobileWebViewDownload *download) {
+        m_seen = watch(download);
+        download->accept(m_path);
+    });
+    QTRY_COMPARE(QFileInfo(m_path).size(), kHalf);
+    const QByteArray page(30000, 'x');
+    m_server->answerWith("HTTP/1.1 403 Forbidden\r\nContent-Length: 50000\r\nETag: \"1\"\r\n\r\n" + page);
+    m_seen->download->pause();
+    m_seen->download->resume();
+    QTRY_COMPARE(contentOf(m_path), page);
+
+    m_server->answerWith(httpAnswer("403 Forbidden", page, "ETag: \"1\"\r\n"));
+    m_seen->download->pause();
+    m_seen->download->resume();
+    QTRY_COMPARE(m_server->requests(file), 3);
+    QTRY_COMPARE(m_seen->state, State::Interrupted);
+    QVERIFY(QDir(m_dir->path()).isEmpty());
+}
+
+void DownloadFilesTest::resumeThatStartsOver_data()
+{
+    QTest::addColumn<QString>("file");
+    QTest::newRow("size told") << "half-ranges";
+    QTest::newRow("size not told") << "half-ranges-sizeless";
+    QTest::newRow("size of the compressed file told") << "half-ranges-deflated";
+}
+
+void DownloadFilesTest::resumeThatStartsOver()
+{
+    QFETCH(QString, file);
+    start(ByPage, file, [&](MobileWebViewDownload *download) {
+        m_seen = watch(download);
+        download->accept(m_path);
+    });
+    QTRY_VERIFY(QFileInfo(m_path).size() > kHalf / 2);
+    m_server->answerWith(httpAnswer("200 OK", wholeFile(), "ETag: \"1\"\r\n"));
+    m_seen->download->pause();
+    m_seen->download->resume();
+    QTRY_VERIFY(m_seen->state == State::Completed || m_seen->state == State::Interrupted);
+    if (m_seen->error == QLatin1String("Resume data unavailable"))
+        QSKIP("This WebKit cannot resume a compressed file");
+    QCOMPARE(m_seen->state, State::Completed);
+    QCOMPARE(contentOf(m_path), wholeFile());
+}
+
+void DownloadFilesTest::fileRemovedWhilePaused_data()
+{
+    QTest::addColumn<bool>("expired");
+    QTest::newRow("server sends the file") << false;
+    QTest::newRow("server refuses") << true;
+}
+
+void DownloadFilesTest::fileRemovedWhilePaused()
+{
+    QFETCH(bool, expired);
+    start(ByPage, QStringLiteral("half-ranges"), [&](MobileWebViewDownload *download) {
+        m_seen = watch(download);
+        download->accept(m_path);
+    });
+    QTRY_COMPARE(QFileInfo(m_path).size(), kHalf);
+    m_seen->download->pause();
+    QTest::qWait(700);
+    QVERIFY(QFile::remove(m_path));
+    m_server->answerWith(expired ? httpAnswer("403 Forbidden", "Link expired")
+                                 : httpAnswer("200 OK", wholeFile(), "ETag: \"1\"\r\n"));
+    m_seen->download->resume();
+    QTRY_COMPARE(m_seen->state, expired ? State::Interrupted : State::Completed);
+    QCOMPARE(contentOf(m_path), expired ? QByteArray() : wholeFile());
+    QCOMPARE(QFile::exists(m_path), !expired);
+}
+
+void DownloadFilesTest::wrongLengthIsNoError()
+{
+    m_server->answerWith("HTTP/1.1 200 OK\r\nContent-Length: 3\r\nTransfer-Encoding: chunked\r\n\r\n"
+                         "5\r\nabcde\r\n0\r\n\r\n");
+    start(ByHost, QStringLiteral("whole"), [&](MobileWebViewDownload *download) {
+        m_seen = watch(download);
+        download->accept(m_path);
+    });
+    QTRY_VERIFY(m_seen->state == State::Completed || m_seen->state == State::Interrupted);
+    if (m_seen->state == State::Interrupted && m_seen->error != kNoRest)
+        QSKIP("This WebKit refuses a wrong length itself");
+    QCOMPARE(m_seen->state, State::Completed);
+    QCOMPARE(contentOf(m_path), "abcde");
 }
 
 void DownloadFilesTest::completedFileOutlivesTheView()

@@ -91,6 +91,11 @@ not handing off to the OS download UI), exposing a per-transfer model to QML.
   Download: one that was there before, or took its place during a pause, stays. For
   the same reason a Target on Apple belongs to one Download at a time: a second one
   with the same path is Interrupted, as it is when a file is already there.
+- **What counts as the file:** Apple's WebKit does not tell how the server answered a
+  resume and finishes with whatever came, so there the library looks at the size: the
+  file of a resumed Download is as long as the first answer said or, when it said
+  nothing, not shorter than at any pause. Otherwise the Download is Interrupted, also
+  when the file has changed on the server meanwhile: `retry()` gets the new one.
 - **Download Request policy** (scheme support + filename guessing, including
   Content-Disposition) lives in common C++ (`DownloadPolicy`). Platforms pass raw
   inputs (URL, optional platform suggestion such as WKDownload `suggestedFilename`,

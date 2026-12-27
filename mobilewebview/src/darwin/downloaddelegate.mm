@@ -49,14 +49,23 @@ NSMutableSet<NSString *> *ownedPaths()
 @property (nonatomic, copy) NSString *ownPath;
 /// Its inode at the last pause: another file may take its place before the resume.
 @property (nonatomic, assign) ino_t pausedInode;
+@property (nonatomic, assign) int64_t pausedSize;
 /// Where it was, once it is removed.
 @property (nonatomic, copy) NSString *removedPath;
+/// Size of the whole file as in the first answer, -1 when it is not there.
+@property (nonatomic, assign) int64_t expectedSize;
+@property (nonatomic, assign) BOOL resumed;
 
 - (void)detachActive; // drop WKDownload + handler + pending; keep resumeData
 - (void)destroy;      // detachActive + wipe resumeData; the file stays
+- (void)noteResponse:(NSURLResponse *)response;
 /// Gives WebKit the path once both are there: its question and the host's answer.
 - (void)answerDestination;
 - (void)noteFileOnPause;
+- (void)noteFileOnResume;
+/// WebKit does not tell how the server answered a resume and finishes with
+/// whatever came, such as an error page in place of the file.
+- (BOOL)fileIsWhole;
 - (void)disownFile;
 - (void)removeFile;
 /// Cancels the download and removes its file.
@@ -90,6 +99,16 @@ NSMutableSet<NSString *> *ownedPaths()
     self.resumeData = nil;
     self.resumeWhenReady = NO;
     self.pendingResumeWebView = nil;
+}
+
+- (void)noteResponse:(NSURLResponse *)response
+{
+    self.expectedSize = response.expectedContentLength;
+    if (![response isKindOfClass:[NSHTTPURLResponse class]])
+        return;
+    NSHTTPURLResponse *http = (NSHTTPURLResponse *)response;
+    if ([http valueForHTTPHeaderField:@"Content-Encoding"])
+        self.expectedSize = -1; // that was the size of the compressed file
 }
 
 - (void)answerDestination
@@ -128,8 +147,28 @@ NSMutableSet<NSString *> *ownedPaths()
 - (void)noteFileOnPause
 {
     struct stat st;
-    if (self.ownPath && lstat(self.ownPath.fileSystemRepresentation, &st) == 0)
+    if (self.ownPath && lstat(self.ownPath.fileSystemRepresentation, &st) == 0) {
         self.pausedInode = st.st_ino;
+        self.pausedSize = MAX(self.pausedSize, st.st_size);
+    }
+}
+
+- (void)noteFileOnResume
+{
+    struct stat st;
+    self.resumed = YES;
+    if (self.ownPath && lstat(self.ownPath.fileSystemRepresentation, &st) != 0)
+        self.pausedInode = 0; // WebKit makes the file anew
+}
+
+- (BOOL)fileIsWhole
+{
+    if (!self.resumed)
+        return YES;
+    struct stat st;
+    if (!self.ownPath || lstat(self.ownPath.fileSystemRepresentation, &st) != 0)
+        return NO;
+    return self.expectedSize < 0 ? st.st_size >= self.pausedSize : st.st_size == self.expectedSize;
 }
 
 - (void)removeFile
@@ -174,6 +213,7 @@ NSMutableSet<NSString *> *ownedPaths()
 {
     [self destroy];
     [self disownFile];
+    self.removedPath = nil;
     [super dealloc];
 }
 
@@ -481,6 +521,7 @@ NSMutableSet<NSString *> *ownedPaths()
     entry.pausing = NO; // the pause finalizer may still be on its way
     entry.resumeWhenReady = NO;
     entry.pendingResumeWebView = nil;
+    [entry noteFileOnResume];
     [webView resumeDownloadFromResumeData:resumeData completionHandler:^(WKDownload *download) {
         if (!download) {
             fail(self.owner, QStringLiteral("Resume data unavailable"));
@@ -538,6 +579,7 @@ API_AVAILABLE(macos(11.3), ios(14.5))
     if (existingId) {
         MWVDownloadEntry *entry = [self entryForId:existingId.unsignedLongLongValue create:NO];
         entry.destinationHandler = completionHandler;
+        [entry noteResponse:response];
         [entry answerDestination];
         return;
     }
@@ -565,7 +607,9 @@ API_AVAILABLE(macos(11.3), ios(14.5))
 
     const uint64_t downloadId = item->downloadId();
     [self registerDownload:download downloadId:downloadId];
-    [self entryForId:downloadId create:NO].destinationHandler = completionHandler;
+    MWVDownloadEntry *entry = [self entryForId:downloadId create:NO];
+    entry.destinationHandler = completionHandler;
+    [entry noteResponse:response];
 
     // The host is told one turn later: the view may be closed or switched by then.
     QPointer<MobileWebViewBackend> guard(owner);
@@ -585,15 +629,22 @@ API_AVAILABLE(macos(11.3), ios(14.5))
 
     const uint64_t downloadId = idNumber.unsignedLongLongValue;
     MobileWebViewBackend *owner = self.owner;
-    [[self entryForId:downloadId create:NO] disownFile];
+    MWVDownloadEntry *entry = [self entryForId:downloadId create:NO];
+    const BOOL whole = [entry fileIsWhole];
+    if (whole)
+        [entry disownFile];
+    else
+        [entry removeFile];
     [self destroyEntryId:downloadId];
     if (!owner)
         return;
 
     QPointer<MobileWebViewBackend> guard(owner);
-    QMetaObject::invokeMethod(owner, [guard, downloadId]() {
+    QMetaObject::invokeMethod(owner, [guard, downloadId, whole]() {
         if (guard)
-            guard->reportDownloadFinished(downloadId, true);
+            guard->reportDownloadFinished(
+                downloadId, whole,
+                whole ? QString() : QStringLiteral("The server did not send the rest of the file"));
     }, Qt::QueuedConnection);
 }
 
