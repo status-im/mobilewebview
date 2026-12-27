@@ -1,0 +1,38 @@
+name: Paused downloads that the server does not continue
+
+on:
+  push:
+    branches: [ab/issue-38-trials]
+    paths: [trials/refused-resume/**, .github/workflows/refused.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: refused-resume
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  webkit:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26, xcode-27]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run
+        run: python3 trials/refused-resume/run.py results
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: refused-${{ matrix.os }}
+          path: |
+            results/*.txt
+            results/*.log
