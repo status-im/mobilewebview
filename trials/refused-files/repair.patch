@@ -1,0 +1,433 @@
+diff --git a/mobilewebview/src/darwin/downloaddelegate.mm b/mobilewebview/src/darwin/downloaddelegate.mm
+index 4701e5f..684b385 100644
+--- a/mobilewebview/src/darwin/downloaddelegate.mm
++++ b/mobilewebview/src/darwin/downloaddelegate.mm
+@@ -49,14 +49,26 @@ @interface MWVDownloadEntry : NSObject
+ @property (nonatomic, copy) NSString *ownPath;
+ /// Its inode at the last pause: another file may take its place before the resume.
+ @property (nonatomic, assign) ino_t pausedInode;
++@property (nonatomic, assign) int64_t pausedSize;
+ /// Where it was, once it is removed.
+ @property (nonatomic, copy) NSString *removedPath;
++/// Status of the first answer when it is an error, 0 otherwise.
++@property (nonatomic, assign) NSInteger httpError;
++/// Size of the whole file as in the first answer, -1 when it is not there.
++@property (nonatomic, assign) int64_t expectedSize;
++@property (nonatomic, assign) BOOL resumed;
+ 
+ - (void)detachActive; // drop WKDownload + handler + pending; keep resumeData
+ - (void)destroy;      // detachActive + wipe resumeData; the file stays
++- (void)noteResponse:(NSURLResponse *)response;
+ /// Gives WebKit the path once both are there: its question and the host's answer.
+-- (void)answerDestination;
++/// Returns why there will be no file, nil when there will be one.
++- (NSError *)answerDestination;
+ - (void)noteFileOnPause;
++- (void)noteFileOnResume;
++/// WebKit does not tell how the server answered a resume and finishes with
++/// whatever came, such as an error page in place of the file.
++- (BOOL)fileIsWhole;
+ - (void)disownFile;
+ - (void)removeFile;
+ /// Cancels the download and removes its file.
+@@ -92,10 +104,22 @@ - (void)destroy
+     self.pendingResumeWebView = nil;
+ }
+ 
+-- (void)answerDestination
++- (void)noteResponse:(NSURLResponse *)response
+ {
+-    if (!self.destinationHandler || self.pendingPath.length == 0)
++    self.expectedSize = response.expectedContentLength;
++    if (![response isKindOfClass:[NSHTTPURLResponse class]])
+         return;
++    NSHTTPURLResponse *http = (NSHTTPURLResponse *)response;
++    if ([http valueForHTTPHeaderField:@"Content-Encoding"])
++        self.expectedSize = -1; // that was the size of the compressed file
++    if (http.statusCode < 200 || http.statusCode >= 300)
++        self.httpError = http.statusCode;
++}
++
++- (NSError *)answerDestination
++{
++    if (!self.destinationHandler || self.pendingPath.length == 0)
++        return nil;
+ 
+     void (^completion)(NSURL *) = [self.destinationHandler retain];
+     NSString *path = [self.pendingPath retain];
+@@ -105,9 +129,14 @@ - (void)answerDestination
+     // WebKit refuses a path where a file is. It would let two downloads race for
+     // the same path, so the second one is refused here, with the same outcome.
+     NSURL *url = nil;
+-    if (![ownedPaths() containsObject:path]) {
++    NSString *refusal = nil;
++    struct stat st;
++    if (self.httpError) {
++        refusal = [NSString stringWithFormat:@"HTTP %ld", (long)self.httpError];
++    } else if ([ownedPaths() containsObject:path]) {
++        refusal = @"Another download has this path";
++    } else {
+         url = [NSURL fileURLWithPath:path];
+-        struct stat st;
+         if (lstat(path.fileSystemRepresentation, &st) != 0) {
+             self.ownPath = path;
+             [ownedPaths() addObject:path];
+@@ -116,6 +145,10 @@ - (void)answerDestination
+     completion(url);
+     [completion release];
+     [path release];
++    return refusal ? [NSError errorWithDomain:NSURLErrorDomain
++                                         code:NSURLErrorCancelled
++                                     userInfo:@{NSLocalizedDescriptionKey : refusal}]
++                   : nil;
+ }
+ 
+ - (void)disownFile
+@@ -128,8 +161,28 @@ - (void)disownFile
+ - (void)noteFileOnPause
+ {
+     struct stat st;
+-    if (self.ownPath && lstat(self.ownPath.fileSystemRepresentation, &st) == 0)
++    if (self.ownPath && lstat(self.ownPath.fileSystemRepresentation, &st) == 0) {
+         self.pausedInode = st.st_ino;
++        self.pausedSize = st.st_size;
++    }
++}
++
++- (void)noteFileOnResume
++{
++    struct stat st;
++    self.resumed = YES;
++    if (self.ownPath && lstat(self.ownPath.fileSystemRepresentation, &st) != 0)
++        self.pausedInode = 0; // WebKit makes the file anew
++}
++
++- (BOOL)fileIsWhole
++{
++    if (!self.resumed)
++        return YES;
++    struct stat st;
++    if (!self.ownPath || lstat(self.ownPath.fileSystemRepresentation, &st) != 0)
++        return NO;
++    return self.expectedSize < 0 ? st.st_size >= self.pausedSize : st.st_size == self.expectedSize;
+ }
+ 
+ - (void)removeFile
+@@ -174,6 +227,7 @@ - (void)dealloc
+ {
+     [self destroy];
+     [self disownFile];
++    self.removedPath = nil;
+     [super dealloc];
+ }
+ 
+@@ -322,10 +376,18 @@ - (BOOL)provideDestinationPath:(NSString *)path forDownloadId:(uint64_t)download
+     }
+ 
+     entry.pendingPath = path;
+-    [entry answerDestination];
++    [self answerDestinationForEntry:entry];
+     return YES;
+ }
+ 
++- (void)answerDestinationForEntry:(MWVDownloadEntry *)entry
++{
++    // Told here: WebKit may stay silent about a download without a path
++    NSError *refusal = [entry answerDestination];
++    if (refusal)
++        [self download:entry.download didFailWithError:refusal resumeData:nil];
++}
++
+ - (void)startExplicitDownloadWithURL:(NSURL *)url
+                           downloadId:(uint64_t)downloadId
+                      destinationPath:(NSString *)path
+@@ -481,6 +543,7 @@ - (void)resumeDownloadId:(uint64_t)downloadId webView:(WKWebView *)webView
+     entry.pausing = NO; // the pause finalizer may still be on its way
+     entry.resumeWhenReady = NO;
+     entry.pendingResumeWebView = nil;
++    [entry noteFileOnResume];
+     [webView resumeDownloadFromResumeData:resumeData completionHandler:^(WKDownload *download) {
+         if (!download) {
+             fail(self.owner, QStringLiteral("Resume data unavailable"));
+@@ -538,7 +601,8 @@ - (void)download:(WKDownload *)download
+     if (existingId) {
+         MWVDownloadEntry *entry = [self entryForId:existingId.unsignedLongLongValue create:NO];
+         entry.destinationHandler = completionHandler;
+-        [entry answerDestination];
++        [entry noteResponse:response];
++        [self answerDestinationForEntry:entry];
+         return;
+     }
+ 
+@@ -565,7 +629,9 @@ - (void)download:(WKDownload *)download
+ 
+     const uint64_t downloadId = item->downloadId();
+     [self registerDownload:download downloadId:downloadId];
+-    [self entryForId:downloadId create:NO].destinationHandler = completionHandler;
++    MWVDownloadEntry *entry = [self entryForId:downloadId create:NO];
++    entry.destinationHandler = completionHandler;
++    [entry noteResponse:response];
+ 
+     // The host is told one turn later: the view may be closed or switched by then.
+     QPointer<MobileWebViewBackend> guard(owner);
+@@ -585,15 +651,22 @@ - (void)downloadDidFinish:(WKDownload *)download
+ 
+     const uint64_t downloadId = idNumber.unsignedLongLongValue;
+     MobileWebViewBackend *owner = self.owner;
+-    [[self entryForId:downloadId create:NO] disownFile];
++    MWVDownloadEntry *entry = [self entryForId:downloadId create:NO];
++    const BOOL whole = [entry fileIsWhole];
++    if (whole)
++        [entry disownFile];
++    else
++        [entry removeFile];
+     [self destroyEntryId:downloadId];
+     if (!owner)
+         return;
+ 
+     QPointer<MobileWebViewBackend> guard(owner);
+-    QMetaObject::invokeMethod(owner, [guard, downloadId]() {
++    QMetaObject::invokeMethod(owner, [guard, downloadId, whole]() {
+         if (guard)
+-            guard->reportDownloadFinished(downloadId, true);
++            guard->reportDownloadFinished(
++                downloadId, whole,
++                whole ? QString() : QStringLiteral("The server did not send the rest of the file"));
+     }, Qt::QueuedConnection);
+ }
+ 
+diff --git a/mobilewebview/tests/tst_download_files.mm b/mobilewebview/tests/tst_download_files.mm
+index 77ad4e0..cd35296 100644
+--- a/mobilewebview/tests/tst_download_files.mm
++++ b/mobilewebview/tests/tst_download_files.mm
+@@ -41,9 +41,16 @@ void writeFile(const QString &path, const QByteArray &content)
+     file.write(content);
+ }
+ 
++QByteArray httpAnswer(const QByteArray &status, const QByteArray &body, const QByteArray &headers = {})
++{
++    return "HTTP/1.1 " + status + "\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\n"
++        + headers + "\r\n" + body;
++}
++
+ // "whole" comes at once. The others wait for goOn() or breakOff(): "half" in the
+ // middle, "none" before the first byte, "held" before the answer has begun.
+-// With "ranges" in the name it can be resumed.
++// With "ranges" in the name it can be resumed, with "sizeless" its size is not told,
++// with "deflated" it is that of the compressed file.
+ class FileServer : public QTcpServer
+ {
+ public:
+@@ -56,6 +63,9 @@ QUrl url(const QString &name) const
+ 
+     int requests(const QString &name) const { return m_requests.count(name); }
+ 
++    // From now on every file is answered with this
++    void answerWith(const QByteArray &answer) { m_answer = answer; }
++
+     void goOn()
+     {
+         for (const Stopped &s : std::exchange(m_stopped, {})) {
+@@ -107,7 +117,15 @@ void answer(QTcpSocket *socket, const QByteArray &request)
+             return;
+         }
+ 
+-        const QByteArray file = wholeFile();
++        if (!m_answer.isEmpty()) {
++            socket->write(m_answer);
++            if (!m_answer.contains("Content-Length"))
++                socket->disconnectFromHost();
++            return;
++        }
++
++        const bool deflated = name.contains(QLatin1String("deflated"));
++        const QByteArray file = deflated ? qCompress(wholeFile(), 0).mid(4) : wholeFile();
+         const bool ranges = name.contains(QLatin1String("ranges"));
+         const qsizetype asked = request.toLower().indexOf("range: bytes=");
+         const int from = ranges && asked >= 0
+@@ -115,8 +133,11 @@ void answer(QTcpSocket *socket, const QByteArray &request)
+ 
+         QByteArray head = from ? "HTTP/1.1 206 Partial Content\r\n" : "HTTP/1.1 200 OK\r\n";
+         head += "Content-Type: application/octet-stream\r\n"
+-                "Content-Disposition: attachment; filename=\"file.bin\"\r\n"
+-                "Content-Length: " + QByteArray::number(file.size() - from) + "\r\n";
++                "Content-Disposition: attachment; filename=\"file.bin\"\r\n";
++        if (from || !name.contains(QLatin1String("sizeless")))
++            head += "Content-Length: " + QByteArray::number(file.size() - from) + "\r\n";
++        if (deflated)
++            head += "Content-Encoding: deflate\r\n";
+         if (ranges)
+             head += "Accept-Ranges: bytes\r\nETag: \"1\"\r\n";
+         if (from) {
+@@ -140,6 +161,7 @@ void answer(QTcpSocket *socket, const QByteArray &request)
+ 
+     QStringList m_requests;
+     QList<Stopped> m_stopped;
++    QByteArray m_answer;
+ };
+ 
+ // Calls the function in the turn after the object got a child
+@@ -176,6 +198,14 @@ bool eventFilter(QObject *, QEvent *event) override
+     void leavesNoFile();
+     void pausedDownloadKeepsItsFile_data();
+     void pausedDownloadKeepsItsFile();
++    void resumeWithoutTheRest_data();
++    void resumeWithoutTheRest();
++    void resumeThatStartsOver_data();
++    void resumeThatStartsOver();
++    void fileRemovedWhilePaused_data();
++    void fileRemovedWhilePaused();
++    void httpErrorIsNoFile_data();
++    void httpErrorIsNoFile();
+     void completedFileOutlivesTheView();
+     void retryUnderTheSameNameKeepsItsFile();
+     void nextDownloadKeepsItsFile();
+@@ -196,6 +226,7 @@ bool eventFilter(QObject *, QEvent *event) override
+     struct Seen {
+         QPointer<MobileWebViewDownload> download;
+         State state = State::Requested;
++        QString error;
+         bool fileWhenTold = false;
+     };
+ 
+@@ -233,6 +264,7 @@ bool eventFilter(QObject *, QEvent *event) override
+     seen->download = download;
+     connect(download, &MobileWebViewDownload::stateChanged, this, [this, seen, download] {
+         seen->state = download->state();
++        seen->error = download->errorString();
+         seen->fileWhenTold = QFile::exists(m_path);
+     });
+     return seen;
+@@ -426,6 +458,132 @@ bool eventFilter(QObject *, QEvent *event) override
+     QCOMPARE(contentOf(m_path), wholeFile());
+ }
+ 
++void DownloadFilesTest::resumeWithoutTheRest_data()
++{
++    QTest::addColumn<QString>("file");
++    QTest::addColumn<QByteArray>("answer");
++
++    const QString sized = QStringLiteral("half-ranges");
++    const QString sizeless = QStringLiteral("half-ranges-sizeless");
++    const QByteArray expired = httpAnswer("403 Forbidden", "Link expired");
++    QTest::newRow("error page") << sized << expired;
++    QTest::newRow("error page, size not told") << sizeless << expired;
++    QTest::newRow("long error page") << sized << httpAnswer("403 Forbidden", QByteArray(kHalf + 1, 'x'));
++    QTest::newRow("error without a page") << sized << httpAnswer("503 Service Unavailable", {});
++    QTest::newRow("another page") << sized << httpAnswer("200 OK", "Log in");
++    QTest::newRow("another version") << sized << httpAnswer("200 OK", wholeFile() + 'c', "ETag: \"2\"\r\n");
++    QTest::newRow("rest cut short")
++        << sized << QByteArray("HTTP/1.1 206 Partial Content\r\nETag: \"1\"\r\n"
++                               "Content-Range: bytes 200000-399999/400000\r\n\r\nbbbb");
++}
++
++void DownloadFilesTest::resumeWithoutTheRest()
++{
++    QFETCH(QString, file);
++    QFETCH(QByteArray, answer);
++    start(ByPage, file, [&](MobileWebViewDownload *download) {
++        m_seen = watch(download);
++        download->accept(m_path);
++    });
++    QTRY_COMPARE(QFileInfo(m_path).size(), kHalf);
++    m_server->answerWith(answer);
++    m_seen->download->pause();
++    m_seen->download->resume();
++    QTRY_COMPARE(m_server->requests(file), 2);
++    QTRY_COMPARE(m_seen->state, State::Interrupted);
++    QCOMPARE(m_seen->error, QStringLiteral("The server did not send the rest of the file"));
++    QVERIFY(!m_seen->fileWhenTold);
++    QVERIFY(QDir(m_dir->path()).isEmpty());
++
++    m_server->answerWith({});
++    start(ByHost, QStringLiteral("whole"), [&](MobileWebViewDownload *download) {
++        m_seen = watch(download);
++        download->accept(m_path);
++    });
++    QTRY_COMPARE(m_seen->state, State::Completed);
++    QCOMPARE(contentOf(m_path), wholeFile());
++}
++
++void DownloadFilesTest::resumeThatStartsOver_data()
++{
++    QTest::addColumn<QString>("file");
++    QTest::newRow("size told") << "half-ranges";
++    QTest::newRow("size not told") << "half-ranges-sizeless";
++    QTest::newRow("size of the compressed file told") << "half-ranges-deflated";
++}
++
++void DownloadFilesTest::resumeThatStartsOver()
++{
++    QFETCH(QString, file);
++    start(ByPage, file, [&](MobileWebViewDownload *download) {
++        m_seen = watch(download);
++        download->accept(m_path);
++    });
++    QTRY_VERIFY(QFileInfo(m_path).size() > kHalf / 2);
++    m_server->answerWith(httpAnswer("200 OK", wholeFile(), "ETag: \"1\"\r\n"));
++    m_seen->download->pause();
++    m_seen->download->resume();
++    QTRY_VERIFY(m_seen->state == State::Completed || m_seen->state == State::Interrupted);
++    if (m_seen->error == QLatin1String("Resume data unavailable"))
++        QSKIP("This WebKit cannot resume a compressed file");
++    QCOMPARE(m_seen->state, State::Completed);
++    QCOMPARE(contentOf(m_path), wholeFile());
++}
++
++void DownloadFilesTest::fileRemovedWhilePaused_data()
++{
++    QTest::addColumn<bool>("expired");
++    QTest::newRow("server sends the file") << false;
++    QTest::newRow("server refuses") << true;
++}
++
++void DownloadFilesTest::fileRemovedWhilePaused()
++{
++    QFETCH(bool, expired);
++    start(ByPage, QStringLiteral("half-ranges"), [&](MobileWebViewDownload *download) {
++        m_seen = watch(download);
++        download->accept(m_path);
++    });
++    QTRY_COMPARE(QFileInfo(m_path).size(), kHalf);
++    m_seen->download->pause();
++    QTest::qWait(700);
++    QVERIFY(QFile::remove(m_path));
++    m_server->answerWith(expired ? httpAnswer("403 Forbidden", "Link expired")
++                                 : httpAnswer("200 OK", wholeFile(), "ETag: \"1\"\r\n"));
++    m_seen->download->resume();
++    QTRY_COMPARE(m_seen->state, expired ? State::Interrupted : State::Completed);
++    QCOMPARE(contentOf(m_path), expired ? QByteArray() : wholeFile());
++    QCOMPARE(QFile::exists(m_path), !expired);
++}
++
++void DownloadFilesTest::httpErrorIsNoFile_data()
++{
++    QTest::addColumn<Trigger>("trigger");
++    QTest::addColumn<QByteArray>("status");
++    QTest::addColumn<QByteArray>("page");
++    QTest::addColumn<QString>("error");
++    QTest::newRow("by the host") << ByHost << QByteArray("403 Forbidden") << QByteArray("Link expired") << "HTTP 403";
++    QTest::newRow("by the host, no page") << ByHost << QByteArray("503 Service Unavailable") << QByteArray() << "HTTP 503";
++    QTest::newRow("by the page") << ByPage << QByteArray("404 Not Found") << QByteArray("No such file") << "HTTP 404";
++}
++
++void DownloadFilesTest::httpErrorIsNoFile()
++{
++    QFETCH(Trigger, trigger);
++    QFETCH(QByteArray, status);
++    QFETCH(QByteArray, page);
++    QFETCH(QString, error);
++    m_server->answerWith(httpAnswer(status, page, "Content-Disposition: attachment\r\n"));
++    start(trigger, QStringLiteral("whole"), [&](MobileWebViewDownload *download) {
++        m_seen = watch(download);
++        download->accept(m_path);
++    });
++    QTRY_COMPARE(m_seen->state, State::Interrupted);
++    QCOMPARE(m_seen->error, error);
++    QTest::qWait(300);
++    QVERIFY(QDir(m_dir->path()).isEmpty());
++}
++
+ void DownloadFilesTest::completedFileOutlivesTheView()
+ {
+     start(ByPage, QStringLiteral("whole"), [&](MobileWebViewDownload *download) {
