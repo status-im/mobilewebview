@@ -1,0 +1,73 @@
+name: Does a frozen WebKit leave a file behind
+
+on:
+  push:
+    branches: [ab/issue-38-trials]
+    paths: [trials/refused-files-ice/**, .github/workflows/refused-files-ice.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: refused-files-ice
+  cancel-in-progress: true
+
+env:
+  BEFORE: 27ad5ab329a41985b99851e3e8ed73a4206ee995
+  QT_VERSION: "6.12.1"
+  AQT_SOURCE: git+https://github.com/miurahr/aqtinstall@4c759852b1108cc801d8e24979136b895b5155d4
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  tests:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26, xcode-27]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: trial
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BEFORE }}
+          path: library
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Choose the newest Xcode
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_[0-9]*.app | grep -v -i beta | sort -V | tail -1)" || true
+          xcodebuild -version
+          command -v ninja || brew install ninja
+      - name: Install Qt
+        run: |
+          uvx --from "$AQT_SOURCE" aqt install-qt mac desktop $QT_VERSION clang_64 -m qtwebchannel -O "$HOME/Qt"
+          chmod +x "$HOME/Qt/$QT_VERSION"/*/bin/* || true
+      - name: Build
+        run: |
+          here="$PWD/trial/trials"
+          git -C library apply "$here/refused-files/repair.patch"
+          cp "$here/refused-files-ice/tst_download_stress.mm" library/mobilewebview/tests/
+          cat "$here/refused-files/more.cmake" >> library/mobilewebview/tests/CMakeLists.txt
+          cmake -S library/mobilewebview -B build -G Ninja -DBUILD_TESTING=ON -DCMAKE_PREFIX_PATH="$HOME/Qt/$QT_VERSION/macos" -Wno-dev
+          cmake --build build --parallel --target tst_download_stress
+      - name: Six times three hundred downloads
+        run: |
+          sw_vers -productVersion
+          bad=0
+          for n in 1 2 3 4 5 6; do
+            COUNT=300 PAUSES=4 REFUSE=15 FREEZE=1 TOGETHER=10 perl -e 'alarm shift; exec @ARGV' 400 build/tests/tst_download_stress many > "out-$n.txt" 2>&1 || bad=1
+            echo "== round $n: $(grep -a Totals: "out-$n.txt" || echo 'did not end')"
+            grep -a -E '^FAIL|^QINFO|Actual|Expected|left later' "out-$n.txt" | cut -c1-520
+          done
+          exit $bad
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: refused-files-ice-${{ matrix.os }}
+          path: out-*.txt
