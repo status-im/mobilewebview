@@ -44,6 +44,7 @@ struct One {
     QStringList answers;
     bool refused = false;  // a request got something else than the file
     bool newRequestRefused = false;
+    bool wrongStart = false; // WebKit asked for the rest from beyond the end of the file
     QPointer<MobileWebViewDownload> download;
     State state = State::Requested;
     QString error;
@@ -93,6 +94,8 @@ private:
         const int from = asked < 0 ? 0 : request.mid(asked + 13).split('-').value(0).toInt();
         const QByteArray type = "Content-Type: application/octet-stream\r\nContent-Disposition: attachment\r\nETag: \"1\"\r\nAccept-Ranges: bytes\r\n";
 
+        if (asked >= 0 && from != QFileInfo(one->path).size())
+            one->wrongStart = true;
         const int dice = any(100);
         const bool again = one->answers.size() > 0;
         QByteArray reply;
@@ -258,9 +261,9 @@ void DownloadStress::many()
             outcome = "HANGS";
         else if (one.state == State::Completed)
             outcome = found == expected ? "completed, whole"
-                : one.sizeless && one.paused > 1 ? "completed, broken, size not told and paused twice (known)"
-                : one.sizeless && one.answers.last().endsWith("cut") ? "completed, cut, size not told (known)"
-                : one.sizeless && found.size() >= one.pausedAt && found.size() < 30 ? "completed, a page longer than the part, size not told (known)"
+                : one.sizeless && one.wrongStart && found.size() >= one.pausedAt ? "size not told: completed, broken, WebKit asked from a wrong start"
+                : one.sizeless && one.answers.last().endsWith("cut") && found.size() >= one.pausedAt ? "size not told: completed, cut"
+                : one.sizeless && found.size() >= one.pausedAt && found.size() < 30 ? "size not told: completed, a page longer than the part"
                 : "COMPLETED BUT WRONG";
         else if (there)
             outcome = "INTERRUPTED BUT A FILE IS LEFT";
@@ -270,11 +273,13 @@ void DownloadStress::many()
             outcome = one.error.startsWith("HTTP ") ? "interrupted, HTTP error" : "INTERRUPTED WITHOUT THE HTTP ERROR";
         else if (one.refused)
             outcome = "interrupted, the resume was refused";
-        else if (one.paused > 1)
-            outcome = "interrupted, broken by two pauses";
+        else if (one.wrongStart)
+            outcome = "interrupted, WebKit asked from a wrong start";
         else
             outcome = "INTERRUPTED BUT THE SERVER SENT ALL";
         outcomes[outcome] += 1;
+        if (outcome.startsWith("size not told"))
+            qInfo().noquote() << outcome + ": " + what;
         if (outcome.left(5).toUpper() == outcome.left(5) || env("TELL", 0))
             wrong << outcome + ": " + what;
         QFile::remove(one.path);

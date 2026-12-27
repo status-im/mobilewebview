@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: refused-files
+  group: refused-files-final
   cancel-in-progress: true
 
 env:
@@ -50,8 +50,17 @@ jobs:
           uvx --from "$AQT_SOURCE" aqt install-qt mac desktop $QT_VERSION clang_64 -m $QT_MODULES -O "$HOME/Qt"
           uvx --from "$AQT_SOURCE" aqt install-qt mac ios $QT_VERSION ios_simulator_arm64 -m $QT_MODULES -O "$HOME/Qt"
           chmod +x "$HOME/Qt/$QT_VERSION"/*/bin/* || true
-      - name: Build and run
-        run: bash trial/trials/refused-files/run.sh trial/trials/refused-files library "$HOME/Qt/$QT_VERSION"
+      - name: Build
+        timeout-minutes: 30
+        run: bash trial/trials/refused-files/run.sh build trial/trials/refused-files library "$HOME/Qt/$QT_VERSION"
+      - name: On the Mac
+        if: ${{ !cancelled() }}
+        timeout-minutes: 40
+        run: bash trial/trials/refused-files/run.sh mac
+      - name: In the simulators
+        if: ${{ !cancelled() }}
+        timeout-minutes: 75
+        run: bash trial/trials/refused-files/run.sh ios
       - uses: actions/upload-artifact@v4
         if: always()
         with:
