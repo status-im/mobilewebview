@@ -52,6 +52,8 @@ NSMutableSet<NSString *> *ownedPaths()
 @property (nonatomic, assign) int64_t pausedSize;
 /// Where it was, once it is removed.
 @property (nonatomic, copy) NSString *removedPath;
+/// Status of the first answer when it is an error, 0 otherwise.
+@property (nonatomic, assign) NSInteger httpError;
 /// Size of the whole file as in the first answer, -1 when it is not there.
 @property (nonatomic, assign) int64_t expectedSize;
 @property (nonatomic, assign) BOOL resumed;
@@ -60,7 +62,8 @@ NSMutableSet<NSString *> *ownedPaths()
 - (void)destroy;      // detachActive + wipe resumeData; the file stays
 - (void)noteResponse:(NSURLResponse *)response;
 /// Gives WebKit the path once both are there: its question and the host's answer.
-- (void)answerDestination;
+/// Returns why there will be no file, nil when there will be one.
+- (NSError *)answerDestination;
 - (void)noteFileOnPause;
 - (void)noteFileOnResume;
 /// WebKit does not tell how the server answered a resume and finishes with
@@ -109,12 +112,14 @@ NSMutableSet<NSString *> *ownedPaths()
     NSHTTPURLResponse *http = (NSHTTPURLResponse *)response;
     if ([http valueForHTTPHeaderField:@"Content-Encoding"])
         self.expectedSize = -1; // that was the size of the compressed file
+    if (http.statusCode < 200 || http.statusCode >= 300)
+        self.httpError = http.statusCode;
 }
 
-- (void)answerDestination
+- (NSError *)answerDestination
 {
     if (!self.destinationHandler || self.pendingPath.length == 0)
-        return;
+        return nil;
 
     void (^completion)(NSURL *) = [self.destinationHandler retain];
     NSString *path = [self.pendingPath retain];
@@ -124,9 +129,14 @@ NSMutableSet<NSString *> *ownedPaths()
     // WebKit refuses a path where a file is. It would let two downloads race for
     // the same path, so the second one is refused here, with the same outcome.
     NSURL *url = nil;
-    if (![ownedPaths() containsObject:path]) {
+    NSString *refusal = nil;
+    struct stat st;
+    if (self.httpError) {
+        refusal = [NSString stringWithFormat:@"HTTP %ld", (long)self.httpError];
+    } else if ([ownedPaths() containsObject:path]) {
+        refusal = @"Another download has this path";
+    } else {
         url = [NSURL fileURLWithPath:path];
-        struct stat st;
         if (lstat(path.fileSystemRepresentation, &st) != 0) {
             self.ownPath = path;
             [ownedPaths() addObject:path];
@@ -135,6 +145,10 @@ NSMutableSet<NSString *> *ownedPaths()
     completion(url);
     [completion release];
     [path release];
+    return refusal ? [NSError errorWithDomain:NSURLErrorDomain
+                                         code:NSURLErrorCancelled
+                                     userInfo:@{NSLocalizedDescriptionKey : refusal}]
+                   : nil;
 }
 
 - (void)disownFile
@@ -362,8 +376,16 @@ NSMutableSet<NSString *> *ownedPaths()
     }
 
     entry.pendingPath = path;
-    [entry answerDestination];
+    [self answerDestinationForEntry:entry];
     return YES;
+}
+
+- (void)answerDestinationForEntry:(MWVDownloadEntry *)entry
+{
+    // Told here: WebKit may stay silent about a download without a path
+    NSError *refusal = [entry answerDestination];
+    if (refusal)
+        [self download:entry.download didFailWithError:refusal resumeData:nil];
 }
 
 - (void)startExplicitDownloadWithURL:(NSURL *)url
@@ -580,7 +602,7 @@ API_AVAILABLE(macos(11.3), ios(14.5))
         MWVDownloadEntry *entry = [self entryForId:existingId.unsignedLongLongValue create:NO];
         entry.destinationHandler = completionHandler;
         [entry noteResponse:response];
-        [entry answerDestination];
+        [self answerDestinationForEntry:entry];
         return;
     }
 

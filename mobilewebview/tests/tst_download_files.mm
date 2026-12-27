@@ -207,6 +207,8 @@ private slots:
     void fileRemovedWhilePaused_data();
     void fileRemovedWhilePaused();
     void wrongLengthIsNoError();
+    void httpErrorIsNoFile_data();
+    void httpErrorIsNoFile();
     void completedFileOutlivesTheView();
     void retryUnderTheSameNameKeepsItsFile();
     void nextDownloadKeepsItsFile();
@@ -592,6 +594,34 @@ void DownloadFilesTest::wrongLengthIsNoError()
         QSKIP("This WebKit refuses a wrong length itself");
     QCOMPARE(m_seen->state, State::Completed);
     QCOMPARE(contentOf(m_path), "abcde");
+}
+
+void DownloadFilesTest::httpErrorIsNoFile_data()
+{
+    QTest::addColumn<Trigger>("trigger");
+    QTest::addColumn<QByteArray>("status");
+    QTest::addColumn<QByteArray>("page");
+    QTest::addColumn<QString>("error");
+    QTest::newRow("by the host") << ByHost << QByteArray("403 Forbidden") << QByteArray("Link expired") << "HTTP 403";
+    QTest::newRow("by the host, no page") << ByHost << QByteArray("503 Service Unavailable") << QByteArray() << "HTTP 503";
+    QTest::newRow("by the page") << ByPage << QByteArray("404 Not Found") << QByteArray("No such file") << "HTTP 404";
+}
+
+void DownloadFilesTest::httpErrorIsNoFile()
+{
+    QFETCH(Trigger, trigger);
+    QFETCH(QByteArray, status);
+    QFETCH(QByteArray, page);
+    QFETCH(QString, error);
+    m_server->answerWith(httpAnswer(status, page, "Content-Disposition: attachment\r\n"));
+    start(trigger, QStringLiteral("whole"), [&](MobileWebViewDownload *download) {
+        m_seen = watch(download);
+        download->accept(m_path);
+    });
+    QTRY_COMPARE(m_seen->state, State::Interrupted);
+    QCOMPARE(m_seen->error, error);
+    QTest::qWait(300);
+    QVERIFY(QDir(m_dir->path()).isEmpty());
 }
 
 void DownloadFilesTest::completedFileOutlivesTheView()
