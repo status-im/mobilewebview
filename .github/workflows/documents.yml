@@ -1,0 +1,38 @@
+name: Documents of one file
+
+on:
+  push:
+    branches: [ab/issue-38-trials]
+    paths: [trials/documents/**, .github/workflows/documents.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: documents
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26, xcode-27]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Files
+        run: |
+          python3 trials/documents/files.py "$HOME/documents"
+          for one in movie_5.mp4 sound_5.mp3; do
+            curl -fsSL -o "$HOME/documents/$one" "https://raw.githubusercontent.com/web-platform-tests/wpt/master/media/$one" || echo "no $one"
+          done
+          mv "$HOME/documents/movie_5.mp4" "$HOME/documents/film.mp4" || true
+          ls -l "$HOME/documents"
+      - name: Probe
+        run: |
+          sw_vers -productVersion
+          clang++ -std=c++17 -fobjc-arc -framework WebKit -framework AppKit trials/documents/probe.mm -o probe
+          ./probe "$HOME/documents"

@@ -60,7 +60,7 @@ index a9e6b56..ab01598 100644
      entry.resumeWhenReady = NO;
      entry.pendingResumeWebView = nil;
 diff --git a/mobilewebview/tests/tst_download_files.mm b/mobilewebview/tests/tst_download_files.mm
-index ac023b6..22942f8 100644
+index ac023b6..6c2fff8 100644
 --- a/mobilewebview/tests/tst_download_files.mm
 +++ b/mobilewebview/tests/tst_download_files.mm
 @@ -77,6 +77,18 @@ void goOn()
@@ -102,7 +102,7 @@ index ac023b6..22942f8 100644
      void resumeWithoutTheRest_data();
      void resumeWithoutTheRest();
      void pausedOnAnErrorPage();
-@@ -461,6 +479,57 @@ bool eventFilter(QObject *, QEvent *event) override
+@@ -461,6 +479,58 @@ bool eventFilter(QObject *, QEvent *event) override
      QCOMPARE(contentOf(m_path), wholeFile());
  }
  
@@ -139,7 +139,8 @@ index ac023b6..22942f8 100644
 +        QTest::qWait(700);
 +        QCOMPARE(m_seen->state, State::Paused);
 +        m_seen->download->resume();
-+        QTRY_COMPARE(m_server->requests(file), ++requests);
++        ++requests;
++        QTRY_COMPARE(m_server->requests(file), requests);
 +    };
 +
 +    pauseAndResume();
