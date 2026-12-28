@@ -1,0 +1,72 @@
+name: macOS repairs on Windows
+
+on:
+  push:
+    branches: [ab/issue-38-trials]
+    paths: [trials/windows/**, .github/workflows/windows-tree.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-tree
+  cancel-in-progress: true
+
+env:
+  QT_VERSION: "6.12.1"
+  AQT_SOURCE: git+https://github.com/miurahr/aqtinstall@4c759852b1108cc801d8e24979136b895b5155d4
+  BASE: 6cb64812299d787b14e087131d8f740fa017d326
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  windows:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+          - os: windows-2022
+            options: -DMOBILEWEBVIEW_STATIC_LIB=ON
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          path: trial
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BASE }}
+          path: library
+      - run: git -C library apply --index "$PWD/trial/trials/macos/tree.patch" && git -C library diff --cached --stat | tail -3
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          aqtsource: ${{ env.AQT_SOURCE }}
+          arch: win64_msvc2022_64
+          modules: qthttpserver qtwebchannel qtwebsockets
+          cache: true
+      - name: Build
+        run: |
+          cmake -S library/test-app -B build ${{ matrix.options }} -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+          cmake --build build --config Release --parallel
+      - name: Tests of the library
+        if: ${{ !cancelled() }}
+        env:
+          MOBILEWEBVIEW_ENGINE_REQUIRED: 1
+        run: ctest --test-dir build/mobilewebview -C Release --output-on-failure --no-tests=error --timeout 300
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        if: ${{ !cancelled() }}
+      - name: Scenarios of the test-app
+        if: ${{ !cancelled() }}
+        run: uv run --directory library/test-app/e2e pytest --desktop -rxXs --app="$PWD/build/bin/Release/MobileWebViewTest.exe" --results="$PWD/results"
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: windows-tree-${{ matrix.os }}
+          path: results
+          if-no-files-found: ignore
