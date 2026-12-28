@@ -1,0 +1,51 @@
+name: macOS repairs, new tests on old sources
+
+on:
+  push:
+    branches: [ab/issue-38-trials]
+    paths: [trials/chain-red/**, .github/workflows/chain-red.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chain-red
+  cancel-in-progress: true
+
+env:
+  QT_VERSION: "6.12.1"
+  AQT_SOURCE: git+https://github.com/miurahr/aqtinstall@4c759852b1108cc801d8e24979136b895b5155d4
+  BASE: 6cb64812299d787b14e087131d8f740fa017d326
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  red:
+    name: new tests on the old sources
+    runs-on: macos-26
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: trial
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BASE }}
+          path: library
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          aqtsource: ${{ env.AQT_SOURCE }}
+          arch: clang_64
+          modules: qthttpserver qtwebchannel qtwebsockets
+          cache: true
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: command -v ninja || brew install ninja
+      - run: bash trial/trials/chain-red/run.sh library
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: chain-red
+          path: results
