@@ -1,0 +1,78 @@
+name: Which resume data go on after a second pause
+
+on:
+  push:
+    branches: [ab/issue-38-trials]
+    paths: [trials/second-pause/**, .github/workflows/second-pause.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: second-pause
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  webkit:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26, xcode-27]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run
+        run: python3 trials/second-pause/run.py results
+      - name: The data
+        if: always()
+        run: for one in results/*.txt; do echo "### $one"; awk '/^== /{n++} n==1' "$one" | cut -c1-600 | head -90; done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: second-pause-${{ matrix.os }}
+          path: |
+            results/*.txt
+            results/*.log
+
+  between:
+    name: iOS ${{ matrix.version }}
+    runs-on: macos-26
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ["26.3", "26.4"]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get the simulator
+        run: |
+          df -h /
+          sudo rm -rf /usr/local/share/android-sdk ~/Library/Android /usr/local/lib/android ~/hostedtoolcache/CodeQL || true
+          df -h /
+          xcodebuild -version
+          for one in "${{ matrix.version }}" "${{ matrix.version }}.1" "${{ matrix.version }}.0"; do
+            echo "== $one"
+            xcodebuild -downloadPlatform iOS -buildVersion "$one" -exportPath runtime 2>&1 | tr '\r' '\n' | tail -5
+            ls -la runtime 2> /dev/null && xcrun simctl runtime add runtime/*.dmg && break
+          done
+          rm -rf runtime
+          xcrun simctl list runtimes
+          df -h /
+      - name: Run
+        run: python3 trials/second-pause/run.py results "${{ matrix.version }}"
+      - name: The data
+        if: always()
+        run: for one in results/*.txt; do echo "### $one"; awk '/^== /{n++} n==1' "$one" | cut -c1-600 | head -90; done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: second-pause-ios-${{ matrix.version }}
+          path: |
+            results/*.txt
+            results/*.log
