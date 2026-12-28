@@ -76,6 +76,11 @@ jobs:
             ctest --test-dir build/mobilewebview --output-on-failure --no-tests=error --timeout 300 || bad=1
           done
           exit $bad
+      - name: Deliberate breakages
+        if: ${{ !cancelled() && matrix.part == 'tests' }}
+        env:
+          MOBILEWEBVIEW_ENGINE_REQUIRED: 1
+        run: bash trial/trials/macos/broken.sh library build
       - name: Memory
         if: ${{ !cancelled() && matrix.part == 'memory' }}
         env:
