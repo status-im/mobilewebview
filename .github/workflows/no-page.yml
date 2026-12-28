@@ -1,0 +1,33 @@
+name: Loads that open no page
+
+on:
+  push:
+    branches: [ab/issue-38-trials]
+    paths: [trials/no-page/**, .github/workflows/no-page.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: no-page
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-14, macos-15, macos-26, xcode-27]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Probe
+        run: |
+          sw_vers -productVersion
+          clang++ -std=c++17 -fobjc-arc -framework WebKit -framework AppKit trials/no-page/probe.mm -o probe
+          python3 trials/no-page/server.py > port.txt &
+          sleep 2
+          ./probe "$(cat port.txt)"
+          kill %1
