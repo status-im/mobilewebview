@@ -1,0 +1,60 @@
+name: Second pause, on the versions between
+
+on:
+  push:
+    branches: [ab/issue-38-trials]
+    paths: [.github/workflows/second-pause-between.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: second-pause-between
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash {0}
+
+jobs:
+  between:
+    name: iOS ${{ matrix.version }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - version: "26.3"
+            os: macos-26
+            builds: "26.3.1 23D8133 23D127 23D125 23D60"
+          - version: "26.4"
+            os: macos-26
+            builds: "23E244 23E246 23E5207 26.4.0"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get the simulator
+        run: |
+          sudo rm -rf /usr/local/share/android-sdk ~/Library/Android ~/hostedtoolcache/CodeQL
+          ls -d /Applications/Xcode*.app
+          xcrun simctl list runtimes
+          for one in ${{ matrix.builds }}; do
+            echo "== $one"
+            xcodebuild -downloadPlatform iOS -buildVersion "$one" -exportPath runtime 2>&1 | tr '\r' '\n' | tail -4
+            if ls runtime/* > /dev/null 2>&1; then
+              ls -la runtime
+              xcrun simctl runtime add runtime/*.dmg && break
+            fi
+          done
+          rm -rf runtime
+          xcrun simctl list runtimes
+          df -h /
+      - name: Run
+        run: python3 trials/second-pause/run.py results "${{ matrix.version }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: second-pause-ios-${{ matrix.version }}
+          path: |
+            results/*.txt
+            results/*.log
