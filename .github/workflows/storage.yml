@@ -23,13 +23,13 @@ defaults:
 
 jobs:
   quit:
-    name: ${{ matrix.tree }} the repairs
+    name: ${{ matrix.tree }}
     runs-on: macos-15
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        tree: [with, without]
+        tree: [with the repairs, without the repairs, with the open pull requests]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -38,8 +38,10 @@ jobs:
         with:
           ref: ${{ env.BASE }}
           path: library
-      - if: ${{ matrix.tree == 'with' }}
+      - if: ${{ matrix.tree == 'with the repairs' }}
         run: git -C library apply --index "$PWD/trial/trials/macos/tree.patch"
+      - if: ${{ matrix.tree == 'with the open pull requests' }}
+        run: git -C library apply --index "$PWD/trial/trials/ios/all.patch"
       - uses: jurplel/install-qt-action@v4
         with:
           version: ${{ env.QT_VERSION }}
@@ -53,15 +55,7 @@ jobs:
           cmake -S library/test-app -B build -G Ninja -DCMAKE_OSX_DEPLOYMENT_TARGET=14.4 -DCMAKE_BUILD_TYPE=Release > configure.log || { cat configure.log; exit 1; }
           cmake --build build --parallel > build.log 2>&1 || { tail -60 build.log; exit 1; }
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - name: Quit thirty times
+      - name: Quit and start again
         run: |
-          good=0 bad=0
-          for i in $(seq 30); do
-            if uv run --directory library/test-app/e2e pytest --desktop -q -k "outlives_the_app" --app="$PWD/build/MobileWebViewTest.app/Contents/MacOS/MobileWebViewTest" --results="$PWD/results/$i" > one.log 2>&1; then
-              good=$((good + 1))
-            else
-              bad=$((bad + 1))
-              grep -E "^(E  |FAILED)" one.log | head -4
-            fi
-          done
-          echo "THE DATA WAS THERE $good times, NOT THERE $bad times"
+          cp trial/trials/storage/test_quit.py library/test-app/e2e/
+          uv run --directory library/test-app/e2e pytest --desktop -q -s test_quit.py --app="$PWD/build/MobileWebViewTest.app/Contents/MacOS/MobileWebViewTest" --results="$PWD/results"

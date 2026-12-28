@@ -5977,7 +5977,7 @@ index 0000000..5d558e0
 +
 +@end
 diff --git a/mobilewebview/src/darwin/mobilewebviewbackend_darwin.mm b/mobilewebview/src/darwin/mobilewebviewbackend_darwin.mm
-index 2d8c910..dc99aa5 100644
+index 2d8c910..4f97634 100644
 --- a/mobilewebview/src/darwin/mobilewebviewbackend_darwin.mm
 +++ b/mobilewebview/src/darwin/mobilewebviewbackend_darwin.mm
 @@ -7,6 +7,8 @@
@@ -6232,7 +6232,7 @@ index 2d8c910..dc99aa5 100644
  
      return true;
  }
-@@ -519,15 +540,51 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+@@ -519,17 +540,53 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
      if (deferLoadForDefaultUserAgent())
          return;
  
@@ -6252,9 +6252,9 @@ index 2d8c910..dc99aa5 100644
          NSURLRequest *request = [NSURLRequest requestWithURL:nsUrl];
 -        [webView loadRequest:request];
 +        delegate.hostNavigation = [webView loadRequest:request];
-+    });
-+}
-+
+     });
+ }
+ 
 +// Also ends what waits for the page on show: a text being read, a question to the person.
 +quint64 DarwinWebViewPrivate::leavePage()
 +{
@@ -6272,7 +6272,7 @@ index 2d8c910..dc99aa5 100644
 +    WKWebView *webView = m_webView;
 +    runOnMainThread(^{
 +        [webView stopLoading];
-     });
++    });
 +    QMetaObject::invokeMethod(q_ptr, [this, webView, navigation]() {
 +        // At any signal the host may ask for something else.
 +        const auto isLast = [&]() { return webView == m_webView && navigation == m_navigations->load(); };
@@ -6283,9 +6283,11 @@ index 2d8c910..dc99aa5 100644
 +        if (isLast())
 +            [m_navigationDelegate tellEnd:webView];
 +    }, Qt::QueuedConnection);
- }
- 
++}
++
  namespace {
+ 
+ // WebKit reads a .txt file without a charset as Latin-1. Valid UTF-8 text up
 @@ -578,38 +635,51 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
                                   ? readAccessDirUrl.toNSURL()
                                   : [nsFileUrl URLByDeletingLastPathComponent];
@@ -6552,23 +6554,33 @@ index 2d8c910..dc99aa5 100644
  }
  
  void DarwinWebViewPrivate::updateAllowedOriginsImpl(const QStringList &origins)
-@@ -973,10 +1056,7 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+@@ -972,12 +1055,17 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+     }
  
      WKWebView *webView = m_webView;
++#ifdef Q_OS_IOS
++    Q_UNUSED(factor);
++    NavigationDelegate *delegate = m_navigationDelegate;
      runOnMainThread(^{
 -        NSString *js = [NSString stringWithFormat:
 -            @"document.documentElement.style.zoom = '%f'",
 -            static_cast<double>(factor)];
 -        [webView evaluateJavaScript:js completionHandler:nil];
-+        webView.pageZoom = factor;
++        [delegate zoomPage:webView];
      });
++#else
++    runOnMainThread(^{
++        webView.pageZoom = factor;
++    });
++#endif
  }
  
+ void DarwinWebViewPrivate::setHttpUserAgentImpl(const QString &userAgent)
 diff --git a/mobilewebview/src/darwin/navigationdelegate.h b/mobilewebview/src/darwin/navigationdelegate.h
-index 64fb566..500ba56 100644
+index 64fb566..c6e989c 100644
 --- a/mobilewebview/src/darwin/navigationdelegate.h
 +++ b/mobilewebview/src/darwin/navigationdelegate.h
-@@ -1,12 +1,28 @@
+@@ -1,12 +1,32 @@
  #pragma once
  
 +#include <QUrl>
@@ -6597,12 +6609,16 @@ index 64fb566..500ba56 100644
 +- (void)tellEnd:(WKWebView *)webView;
 +/// WebKit loads nothing any more. It may say so nowhere else, when it has dropped a load.
 +- (void)loadingStopped:(WKWebView *)webView;
++#ifdef Q_OS_IOS
++/// Gives the page on show the zoom factor of the owner. Every new page gets it by itself.
++- (void)zoomPage:(WKWebView *)webView;
++#endif
 +@end
 diff --git a/mobilewebview/src/darwin/navigationdelegate.mm b/mobilewebview/src/darwin/navigationdelegate.mm
-index 96513f4..f59733d 100644
+index 96513f4..55454da 100644
 --- a/mobilewebview/src/darwin/navigationdelegate.mm
 +++ b/mobilewebview/src/darwin/navigationdelegate.mm
-@@ -5,16 +5,66 @@
+@@ -5,16 +5,69 @@
  #include "navigationdelegate.h"
  #include "downloaddelegate.h"
  #include "dispatch_utils.h"
@@ -6646,6 +6662,9 @@ index 96513f4..f59733d 100644
 +@property (nonatomic, assign) BOOL pageLoaded;
 +@property (nonatomic, assign) BOOL lastLoadFailed;
 +@property (nonatomic, assign) BOOL showsHtml;
++#ifdef Q_OS_IOS
++@property (nonatomic, assign) BOOL hasZoomed;
++#endif
 +@end
 +
  @implementation NavigationDelegate
@@ -6669,7 +6688,7 @@ index 96513f4..f59733d 100644
      if (@available(macOS 11.3, iOS 14.5, *)) {
          if (navigationAction.shouldPerformDownload) {
              NSURL *url = navigationAction.request.URL;
-@@ -45,11 +95,16 @@ - (void)webView:(WKWebView *)webView
+@@ -45,11 +98,16 @@ - (void)webView:(WKWebView *)webView
          decisionHandler(WKNavigationResponsePolicyCancel);
          return;
      }
@@ -6686,7 +6705,7 @@ index 96513f4..f59733d 100644
              BOOL attachment = NO;
              if ([navigationResponse.response isKindOfClass:[NSHTTPURLResponse class]]) {
                  NSHTTPURLResponse *http = (NSHTTPURLResponse *)navigationResponse.response;
-@@ -86,85 +141,112 @@ - (void)webView:(WKWebView *)webView
+@@ -86,85 +144,136 @@ - (void)webView:(WKWebView *)webView
      [self.downloadDelegate attachDownload:download];
  }
  
@@ -6770,8 +6789,32 @@ index 96513f4..f59733d 100644
 +    [self tellStart];
 +}
 +
++#ifdef Q_OS_IOS
++// With pageZoom a page gets wider than the screen here, and its text is not wrapped anew.
++- (void)zoomPage:(WKWebView *)webView
++{
++    const qreal factor = self.owner ? self.owner->zoomFactor() : 1;
++    if (factor == 1 && !self.hasZoomed)
++        return;
++    self.hasZoomed = YES;
++    // A page that has just come may have no element yet.
++    NSString *script = [NSString stringWithFormat:@"(zoom => {"
++        "const set = () => document.documentElement && (document.documentElement.style.zoom = zoom, true);"
++        "if (!set())"
++        "    new MutationObserver((_, observer) => set() && observer.disconnect()).observe(document, {childList: true});"
++        "})(%f)", factor];
++    [webView evaluateJavaScript:script
++                        inFrame:nil
++                 inContentWorld:WKContentWorld.defaultClientWorld
++              completionHandler:nil];
++}
++#endif
++
 +- (void)webView:(WKWebView *)webView didCommitNavigation:(WKNavigation *)navigation {
 +    self.pageLoaded = NO;
++#ifdef Q_OS_IOS
++    [self zoomPage:webView];
++#endif
 +    self.showsHtml = navigation && navigation == self.htmlNavigation;
 +    if (self.owner)
 +        self.owner->setShowsHtml(self.showsHtml);
@@ -7398,10 +7441,10 @@ index 3245986..07c0028 100644
  endif()
  
 diff --git a/mobilewebview/tests/engine_skips.txt b/mobilewebview/tests/engine_skips.txt
-index c47dc9c..951b60b 100644
+index c47dc9c..5e797d5 100644
 --- a/mobilewebview/tests/engine_skips.txt
 +++ b/mobilewebview/tests/engine_skips.txt
-@@ -3,17 +3,4 @@
+@@ -3,17 +3,6 @@
  # says the engine cannot do.
  #
  # platform | test | reason
@@ -7419,6 +7462,8 @@ index c47dc9c..951b60b 100644
 -macos | NavigationTest::stopAtOnceKeepsThePage | url stays at the address that was stopped before it started to load
 -macos | StorageProfilesE2ETest::storeMayChangeWhenALoadEnds | the page of the view that is gone still reports its end
  macos | NavigationTest::pageGoesOnLoadingAfterADownload | a link that becomes a download stops the load of its page
++windows | LocalFilesTest::backLeadsToTheFileBefore | the way back to a file is checked against the grant of the file loaded last
++windows | LocalFilesTest::soundOpensWithAGrantForItself | a sound opened as a page counts as a failed load
 diff --git a/mobilewebview/tests/js/test/bootstrap_bridge_android.test.js b/mobilewebview/tests/js/test/bootstrap_bridge_android.test.js
 new file mode 100644
 index 0000000..e241d27
@@ -9724,7 +9769,7 @@ index f83424d..6d3e127 100644
  {
      // A grant that misses the file is refused before the view's URL changes,
 diff --git a/mobilewebview/tests/tst_navigation.cpp b/mobilewebview/tests/tst_navigation.cpp
-index f72192c..606b644 100644
+index f72192c..a4e1b42 100644
 --- a/mobilewebview/tests/tst_navigation.cpp
 +++ b/mobilewebview/tests/tst_navigation.cpp
 @@ -13,6 +13,11 @@ QStringList historyUrls(const MobileWebViewBackend &backend)
@@ -9747,7 +9792,7 @@ index f72192c..606b644 100644
      void stepWithinALoadingPageLetsItLoad();
      void stepsOfTheOldPageDoNotEndALoad_data();
      void stepsOfTheOldPageDoNotEndALoad();
-@@ -45,9 +51,15 @@ private slots:
+@@ -45,9 +51,16 @@ private slots:
      void faviconIsTheOneThePageNames();
      void faviconFallsBackToTheSiteIcon();
      void backAndForwardFollowTheHistory();
@@ -9759,11 +9804,12 @@ index f72192c..606b644 100644
 +    void clearHistoryKeepsTheFreeze();
      void zoomFactorScalesThePage();
      void zoomFactorStaysForTheNextPage();
++    void zoomFactorReachesThePageBefore();
 +    void zoomFactorMayComeBeforeTheView();
      void newWindowIsLeftToTheHost();
  };
  
-@@ -138,7 +150,7 @@ void NavigationTest::navigationWithoutAPageKeepsTheLastOne()
+@@ -138,7 +151,7 @@ void NavigationTest::navigationWithoutAPageKeepsTheLastOne()
      MobileWebViewBackend backend;
      attachToWindow(backend, window);
      PageServer server;
@@ -9772,7 +9818,7 @@ index f72192c..606b644 100644
      server.setPage("/empty", QByteArray(), QByteArray(), "204 No Content");
      server.setPage("/file", "content", "Content-Disposition: attachment\r\n");
      server.hold("/late");
-@@ -157,6 +169,7 @@ void NavigationTest::navigationWithoutAPageKeepsTheLastOne()
+@@ -157,6 +170,7 @@ void NavigationTest::navigationWithoutAPageKeepsTheLastOne()
          QCOMPARE(backend.url(), server.url("/"));
          QCOMPARE(backend.title(), QStringLiteral("First"));
          QVERIFY(backend.loaded());
@@ -9780,7 +9826,7 @@ index f72192c..606b644 100644
      }
  }
  
-@@ -184,6 +197,23 @@ void NavigationTest::pageGoesOnLoadingAfterADownload()
+@@ -184,6 +198,23 @@ void NavigationTest::pageGoesOnLoadingAfterADownload()
      QCOMPARE(backend.title(), QStringLiteral("First"));
  }
  
@@ -9804,7 +9850,7 @@ index f72192c..606b644 100644
  void NavigationTest::stepWithinALoadingPageLetsItLoad()
  {
      QQuickWindow window;
-@@ -389,22 +419,108 @@ void NavigationTest::backAndForwardFollowTheHistory()
+@@ -389,22 +420,108 @@ void NavigationTest::backAndForwardFollowTheHistory()
      QTRY_COMPARE(backend.currentHistoryIndex(), 0);
  }
  
@@ -9918,10 +9964,32 @@ index f72192c..606b644 100644
  }
  
  void NavigationTest::zoomFactorScalesThePage()
-@@ -442,6 +558,23 @@ void NavigationTest::zoomFactorStaysForTheNextPage()
+@@ -442,6 +559,45 @@ void NavigationTest::zoomFactorStaysForTheNextPage()
      QTRY_COMPARE(pageWidth(backend), width / 2);
  }
  
++void NavigationTest::zoomFactorReachesThePageBefore()
++{
++    QQuickWindow window;
++    MobileWebViewBackend backend;
++    attachToWindow(backend, window);
++    PageServer server;
++    for (const QByteArray &path : {QByteArray("/1"), QByteArray("/2")})
++        server.setPage(path, "<!doctype html><body style='margin: 0'>hello</body>");
++    QVERIFY(loadUrl(backend, server.url("/1")));
++    const int width = pageWidth(backend);
++    backend.setZoomFactor(2);
++    QTRY_COMPARE(pageWidth(backend), width / 2);
++    QVERIFY(loadUrl(backend, server.url("/2")));
++    backend.setZoomFactor(1);
++
++    // It may come back just as it was left.
++    QTRY_VERIFY(backend.canGoBack());
++    QVERIFY(load(backend, [&backend]() { backend.goBack(); }));
++    QCOMPARE(backend.url(), server.url("/1"));
++    QTRY_COMPARE(pageWidth(backend), width);
++}
++
 +void NavigationTest::zoomFactorMayComeBeforeTheView()
 +{
 +    PageServer server;
