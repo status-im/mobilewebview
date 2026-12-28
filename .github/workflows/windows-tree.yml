@@ -62,6 +62,11 @@ jobs:
         env:
           MOBILEWEBVIEW_ENGINE_REQUIRED: 1
         run: ctest --test-dir build/mobilewebview -C Release --output-on-failure --no-tests=error --timeout 300
+      - name: What WebView2 says about a sound
+        if: ${{ !cancelled() }}
+        env:
+          MOBILEWEBVIEW_ENGINE_REQUIRED: 1
+        run: ctest --test-dir build/mobilewebview -C Release -R tst_sound_probe -V
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         if: ${{ !cancelled() }}
       - name: Scenarios of the test-app

@@ -1,0 +1,26 @@
+name: Zoom on iOS
+
+on:
+  push:
+    branches: [ab/issue-38-trials]
+    paths: [trials/zoom/**, .github/workflows/zoom.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: zoom
+  cancel-in-progress: true
+
+jobs:
+  zoom:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-15, xcode-27]
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash trials/zoom/run.sh
