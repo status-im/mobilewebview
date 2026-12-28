@@ -1,0 +1,622 @@
+diff --git a/mobilewebview/include/MobileWebView/mobilewebviewbackend.h b/mobilewebview/include/MobileWebView/mobilewebviewbackend.h
+index 9518f3b..9d9b823 100644
+--- a/mobilewebview/include/MobileWebView/mobilewebviewbackend.h
++++ b/mobilewebview/include/MobileWebView/mobilewebviewbackend.h
+@@ -204,6 +204,8 @@ public slots:
+     void reload();
+     void reloadAndBypassCache();
+     void stop();
++    /// On iOS and macOS the page on show loads anew for this, in a new native view:
++    /// its sessionStorage is gone. Data and downloads stay.
+     void clearHistory();
+     void clearHttpCache();
+     void deleteAllCookies();
+diff --git a/mobilewebview/src/common/mobilewebviewbackend.cpp b/mobilewebview/src/common/mobilewebviewbackend.cpp
+index bffc507..3f0d22c 100644
+--- a/mobilewebview/src/common/mobilewebviewbackend.cpp
++++ b/mobilewebview/src/common/mobilewebviewbackend.cpp
+@@ -620,10 +620,15 @@ QString MobileWebViewBackendPrivate::messageRecipient() const
+ 
+ void MobileWebViewBackendPrivate::recreateNativeViewForStore()
+ {
+-    const QUrl urlToReload = m_url;
+-
+     clearFreezeState();
+     cancelAllDownloads();
++    recreateNativeView();
++}
++
++void MobileWebViewBackendPrivate::recreateNativeView()
++{
++    const QUrl urlToReload = m_url;
++
+     m_bridgeInstalled = false;
+     m_shownUrl.clear();
+     m_savedState.clear();
+diff --git a/mobilewebview/src/common/mobilewebviewbackend_p.h b/mobilewebview/src/common/mobilewebviewbackend_p.h
+index 95e51d1..4cc816f 100644
+--- a/mobilewebview/src/common/mobilewebviewbackend_p.h
++++ b/mobilewebview/src/common/mobilewebviewbackend_p.h
+@@ -360,6 +360,8 @@ public:
+     /// locationOrigin() of the only page a message may reach; empty when any may have it.
+     QString messageRecipient() const;
+     void recreateNativeViewForStore();
++    /// Puts a new native view in the place of this one and loads what it shows.
++    void recreateNativeView();
+     void beginClear();
+     void endClear();
+ 
+diff --git a/mobilewebview/src/darwin/downloaddelegate.mm b/mobilewebview/src/darwin/downloaddelegate.mm
+index ab01598..b661e5e 100644
+--- a/mobilewebview/src/darwin/downloaddelegate.mm
++++ b/mobilewebview/src/darwin/downloaddelegate.mm
+@@ -43,7 +43,7 @@ @interface MWVDownloadEntry : NSObject
+ @property (nonatomic, assign) BOOL pausing;
+ /// Host called resume() before WK cancel finished providing resumeData.
+ @property (nonatomic, assign) BOOL resumeWhenReady;
+-@property (nonatomic, assign) WKWebView *pendingResumeWebView;
++@property (nonatomic, retain) WKWebView *pendingResumeWebView;
+ @property (nonatomic, assign) BOOL observingProgress;
+ @property (nonatomic, assign) DownloadDelegate *observer;
+ /// Path of the file WebKit makes for this download; nil when the file is not its own.
+@@ -496,7 +496,7 @@ - (void)pauseDownloadId:(uint64_t)downloadId
+             if (!entry || !entry.pausing)
+                 return;
+             const BOOL wantResume = entry.resumeWhenReady;
+-            WKWebView *resumeWebView = entry.pendingResumeWebView;
++            WKWebView *resumeWebView = [[entry.pendingResumeWebView retain] autorelease];
+             entry.resumeWhenReady = NO;
+             entry.pendingResumeWebView = nil;
+             entry.pausing = NO;
+diff --git a/mobilewebview/src/darwin/mobilewebviewbackend_darwin.mm b/mobilewebview/src/darwin/mobilewebviewbackend_darwin.mm
+index cebc7e9..40071ea 100644
+--- a/mobilewebview/src/darwin/mobilewebviewbackend_darwin.mm
++++ b/mobilewebview/src/darwin/mobilewebviewbackend_darwin.mm
+@@ -287,6 +287,7 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+     void loadLastContent();
+     void refuseLoad(quint64 navigation);
+     bool reloadHandedOver();
++    WKWebsiteDataStore *dataStore() const;
+ 
+     WKWebView *m_webView = nullptr;
+     NavigationDelegate *m_navigationDelegate = nullptr;
+@@ -295,6 +296,8 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+     WebViewStateObserver *m_stateObserver = nullptr;
+     UserScriptsManager *m_userScriptsManager = nullptr;
+     void *m_hostView = nullptr;
++    // Set while clearHistoryImpl() puts a new view in the place of this one.
++    WKWebsiteDataStore *m_keptStore = nullptr;
+ 
+     std::optional<QRect> m_lastGeometry;
+ 
+@@ -400,10 +403,12 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+         m_navigationDelegate.owner = nullptr;
+         m_navigationDelegate.downloadDelegate = nil;
+     }
+-    if (m_downloadDelegate) {
++    DownloadDelegate *downloadDelegate = m_keptStore ? nullptr : m_downloadDelegate;
++    if (downloadDelegate) {
+         // Null owner first so cancel/fail callbacks cannot re-enter the backend.
+-        m_downloadDelegate.owner = nullptr;
+-        [m_downloadDelegate cancelAll];
++        downloadDelegate.owner = nullptr;
++        [downloadDelegate cancelAll];
++        m_downloadDelegate = nullptr;
+     }
+     if (m_uiDelegate) {
+         m_uiDelegate.owner = nullptr;
+@@ -430,12 +435,10 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+     if (m_webView) {
+         WKWebView *webView = m_webView;
+         NavigationDelegate *delegate = m_navigationDelegate;
+-        DownloadDelegate *downloadDelegate = m_downloadDelegate;
+         WebViewUiDelegate *uiDelegate = m_uiDelegate;
+ 
+         m_webView = nullptr;
+         m_navigationDelegate = nullptr;
+-        m_downloadDelegate = nullptr;
+         m_uiDelegate = nullptr;
+ 
+         ++*m_navigations;
+@@ -449,9 +452,7 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+             [downloadDelegate release];
+             [uiDelegate release];
+         });
+-    } else if (m_downloadDelegate) {
+-        DownloadDelegate *downloadDelegate = m_downloadDelegate;
+-        m_downloadDelegate = nullptr;
++    } else if (downloadDelegate) {
+         runOnMainThread(^{
+             [downloadDelegate release];
+         });
+@@ -460,6 +461,21 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+     m_lastGeometry.reset();
+ }
+ 
++WKWebsiteDataStore *DarwinWebViewPrivate::dataStore() const
++{
++    if (m_offTheRecord)
++        return [WKWebsiteDataStore nonPersistentDataStore];
++    if (!m_storageName.isEmpty()) {
++        if (@available(macOS 14.0, iOS 17.0, *)) {
++            const QString profile = storageProfileIdentifier(m_storageName).toString(QUuid::WithoutBraces);
++            NSUUID *identifier = [[[NSUUID alloc] initWithUUIDString:profile.toNSString()] autorelease];
++            if (identifier)
++                return [WKWebsiteDataStore dataStoreForIdentifier:identifier];
++        }
++    }
++    return [WKWebsiteDataStore defaultDataStore];
++}
++
+ bool DarwinWebViewPrivate::initNativeView()
+ {
+     WKWebViewConfiguration *config = [[WKWebViewConfiguration alloc] init];
+@@ -471,21 +487,7 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+     [config.preferences setValue:@YES forKey:@"developerExtrasEnabled"];
+ #endif
+ 
+-    if (m_offTheRecord) {
+-        config.websiteDataStore = [WKWebsiteDataStore nonPersistentDataStore];
+-    } else if (m_storageName.isEmpty()) {
+-        config.websiteDataStore = [WKWebsiteDataStore defaultDataStore];
+-    } else {
+-        const QUuid profileId = storageProfileIdentifier(m_storageName);
+-        const QString uuidStr = profileId.toString(QUuid::WithoutBraces);
+-        config.websiteDataStore = [WKWebsiteDataStore defaultDataStore];
+-        if (@available(macOS 14.0, iOS 17.0, *)) {
+-            NSUUID *storeUuid = [[NSUUID alloc] initWithUUIDString:uuidStr.toNSString()];
+-            if (storeUuid)
+-                config.websiteDataStore = [WKWebsiteDataStore dataStoreForIdentifier:storeUuid];
+-            [storeUuid release];
+-        }
+-    }
++    config.websiteDataStore = m_keptStore ? m_keptStore : dataStore();
+ 
+     m_webView = [[WKWebView alloc] initWithFrame:CGRectZero configuration:config];
+ 
+@@ -493,8 +495,10 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+     m_navigationDelegate.owner = q_ptr;
+     m_navigationDelegate.fileGrants = [[[FileGrants alloc] init] autorelease];
+     if (@available(macOS 11.3, iOS 14.5, *)) {
+-        m_downloadDelegate = [[DownloadDelegate alloc] init];
+-        m_downloadDelegate.owner = q_ptr;
++        if (!m_downloadDelegate) {
++            m_downloadDelegate = [[DownloadDelegate alloc] init];
++            m_downloadDelegate.owner = q_ptr;
++        }
+         m_navigationDelegate.downloadDelegate = m_downloadDelegate;
+     }
+     m_webView.navigationDelegate = m_navigationDelegate;
+@@ -546,6 +550,8 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+     // Apply before any load that setupNativeViewImpl may kick off on first create.
+     setHttpUserAgentImpl(m_httpUserAgent);
+     setZoomFactorImpl(m_zoomFactor);
++    if (!m_interactionEnabled)
++        updateInteractionEnabled(false);
+ 
+     return true;
+ }
+@@ -849,30 +855,17 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+     });
+ }
+ 
++// WebKit drops a history only together with its view.
+ void DarwinWebViewPrivate::clearHistoryImpl()
+ {
+-    if (!m_webView) {
++    if (!m_webView || (!m_webView.canGoBack && !m_webView.canGoForward)) {
+         return;
+     }
+ 
+-    WKWebView *webView = m_webView;
+-    runOnMainThread(^{
+-        // WKWebView does not expose a direct clearHistory() API.
+-        // The standard approach is to recreate the WKBackForwardList by loading
+-        // about:blank and then immediately reloading the current page, which
+-        // collapses the back/forward list to a single entry.
+-        NSURL *currentURL = webView.URL;
+-        NSURLRequest *blankRequest = [NSURLRequest requestWithURL:[NSURL URLWithString:@"about:blank"]];
+-        [webView loadRequest:blankRequest];
+-
+-        if (currentURL && ![currentURL.absoluteString isEqualToString:@"about:blank"]) {
+-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(50 * NSEC_PER_MSEC)),
+-                           dispatch_get_main_queue(), ^{
+-                NSURLRequest *restoreRequest = [NSURLRequest requestWithURL:currentURL];
+-                [webView loadRequest:restoreRequest];
+-            });
+-        }
+-    });
++    m_keptStore = [m_webView.configuration.websiteDataStore retain];
++    recreateNativeView();
++    [m_keptStore release];
++    m_keptStore = nullptr;
+ }
+ 
+ void DarwinWebViewPrivate::evaluateJavaScript(const QString &script)
+diff --git a/mobilewebview/tests/engine_skips.txt b/mobilewebview/tests/engine_skips.txt
+index c2db888..5e797d5 100644
+--- a/mobilewebview/tests/engine_skips.txt
++++ b/mobilewebview/tests/engine_skips.txt
+@@ -3,7 +3,6 @@
+ # says the engine cannot do.
+ #
+ # platform | test | reason
+-macos | NavigationTest::clearHistoryLeavesOnlyTheCurrentPage | clearHistory() loads about:blank and the page again, which adds two entries instead
+ macos | NavigationTest::pageGoesOnLoadingAfterADownload | a link that becomes a download stops the load of its page
+ windows | LocalFilesTest::backLeadsToTheFileBefore | the way back to a file is checked against the grant of the file loaded last
+ windows | LocalFilesTest::soundOpensWithAGrantForItself | a sound opened as a page counts as a failed load
+diff --git a/mobilewebview/tests/tst_download_files.mm b/mobilewebview/tests/tst_download_files.mm
+index 6c2fff8..b826c81 100644
+--- a/mobilewebview/tests/tst_download_files.mm
++++ b/mobilewebview/tests/tst_download_files.mm
+@@ -125,7 +125,7 @@ void answer(QTcpSocket *socket, const QByteArray &request)
+     {
+         const QString name = QString::fromLatin1(request.split(' ').value(1).mid(1));
+         m_requests << name;
+-        if (name == QLatin1String("page")) {
++        if (name.startsWith(QLatin1String("page"))) {
+             socket->write("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 4\r\n\r\npage");
+             return;
+         }
+@@ -234,6 +234,8 @@ bool eventFilter(QObject *, QEvent *event) override
+     void fileThatWasThereStays_data();
+     void fileThatWasThereStays();
+     void fileOfAnotherDownloadStays();
++    void downloadOutlivesTheHistory_data();
++    void downloadOutlivesTheHistory();
+     void fileSwappedWhilePausedStays();
+     void fileThatComesLateIsRemoved();
+     void cancelledWhileWebKitAsks();
+@@ -706,6 +708,47 @@ bool eventFilter(QObject *, QEvent *event) override
+     QCOMPARE(contentOf(m_path), wholeFile());
+ }
+ 
++void DownloadFilesTest::downloadOutlivesTheHistory_data()
++{
++    QTest::addColumn<QStringList>("before");
++    QTest::addColumn<QStringList>("after");
++    QTest::newRow("under way") << QStringList() << QStringList();
++    QTest::newRow("paused") << QStringList{ "pause", "wait" } << QStringList{ "resume" };
++    QTest::newRow("resumed too early") << QStringList{ "pause", "resume" } << QStringList();
++}
++
++// The page moves to a new view for this.
++void DownloadFilesTest::downloadOutlivesTheHistory()
++{
++    QFETCH(QStringList, before);
++    QFETCH(QStringList, after);
++    const auto file = QStringLiteral("half-ranges");
++    m_backend->loadUrl(m_server->url(QStringLiteral("page-two")));
++    QTRY_VERIFY(m_backend->canGoBack());
++    QTRY_VERIFY(m_backend->loaded());
++    start(ByPage, file, [&](MobileWebViewDownload *download) {
++        m_seen = watch(download);
++        download->accept(m_path);
++    });
++    QTRY_COMPARE(QFileInfo(m_path).size(), kHalf);
++    for (const QString &what : std::as_const(before)) {
++        if (what == QLatin1String("wait"))
++            QTest::qWait(700);
++        else
++            call(what);
++    }
++
++    m_backend->clearHistory();
++    QTRY_VERIFY(!m_backend->canGoBack());
++    for (const QString &what : std::as_const(after))
++        call(what);
++    if (!before.isEmpty())
++        QTRY_COMPARE(m_server->requests(file), 2);
++    m_server->goOn();
++    QTRY_COMPARE(m_seen->state, State::Completed);
++    QCOMPARE(contentOf(m_path), wholeFile());
++}
++
+ void DownloadFilesTest::retryUnderTheSameNameKeepsItsFile()
+ {
+     std::shared_ptr<Seen> second;
+diff --git a/mobilewebview/tests/tst_local_files.cpp b/mobilewebview/tests/tst_local_files.cpp
+index 6c261d1..54997b1 100644
+--- a/mobilewebview/tests/tst_local_files.cpp
++++ b/mobilewebview/tests/tst_local_files.cpp
+@@ -18,6 +18,7 @@ private slots:
+     void fileGrantHidesTheSiblings();
+     void fileGrantLetsNoLinkOut();
+     void backLeadsToTheFileBefore();
++    void newViewShowsTheSameFile_data();
+     void newViewShowsTheSameFile();
+     void soundOpensWithAGrantForItself();
+     void linkOutOfTheGrantIsNotFollowed();
+@@ -181,8 +182,16 @@ void LocalFilesTest::backLeadsToTheFileBefore()
+     QCOMPARE(shownText(backend), QStringLiteral("read"));
+ }
+ 
++void LocalFilesTest::newViewShowsTheSameFile_data()
++{
++    QTest::addColumn<bool>("newStore");
++    QTest::newRow("another store") << true;
++    QTest::newRow("no history") << false;
++}
++
+ void LocalFilesTest::newViewShowsTheSameFile()
+ {
++    QFETCH(bool, newStore);
+     QTemporaryDir dir(folderTemplate());
+     const QUrl file = writePageWithSibling(dir, "<script src='sibling.js'></script>", "document.body.innerText = 'read'");
+     QQuickWindow window;
+@@ -195,7 +204,10 @@ void LocalFilesTest::newViewShowsTheSameFile()
+     QVERIFY(load(backend, [&]() { backend.loadFileUrl(file, file); }));
+     QTRY_VERIFY(backend.canGoBack());
+ 
+-    backend.setOffTheRecord(true);
++    if (newStore)
++        backend.setOffTheRecord(true);
++    else
++        backend.clearHistory();
+     QTRY_VERIFY(!backend.canGoBack());
+     QTRY_COMPARE_WITH_TIMEOUT(shownText(backend), QStringLiteral("not read"), kTimeoutMs);
+     QCOMPARE(backend.url(), file);
+diff --git a/mobilewebview/tests/tst_navigation.cpp b/mobilewebview/tests/tst_navigation.cpp
+index 4b1ba70..a4e1b42 100644
+--- a/mobilewebview/tests/tst_navigation.cpp
++++ b/mobilewebview/tests/tst_navigation.cpp
+@@ -13,6 +13,11 @@ QStringList historyUrls(const MobileWebViewBackend &backend)
+     return urls;
+ }
+ 
++QString shownText(MobileWebViewBackend &backend)
++{
++    return runJs(backend, QStringLiteral("document.body.innerText.trim()"));
++}
++
+ int pageWidth(MobileWebViewBackend &backend)
+ {
+     return runJs(backend, QStringLiteral("document.body.offsetWidth")).toInt();
+@@ -47,7 +52,11 @@ private slots:
+     void faviconFallsBackToTheSiteIcon();
+     void backAndForwardFollowTheHistory();
+     void historyHasThePageOnShow();
++    void clearHistoryLeavesOnlyTheCurrentPage_data();
+     void clearHistoryLeavesOnlyTheCurrentPage();
++    void clearHistoryKeepsThePage_data();
++    void clearHistoryKeepsThePage();
++    void clearHistoryKeepsTheFreeze();
+     void zoomFactorScalesThePage();
+     void zoomFactorStaysForTheNextPage();
+     void zoomFactorReachesThePageBefore();
+@@ -424,22 +433,95 @@ void NavigationTest::historyHasThePageOnShow()
+     QCOMPARE(backend.currentHistoryIndex(), 0);
+ }
+ 
++void NavigationTest::clearHistoryLeavesOnlyTheCurrentPage_data()
++{
++    QTest::addColumn<bool>("atOnce");
++    QTest::newRow("later") << false;
++    QTest::newRow("as soon as the page is loaded") << true;
++}
++
+ void NavigationTest::clearHistoryLeavesOnlyTheCurrentPage()
+ {
++    QFETCH(bool, atOnce);
+     QQuickWindow window;
+     MobileWebViewBackend backend;
+     attachToWindow(backend, window);
+     PageServer server;
+-    for (const QByteArray &path : {QByteArray("/1"), QByteArray("/2")}) {
+-        server.setPage(path, "hello");
+-        QVERIFY(loadUrl(backend, server.url(path)));
++    server.setPage("/1", "hello");
++    server.setPage("/2", "hello");
++    QVERIFY(loadUrl(backend, server.url("/1")));
++    connect(&backend, &MobileWebViewBackend::loadedChanged, &backend, [&]() {
++        if (atOnce && backend.loaded())
++            backend.clearHistory();
++    });
++    load(backend, [&]() { backend.loadUrl(server.url("/2")); });
++    if (!atOnce) {
++        QTRY_VERIFY(backend.canGoBack());
++        backend.clearHistory();
+     }
++
++    QTRY_COMPARE_WITH_TIMEOUT(historyUrls(backend), QStringList(server.url("/2").toString()), kTimeoutMs);
++    QVERIFY(!backend.canGoBack());
++    QCOMPARE(backend.url(), server.url("/2"));
++}
++
++void NavigationTest::clearHistoryKeepsThePage_data()
++{
++    // After the HTML of the host: a load of the host, and one of the page.
++    QTest::addColumn<QByteArray>("asked");
++    QTest::addColumn<QByteArray>("followed");
++    QTest::addColumn<QString>("shown");
++    const QString html = QStringLiteral("html of the host");
++    QTest::newRow("html") << QByteArray() << QByteArray() << html;
++    QTest::newRow("html after a download") << QByteArray("/file") << QByteArray() << html;
++    QTest::newRow("page that html led to") << QByteArray() << QByteArray("/next") << QStringLiteral("page of the site");
++}
++
++void NavigationTest::clearHistoryKeepsThePage()
++{
++    QFETCH(QByteArray, asked);
++    QFETCH(QByteArray, followed);
++    QFETCH(QString, shown);
++    QQuickWindow window;
++    MobileWebViewBackend backend;
++    attachToWindow(backend, window);
++    PageServer server;
++    for (const char *path : {"/1", "/2", "/html", "/next"})
++        server.setPage(path, "page of the site");
++    server.setPage("/file", "content", "Content-Disposition: attachment\r\n");
++    QVERIFY(loadUrl(backend, server.url("/1")));
++    QVERIFY(loadUrl(backend, server.url("/2")));
++    QVERIFY(loadHtml(backend, QStringLiteral("html of the host"), server.url("/html")));
++    if (!asked.isEmpty())
++        load(backend, [&]() { backend.loadUrl(server.url(asked)); });
++    if (!followed.isEmpty())
++        QVERIFY(load(backend, [&]() { backend.runJavaScript(QStringLiteral("location.href = '%1'").arg(QLatin1String(followed))); }));
++    QCOMPARE(shownText(backend), shown);
++    const QUrl url = backend.url();
+     QTRY_VERIFY(backend.canGoBack());
+ 
+     backend.clearHistory();
+     QTRY_VERIFY(!backend.canGoBack());
+-    QTRY_COMPARE(historyUrls(backend), QStringList(server.url("/2").toString()));
+-    QCOMPARE(backend.url(), server.url("/2"));
++    QTRY_COMPARE_WITH_TIMEOUT(shownText(backend), shown, kTimeoutMs);
++    QCOMPARE(backend.url(), url);
++}
++
++void NavigationTest::clearHistoryKeepsTheFreeze()
++{
++    QQuickWindow window;
++    MobileWebViewBackend backend;
++    attachToWindow(backend, window);
++    PageServer server;
++    server.setPage("/1", "hello");
++    server.setPage("/2", "hello");
++    QVERIFY(loadUrl(backend, server.url("/1")));
++    QVERIFY(loadUrl(backend, server.url("/2")));
++    QTRY_VERIFY(backend.canGoBack());
++
++    backend.setFreeze(true);
++    backend.clearHistory();
++    QTRY_VERIFY(!backend.canGoBack());
++    QVERIFY(backend.freeze());
+ }
+ 
+ void NavigationTest::zoomFactorScalesThePage()
+diff --git a/mobilewebview/tests/tst_page_on_show.mm b/mobilewebview/tests/tst_page_on_show.mm
+index 709823c..7d9d54f 100644
+--- a/mobilewebview/tests/tst_page_on_show.mm
++++ b/mobilewebview/tests/tst_page_on_show.mm
+@@ -18,6 +18,8 @@
+ #include <functional>
+ #include <utility>
+ 
++#import <WebKit/WebKit.h>
++
+ #if defined(Q_OS_MACOS) || defined(Q_OS_IOS)
+ 
+ struct ReceivedPayload
+@@ -341,6 +343,8 @@ void hear(const QString &message, const QString &origin)
+     void everyPageIsHeardFromItsFirstCall_data();
+     void everyPageIsHeardFromItsFirstCall();
+     void siteSeenBeforeIsHeardAgain();
++    void pageIsHeardWhenTheHistoryIsGone();
++    void newViewTakesNoInputEither();
+     void pagesInAHurryAreHeardAsWell();
+     void pageThatWritesItselfAnewIsHeard();
+     void pageThatStaysIsStillHeard_data();
+@@ -724,6 +728,54 @@ void hear(const QString &message, const QString &origin)
+     QVERIFY2(app.servesPage(6), qPrintable(app.state()));
+ }
+ 
++void MobileWebViewE2ETest::pageIsHeardWhenTheHistoryIsGone()
++{
++    OriginServer first;
++    OriginServer second(QStringLiteral("localhost"));
++    QQuickWindow window;
++    MobileWebViewBackend backend;
++    attachToWindow(backend, window);
++    Host app(backend);
++    backend.loadUrl(first.url());
++    QVERIFY2(app.servesPage(1), qPrintable(app.state()));
++    QVERIFY(leaveTo(backend, second));
++    QVERIFY2(app.servesPage(2), qPrintable(app.state()));
++
++    backend.clearHistory();
++    QVERIFY2(app.servesPage(3), qPrintable(app.state()));
++    QVERIFY(!backend.canGoBack());
++    QCOMPARE(backend.url(), second.url());
++}
++
++void MobileWebViewE2ETest::newViewTakesNoInputEither()
++{
++#ifdef Q_OS_IOS
++    OriginServer site;
++    QQuickWindow window;
++    MobileWebViewBackend backend;
++    attachToWindow(backend, window);
++    const auto takesInput = [&]() {
++        for (UIView *view in reinterpret_cast<UIView *>(window.winId()).subviews) {
++            if ([view isKindOfClass:[WKWebView class]])
++                return view.userInteractionEnabled == YES;
++        }
++        return false;
++    };
++    backend.loadUrl(site.url());
++    QVERIFY(waitFor([&]() { return backend.loaded(); }));
++    QVERIFY(takesInput());
++
++    backend.setInteractionEnabled(false);
++    backend.setOffTheRecord(true);
++    QVERIFY(waitFor([&]() { return backend.loaded(); }));
++    QVERIFY(!takesInput());
++    backend.setInteractionEnabled(true);
++    QVERIFY(takesInput());
++#else
++    QSKIP("Only a view of iOS can refuse input.");
++#endif
++}
++
+ void MobileWebViewE2ETest::pagesInAHurryAreHeardAsWell()
+ {
+     OriginServer first;
+diff --git a/mobilewebview/tests/tst_storage_profiles.cpp b/mobilewebview/tests/tst_storage_profiles.cpp
+index 1e320b0..7ce4c25 100644
+--- a/mobilewebview/tests/tst_storage_profiles.cpp
++++ b/mobilewebview/tests/tst_storage_profiles.cpp
+@@ -34,6 +34,8 @@ private slots:
+     void storeMayChangeOutsideOfAWindow();
+     void storeMayChangeWhenALoadEnds_data();
+     void storeMayChangeWhenALoadEnds();
++    void clearHistoryKeepsTheStore_data();
++    void clearHistoryKeepsTheStore();
+ };
+ 
+ void StorageProfilesE2ETest::threeSimultaneousProfilesIsolateLocalStorage()
+@@ -248,5 +250,32 @@ void StorageProfilesE2ETest::storeMayChangeWhenALoadEnds()
+     QVERIFY(!early);
+ }
+ 
++void StorageProfilesE2ETest::clearHistoryKeepsTheStore_data()
++{
++    QTest::addColumn<bool>("offTheRecord");
++    QTest::newRow("standard") << false;
++    QTest::newRow("incognito") << true;
++}
++
++void StorageProfilesE2ETest::clearHistoryKeepsTheStore()
++{
++    QFETCH(bool, offTheRecord);
++    QQuickWindow window;
++    MobileWebViewBackend backend;
++    backend.setOffTheRecord(offTheRecord);
++    attachToWindow(backend, window);
++    PageServer server;
++    server.setPage("/1", "page");
++    server.setPage("/2", "page");
++    QVERIFY(loadUrl(backend, server.url("/1")));
++    QCOMPARE(store(backend, QStringLiteral("kept")), QStringLiteral("ok"));
++    QVERIFY(loadUrl(backend, server.url("/2")));
++    QTRY_VERIFY(backend.canGoBack());
++
++    backend.clearHistory();
++    QTRY_VERIFY(!backend.canGoBack());
++    QTRY_COMPARE_WITH_TIMEOUT(stored(backend), QStringLiteral("kept"), kTimeoutMs);
++}
++
+ QTEST_MAIN(StorageProfilesE2ETest)
+ #include "tst_storage_profiles.moc"
+diff --git a/test-app/e2e/known_gaps.txt b/test-app/e2e/known_gaps.txt
+index 415d77b..3f33b10 100644
+--- a/test-app/e2e/known_gaps.txt
++++ b/test-app/e2e/known_gaps.txt
+@@ -3,7 +3,6 @@
+ # reason starts with "sometimes".
+ #
+ # platform | scenario | reason
+-macos | test_cleared_history_has_only_the_page_on_show | clearHistory() loads about:blank and the page again, which adds two entries instead
+ macos | test_view_goes_on_after_its_page_has_crashed | the app does not hear of it
+ macos | test_person_answers_a_question_of_the_page[alert-closed] | alert() shows nothing
+ macos | test_person_answers_a_question_of_the_page[confirm-true] | confirm() answers false and asks nobody

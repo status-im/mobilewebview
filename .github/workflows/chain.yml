@@ -1,0 +1,57 @@
+name: macOS repairs, commit by commit
+
+on:
+  push:
+    branches: [ab/issue-38-trials]
+    paths: [trials/chain/**, .github/workflows/chain.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chain
+  cancel-in-progress: true
+
+env:
+  QT_VERSION: "6.12.1"
+  AQT_SOURCE: git+https://github.com/miurahr/aqtinstall@4c759852b1108cc801d8e24979136b895b5155d4
+  BASE: 6cb64812299d787b14e087131d8f740fa017d326
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  commits:
+    name: commits ${{ matrix.from }} to ${{ matrix.to }}
+    runs-on: macos-26
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { from: 0, to: 4 }
+          - { from: 5, to: 9 }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: trial
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BASE }}
+          path: library
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          aqtsource: ${{ env.AQT_SOURCE }}
+          arch: clang_64
+          modules: qthttpserver qtwebchannel qtwebsockets
+          cache: true
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: command -v ninja || brew install ninja
+      - run: bash trial/trials/chain/run.sh library ${{ matrix.from }} ${{ matrix.to }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: chain-${{ matrix.from }}
+          path: results

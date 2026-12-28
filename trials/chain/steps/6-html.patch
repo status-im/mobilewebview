@@ -1,0 +1,242 @@
+diff --git a/mobilewebview/include/MobileWebView/mobilewebviewbackend.h b/mobilewebview/include/MobileWebView/mobilewebviewbackend.h
+index dd0e042..9518f3b 100644
+--- a/mobilewebview/include/MobileWebView/mobilewebviewbackend.h
++++ b/mobilewebview/include/MobileWebView/mobilewebviewbackend.h
+@@ -127,6 +127,7 @@ public:
+     // Internal methods (used by private implementation and platform delegates)
+     void updateUrlState(const QUrl &url);
+     void keepUrlOfLoad(const QUrl &url);
++    void setShowsHtml(bool shows);
+     void updateAllowedOrigins(const QStringList &origins);
+     void setLoadingState(bool loading);
+     void setLoadedState(bool loaded);
+diff --git a/mobilewebview/src/common/mobilewebviewbackend.cpp b/mobilewebview/src/common/mobilewebviewbackend.cpp
+index 9253198..bffc507 100644
+--- a/mobilewebview/src/common/mobilewebviewbackend.cpp
++++ b/mobilewebview/src/common/mobilewebviewbackend.cpp
+@@ -644,8 +644,9 @@ void MobileWebViewBackendPrivate::recreateNativeViewForStore()
+     setHttpUserAgentImpl(m_httpUserAgent);
+     ensureBridgeInstalled();
+ 
++    const bool hasContent = m_hasLastHtml || m_hasLastFileUrl || !urlToReload.isEmpty();
+     setPlayingAudio(false);
+-    setLoading(true);
++    setLoading(hasContent);
+     setLoaded(false);
+ 
+     if (m_hasLastHtml) {
+@@ -860,7 +861,8 @@ void MobileWebViewBackend::setUrl(const QUrl &url)
+     Q_D(MobileWebViewBackend);
+     if (!d->runScriptOf(url) && d->m_url != url) {
+         d->m_url = url;
+-        // A plain URL load supersedes any recorded local-file load.
++        // A plain URL load supersedes whatever was loaded before.
++        d->m_hasLastHtml = false;
+         d->m_hasLastFileUrl = false;
+         emit urlChanged();
+ 
+@@ -935,6 +937,7 @@ void MobileWebViewBackend::updateUrlState(const QUrl &url)
+ void MobileWebViewBackend::keepUrlOfLoad(const QUrl &url)
+ {
+     Q_D(MobileWebViewBackend);
++    d->m_hasLastHtml = false;
+     d->followUrl(url);
+ }
+ 
+@@ -985,6 +988,12 @@ void MobileWebViewBackend::emitNewWindowRequested(const QUrl &url, bool userInit
+     emit newWindowRequested(url, userInitiated);
+ }
+ 
++void MobileWebViewBackend::setShowsHtml(bool shows)
++{
++    Q_D(MobileWebViewBackend);
++    d->m_hasLastHtml = shows;
++}
++
+ MobileWebViewDownload *MobileWebViewBackend::beginDownload(const QUrl &url,
+                                                           const QString &suggestedFileName,
+                                                           const QString &mimeType,
+diff --git a/mobilewebview/src/darwin/mobilewebviewbackend_darwin.mm b/mobilewebview/src/darwin/mobilewebviewbackend_darwin.mm
+index 5341878..cebc7e9 100644
+--- a/mobilewebview/src/darwin/mobilewebviewbackend_darwin.mm
++++ b/mobilewebview/src/darwin/mobilewebviewbackend_darwin.mm
+@@ -181,6 +181,7 @@ - (void)observeValueForKeyPath:(NSString *)keyPath
+         if (!webView.loading) {
+             NavigationDelegate *delegate = (NavigationDelegate *)webView.navigationDelegate;
+             [delegate loadingStopped:webView];
++            backend->setShowsHtml(delegate.showsHtml);
+             // A page without a title may have changed nothing else that is observed here.
+             tellHistory(backend, webView);
+             if (webView.URL)
+@@ -285,7 +286,7 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+     bool deferLoadForDefaultUserAgent();
+     void loadLastContent();
+     void refuseLoad(quint64 navigation);
+-    bool reloadText();
++    bool reloadHandedOver();
+ 
+     WKWebView *m_webView = nullptr;
+     NavigationDelegate *m_navigationDelegate = nullptr;
+@@ -680,10 +681,14 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+     });
+ }
+ 
+-// The view still shows the .txt it loaded as data, which has no file it may
+-// read again: load the file anew instead of reloading its URL.
+-bool DarwinWebViewPrivate::reloadText()
++// WebKit knows only the address of a page it was handed as data, and would load what is there:
++// hand the page over once more.
++bool DarwinWebViewPrivate::reloadHandedOver()
+ {
++    if (m_navigationDelegate.showsHtml) {
++        loadHtmlImpl(m_lastHtml, m_lastHtmlBaseUrl);
++        return true;
++    }
+     if (m_textFileUrl.isEmpty())
+         return false;
+     NSString *shown = m_webView.URL.URLByResolvingSymlinksInPath.path;
+@@ -706,11 +711,13 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+     ++*m_navigations;
+     m_textFileUrl.clear();
+     WKWebView *webView = m_webView;
++    NavigationDelegate *delegate = m_navigationDelegate;
+     NSString *htmlString = html.toNSString();
+-    NSURL *nsBaseUrl = baseUrl.isValid() ? baseUrl.toNSURL() : nil;
++    // With a fragment WebKit may only scroll the page on show.
++    NSURL *nsBaseUrl = baseUrl.isValid() ? baseUrl.adjusted(QUrl::RemoveFragment).toNSURL() : nil;
+ 
+     runOnMainThread(^{
+-        [webView loadHTMLString:htmlString baseURL:nsBaseUrl];
++        delegate.htmlNavigation = [webView loadHTMLString:htmlString baseURL:nsBaseUrl];
+     });
+ }
+ 
+@@ -782,7 +789,7 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+ 
+ void DarwinWebViewPrivate::reloadImpl()
+ {
+-    if (!m_webView || reloadText()) {
++    if (!m_webView || reloadHandedOver()) {
+         return;
+     }
+ 
+@@ -794,7 +801,7 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+ 
+ void DarwinWebViewPrivate::reloadAndBypassCacheImpl()
+ {
+-    if (!m_webView || reloadText()) {
++    if (!m_webView || reloadHandedOver()) {
+         return;
+     }
+ 
+diff --git a/mobilewebview/src/darwin/navigationdelegate.h b/mobilewebview/src/darwin/navigationdelegate.h
+index bc51a30..c6e989c 100644
+--- a/mobilewebview/src/darwin/navigationdelegate.h
++++ b/mobilewebview/src/darwin/navigationdelegate.h
+@@ -15,6 +15,10 @@ class MobileWebViewBackend;
+ /// The last load that the host has asked for by an address.
+ @property (nonatomic, retain) WKNavigation *hostNavigation;
+ @property (nonatomic, assign) QUrl hostUrl;
++/// The load of the last loadHtml().
++@property (nonatomic, retain) WKNavigation *htmlNavigation;
++/// The page on show came from it.
++@property (nonatomic, readonly) BOOL showsHtml;
+ 
+ - (void)tellStart;
+ /// Tells how the last load has ended, unless another one is under way already.
+diff --git a/mobilewebview/src/darwin/navigationdelegate.mm b/mobilewebview/src/darwin/navigationdelegate.mm
+index 2dd7d5d..1a8706c 100644
+--- a/mobilewebview/src/darwin/navigationdelegate.mm
++++ b/mobilewebview/src/darwin/navigationdelegate.mm
+@@ -43,6 +43,7 @@ @interface NavigationDelegate ()
+ /// The page on show has loaded to its end.
+ @property (nonatomic, assign) BOOL pageLoaded;
+ @property (nonatomic, assign) BOOL lastLoadFailed;
++@property (nonatomic, assign) BOOL showsHtml;
+ #ifdef Q_OS_IOS
+ @property (nonatomic, assign) BOOL hasZoomed;
+ #endif
+@@ -53,6 +54,7 @@ @implementation NavigationDelegate
+ - (void)dealloc
+ {
+     self.hostNavigation = nil;
++    self.htmlNavigation = nil;
+     self.fileGrants = nil;
+     [super dealloc];
+ }
+@@ -236,6 +238,9 @@ - (void)webView:(WKWebView *)webView didCommitNavigation:(WKNavigation *)navigat
+ #ifdef Q_OS_IOS
+     [self zoomPage:webView];
+ #endif
++    self.showsHtml = navigation && navigation == self.htmlNavigation;
++    if (self.owner)
++        self.owner->setShowsHtml(self.showsHtml);
+     // The scripts of the new page run and send messages after this, long before the page finishes.
+     if (self.owner && webView.URL)
+         self.owner->updateUrlState(QUrl::fromNSURL(webView.URL));
+diff --git a/mobilewebview/tests/engine_skips.txt b/mobilewebview/tests/engine_skips.txt
+index a7f1247..c2db888 100644
+--- a/mobilewebview/tests/engine_skips.txt
++++ b/mobilewebview/tests/engine_skips.txt
+@@ -4,8 +4,6 @@
+ #
+ # platform | test | reason
+ macos | NavigationTest::clearHistoryLeavesOnlyTheCurrentPage | clearHistory() loads about:blank and the page again, which adds two entries instead
+-macos | ViewTest::htmlTakesThePlaceOfThePageAtItsAddress | loadHtml() with the address of a part of the page on show changes nothing
+-macos | ViewTest::reloadShowsTheHtmlAgain | the page of loadHtml() is gone after a reload, which asks the server for its address
+ macos | NavigationTest::pageGoesOnLoadingAfterADownload | a link that becomes a download stops the load of its page
+ windows | LocalFilesTest::backLeadsToTheFileBefore | the way back to a file is checked against the grant of the file loaded last
+ windows | LocalFilesTest::soundOpensWithAGrantForItself | a sound opened as a page counts as a failed load
+diff --git a/mobilewebview/tests/tst_mobilewebviewbackend_common.cpp b/mobilewebview/tests/tst_mobilewebviewbackend_common.cpp
+index 1c9eb8d..6d3e127 100644
+--- a/mobilewebview/tests/tst_mobilewebviewbackend_common.cpp
++++ b/mobilewebview/tests/tst_mobilewebviewbackend_common.cpp
+@@ -359,6 +359,8 @@ private slots:
+     void loadFileUrlHandsAFileUrlOverEncoded();
+     void loadFileUrlAgreesWithTheSharedReadGrantCases();
+     void loadHtmlContentSurvivesStoreRecreate();
++    void setUrlTakesThePlaceOfHtml();
++    void storeChangeOfAnEmptyViewLoadsNothing();
+     void offTheRecordSameValueDoesNotRecreateNativeView();
+     void storageNameChangeRecreatesNativeViewInStandardMode();
+     void storageNameChangeIgnoredInIncognitoMode();
+@@ -1449,6 +1451,39 @@ void MobileWebViewBackendCommonTest::loadFileUrlDefaultsReadAccessToOwnDirectory
+     QCOMPARE(d->lastFileReadAccessUrl, fileUrl);
+ }
+ 
++void MobileWebViewBackendCommonTest::setUrlTakesThePlaceOfHtml()
++{
++    g_lastCreatedPrivate = nullptr;
++    MobileWebViewBackend backend;
++    QVERIFY(g_lastCreatedPrivate != nullptr);
++    auto *d = g_lastCreatedPrivate;
++    const QUrl url(QStringLiteral("https://example.com/next"));
++    backend.loadHtml(QStringLiteral("<html/>"), QUrl(QStringLiteral("https://example.com/")));
++    backend.setUrl(url);
++    d->m_nativeViewSetup = true;
++
++    backend.setOffTheRecord(true);
++
++    QCOMPARE(d->loadHtmlCalls, 1);
++    QCOMPARE(d->loadUrlCalls, 2);
++    QCOMPARE(d->lastLoadedUrl, url);
++}
++
++void MobileWebViewBackendCommonTest::storeChangeOfAnEmptyViewLoadsNothing()
++{
++    g_lastCreatedPrivate = nullptr;
++    MobileWebViewBackend backend;
++    QVERIFY(g_lastCreatedPrivate != nullptr);
++    auto *d = g_lastCreatedPrivate;
++    d->m_nativeViewSetup = true;
++
++    backend.setOffTheRecord(true);
++
++    QCOMPARE(d->initNativeViewCalls, 1);
++    QCOMPARE(d->loadUrlCalls, 0);
++    QVERIFY(!backend.loading());
++}
++
+ void MobileWebViewBackendCommonTest::loadFileUrlContentSurvivesStoreRecreateAsFileLoad()
+ {
+     // A local file opened in the tab must be replayed through the file path

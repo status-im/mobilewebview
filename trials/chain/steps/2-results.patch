@@ -1,0 +1,87 @@
+diff --git a/mobilewebview/src/darwin/mobilewebviewbackend_darwin.mm b/mobilewebview/src/darwin/mobilewebviewbackend_darwin.mm
+index 00ea7f9..be8f2d0 100644
+--- a/mobilewebview/src/darwin/mobilewebviewbackend_darwin.mm
++++ b/mobilewebview/src/darwin/mobilewebviewbackend_darwin.mm
+@@ -822,14 +822,17 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+         QString qError;
+ 
+         if (error) {
+-            qError = QString::fromNSString(error.localizedDescription);
++            // What the script threw; the description says only that it did.
++            NSString *thrown = error.userInfo[@"WKJavaScriptExceptionMessage"];
++            const bool isText = [thrown isKindOfClass:[NSString class]] && thrown.length > 0;
++            qError = QString::fromNSString(isText ? thrown : error.localizedDescription);
+         } else if (result) {
+             if ([result isKindOfClass:[NSString class]]) {
+                 qResult = QString::fromNSString((NSString *)result);
+             } else if ([result isKindOfClass:[NSNumber class]]) {
+                 NSNumber *num = (NSNumber *)result;
+-                if (strcmp([num objCType], @encode(BOOL)) == 0) {
+-                    qResult = [num boolValue];
++                if (CFGetTypeID((CFTypeRef)num) == CFBooleanGetTypeID()) {
++                    qResult = bool([num boolValue]);
+                 } else {
+                     qResult = [num doubleValue];
+                 }
+diff --git a/mobilewebview/tests/engine_skips.txt b/mobilewebview/tests/engine_skips.txt
+index 697ebe2..f32a06e 100644
+--- a/mobilewebview/tests/engine_skips.txt
++++ b/mobilewebview/tests/engine_skips.txt
+@@ -7,7 +7,6 @@ macos | NavigationTest::urlFollowsPushState | url changes only when a load ends,
+ macos | NavigationTest::clearHistoryLeavesOnlyTheCurrentPage | clearHistory() loads about:blank and the page again, which adds two entries instead
+ macos | LocalFilesTest::fileGrantHidesTheSiblings | a grant for one file opens the files beside it as well
+ macos | LocalFilesTest::plainUrlOpensNoFile | loadUrl() shows a local file without a grant
+-macos | ViewTest::booleanResultIsABoolean | true comes as the number 1
+ macos | ViewTest::htmlTakesThePlaceOfThePageAtItsAddress | loadHtml() with the address of a part of the page on show changes nothing
+ macos | ViewTest::reloadShowsTheHtmlAgain | the page of loadHtml() is gone after a reload, which asks the server for its address
+ macos | NavigationTest::navigationWithoutAPageKeepsTheLastOne | after a navigation that ends without a page, like a download, loaded is false though the last page is on show
+diff --git a/mobilewebview/tests/tst_view.cpp b/mobilewebview/tests/tst_view.cpp
+index fca6767..9de6691 100644
+--- a/mobilewebview/tests/tst_view.cpp
++++ b/mobilewebview/tests/tst_view.cpp
+@@ -137,16 +137,19 @@ void ViewTest::booleanResultIsABoolean()
+ void ViewTest::scriptThatFailsGivesTheError_data()
+ {
+     QTest::addColumn<QString>("script");
+-    QTest::newRow("exception") << "throw new Error('broken')";
+-    QTest::newRow("syntax") << "this is no script";
+-    QTest::newRow("function") << "(function() {})";
+-    QTest::newRow("thrown null") << "throw null";
+-    QTest::newRow("thrown empty text") << "throw ''";
++    QTest::addColumn<QString>("said");
++    QTest::newRow("exception") << "throw new Error('broken')" << "broken";
++    QTest::newRow("thrown text") << "throw 'broken'" << "broken";
++    QTest::newRow("syntax") << "this is no script" << "SyntaxError";
++    QTest::newRow("function") << "(function() {})" << "";
++    QTest::newRow("thrown null") << "throw null" << "";
++    QTest::newRow("thrown empty text") << "throw ''" << "";
+ }
+ 
+ void ViewTest::scriptThatFailsGivesTheError()
+ {
+     QFETCH(QString, script);
++    QFETCH(QString, said);
+     QQuickWindow window;
+     MobileWebViewBackend backend;
+     attachToWindow(backend, window);
+@@ -158,7 +161,9 @@ void ViewTest::scriptThatFailsGivesTheError()
+     backend.runJavaScript(script);
+     QVERIFY(resultSpy.wait(kTimeoutMs));
+     QVERIFY(!resultSpy.at(0).at(0).value<QVariant>().isValid());
+-    QVERIFY(!resultSpy.at(0).at(1).toString().isEmpty());
++    const QString error = resultSpy.at(0).at(1).toString();
++    QVERIFY(!error.isEmpty());
++    QVERIFY2(error.contains(said), qPrintable(error));
+ }
+ 
+ void ViewTest::scriptActsForTheUser()
+diff --git a/test-app/e2e/known_gaps.txt b/test-app/e2e/known_gaps.txt
+index 89b7442..996fdf4 100644
+--- a/test-app/e2e/known_gaps.txt
++++ b/test-app/e2e/known_gaps.txt
+@@ -11,5 +11,3 @@ macos | test_person_answers_a_question_of_the_page[alert-closed] | alert() shows
+ macos | test_person_answers_a_question_of_the_page[confirm-true] | confirm() answers false and asks nobody
+ macos | test_person_answers_a_question_of_the_page[prompt-me] | prompt() answers null and asks nobody
+ macos | test_person_chooses_a_file | the file chooser is cancelled at once
+-macos | test_app_gets_the_value_of_a_script[True] | true comes as the number 1
+-macos | test_app_gets_the_error_of_a_script | the app learns that there was an exception, not what it says

@@ -1,0 +1,77 @@
+diff --git a/mobilewebview/include/MobileWebView/mobilewebviewbackend.h b/mobilewebview/include/MobileWebView/mobilewebviewbackend.h
+index 9d9b823..e4c85ae 100644
+--- a/mobilewebview/include/MobileWebView/mobilewebviewbackend.h
++++ b/mobilewebview/include/MobileWebView/mobilewebviewbackend.h
+@@ -138,6 +138,7 @@ public:
+     void setLoadProgress(int progress);
+     void setFavicon(const QString &favicon);
+     void emitNewWindowRequested(const QUrl &url, bool userInitiated);
++    void reportRenderProcessGone();
+     void receivePageMessage(const QString &message, const QString &origin, bool isMainFrame);
+ 
+     // Platform → common download bridge (Qt thread)
+@@ -283,9 +284,9 @@ signals:
+     /// load, loadHtml, loadFileUrl, reload or show/hide change; navigations
+     /// inside the page do not count, since a revived page's own loads would
+     /// then rearm the revive and reload in a loop under memory pressure.
+-    /// On Windows \a crashed is always true and \a willRevive false; the view
+-    /// stays, unless the whole engine ended. Never emitted on iOS/macOS, where
+-    /// the darwin backend does not handle a WebContent process termination yet.
++    /// On Windows and macOS \a crashed is always true and \a willRevive false;
++    /// the view stays, unless the whole engine of Windows ended. Never emitted on
++    /// iOS, where WebKit loads the page again by itself.
+     void renderProcessGone(bool crashed, bool willRevive);
+ 
+     void clearHttpCacheCompleted();
+diff --git a/mobilewebview/src/common/mobilewebviewbackend.cpp b/mobilewebview/src/common/mobilewebviewbackend.cpp
+index 3f0d22c..5e943fe 100644
+--- a/mobilewebview/src/common/mobilewebviewbackend.cpp
++++ b/mobilewebview/src/common/mobilewebviewbackend.cpp
+@@ -999,6 +999,13 @@ void MobileWebViewBackend::setShowsHtml(bool shows)
+     d->m_hasLastHtml = shows;
+ }
+ 
++void MobileWebViewBackend::reportRenderProcessGone()
++{
++    Q_D(MobileWebViewBackend);
++    d->setLoaded(false);
++    d->notifyRenderProcessGone(true, false);
++}
++
+ MobileWebViewDownload *MobileWebViewBackend::beginDownload(const QUrl &url,
+                                                           const QString &suggestedFileName,
+                                                           const QString &mimeType,
+diff --git a/mobilewebview/src/darwin/navigationdelegate.mm b/mobilewebview/src/darwin/navigationdelegate.mm
+index 1a8706c..d044f76 100644
+--- a/mobilewebview/src/darwin/navigationdelegate.mm
++++ b/mobilewebview/src/darwin/navigationdelegate.mm
+@@ -261,6 +261,17 @@ - (void)webView:(WKWebView *)webView didFailProvisionalNavigation:(WKNavigation
+     [self tellEnd:webView];
+ }
+ 
++#ifndef Q_OS_IOS
++// iOS ends the process of a page in the background as a matter of course, and WebKit brings the page
++// back there as long as nobody listens.
++- (void)webViewWebContentProcessDidTerminate:(WKWebView *)webView
++{
++    self.pageLoaded = NO;
++    if (self.owner)
++        self.owner->reportRenderProcessGone();
++}
++#endif
++
+ @end
+ 
+ #endif // Q_OS_MACOS || Q_OS_IOS
+diff --git a/test-app/e2e/known_gaps.txt b/test-app/e2e/known_gaps.txt
+index 3f33b10..f659c86 100644
+--- a/test-app/e2e/known_gaps.txt
++++ b/test-app/e2e/known_gaps.txt
+@@ -3,7 +3,6 @@
+ # reason starts with "sometimes".
+ #
+ # platform | scenario | reason
+-macos | test_view_goes_on_after_its_page_has_crashed | the app does not hear of it
+ macos | test_person_answers_a_question_of_the_page[alert-closed] | alert() shows nothing
+ macos | test_person_answers_a_question_of_the_page[confirm-true] | confirm() answers false and asks nobody
+ macos | test_person_answers_a_question_of_the_page[prompt-me] | prompt() answers null and asks nobody

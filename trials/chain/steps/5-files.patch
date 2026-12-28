@@ -1,0 +1,570 @@
+diff --git a/mobilewebview/CMakeLists.txt b/mobilewebview/CMakeLists.txt
+index ea51e1d..6db070a 100644
+--- a/mobilewebview/CMakeLists.txt
++++ b/mobilewebview/CMakeLists.txt
+@@ -101,6 +101,8 @@ set(MOBILEWEBVIEW_DARWIN_SOURCES
+     src/darwin/downloaddelegate.mm
+     src/darwin/dataclearops.h
+     src/darwin/dataclearops.mm
++    src/darwin/filegrants.h
++    src/darwin/filegrants.mm
+     src/darwin/snapshotcapture.h
+     src/darwin/snapshotcapture.mm
+     src/darwin/userscripts.h
+diff --git a/mobilewebview/src/darwin/filegrants.h b/mobilewebview/src/darwin/filegrants.h
+new file mode 100644
+index 0000000..6b49160
+--- /dev/null
++++ b/mobilewebview/src/darwin/filegrants.h
+@@ -0,0 +1,19 @@
++#pragma once
++
++#import <WebKit/WebKit.h>
++
++/// The Read Grants of a view (ADR 0007): each file keeps the one it was opened under. WebKit itself opens
++/// the whole folder of a file to its page, also when the grant is for the file alone.
++@interface FileGrants : NSObject
++
++/// Has to come before the load. Calls back on the main thread, with NO when WebKit cannot hold the page
++/// to a grant for its file alone.
++- (void)grant:(NSURL *)file access:(NSURL *)access then:(void (^)(BOOL ready))then;
++
++/// Whether the view may go there. A link leads to files under the grant of its page.
++- (BOOL)allow:(WKNavigationAction *)navigation in:(WKWebView *)webView;
++
++/// The page of this answer comes next.
++- (void)expect:(NSURLResponse *)answer in:(WKWebView *)webView;
++
++@end
+diff --git a/mobilewebview/src/darwin/filegrants.mm b/mobilewebview/src/darwin/filegrants.mm
+new file mode 100644
+index 0000000..5d558e0
+--- /dev/null
++++ b/mobilewebview/src/darwin/filegrants.mm
+@@ -0,0 +1,114 @@
++#include "filegrants.h"
++
++#include "../common/readgrant.h"
++
++#include <QDebug>
++
++namespace {
++
++// Lets a page load no file but its own document.
++NSString *const kOwnFileOnly = @R"([
++    {"trigger": {"url-filter": "^file:",
++                 "resource-type": ["image", "style-sheet", "script", "font", "raw", "svg-document", "media",
++                                   "popup", "ping", "fetch", "websocket", "other"]},
++     "action": {"type": "block"}},
++    {"trigger": {"url-filter": "^file:", "resource-type": ["document"], "load-context": ["child-frame"]},
++     "action": {"type": "block"}}
++])";
++
++// Made once per process (main thread only).
++WKContentRuleList *s_ownFileOnly = nil;
++
++bool isOneFile(NSURL *access)
++{
++    BOOL folder = NO;
++    return access && !([NSFileManager.defaultManager fileExistsAtPath:access.path isDirectory:&folder] && folder);
++}
++
++void setOwnFileOnly(WKWebView *webView, bool on)
++{
++    WKUserContentController *content = webView.configuration.userContentController;
++    if (!s_ownFileOnly)
++        return;
++    if (on)
++        [content addContentRuleList:s_ownFileOnly];
++    else
++        [content removeContentRuleList:s_ownFileOnly];
++}
++
++} // namespace
++
++@interface FileGrants ()
++/// The grant of each file, by the path of the file.
++@property (nonatomic, retain) NSMutableDictionary<NSString *, NSURL *> *grants;
++@end
++
++@implementation FileGrants
++
++- (instancetype)init
++{
++    if (self = [super init])
++        self.grants = [NSMutableDictionary dictionary];
++    return self;
++}
++
++- (void)dealloc
++{
++    self.grants = nil;
++    [super dealloc];
++}
++
++- (void)grant:(NSURL *)file access:(NSURL *)access then:(void (^)(BOOL ready))then
++{
++    if (!isOneFile(access) || s_ownFileOnly) {
++        self.grants[file.path] = access;
++        then(YES);
++        return;
++    }
++    [WKContentRuleListStore.defaultStore
++        compileContentRuleListForIdentifier:@"MobileWebView-own-file-only"
++                     encodedContentRuleList:kOwnFileOnly
++                          completionHandler:^(WKContentRuleList *rules, NSError *error) {
++        if (rules && !s_ownFileOnly)
++            s_ownFileOnly = [rules retain];
++        if (s_ownFileOnly)
++            self.grants[file.path] = access;
++        else
++            qWarning() << "MobileWebViewBackend: no rules for a page of one file:" << error.localizedDescription;
++        then(s_ownFileOnly != nil);
++    }];
++}
++
++- (BOOL)allow:(WKNavigationAction *)navigation in:(WKWebView *)webView
++{
++    NSURL *file = navigation.request.URL;
++    if (!file.fileURL || !navigation.targetFrame.mainFrame)
++        return YES;
++
++    NSURL *access = self.grants[file.path];
++    if (!access) {
++        NSURL *page = navigation.sourceFrame.request.URL;
++        access = page.fileURL ? self.grants[page.path] : nil;
++        if (!access || !ReadGrant::covers(QString::fromNSString(access.absoluteString),
++                                          QString::fromNSString(file.absoluteString)))
++            return NO;
++        self.grants[file.path] = access;
++    }
++    // Not taken back here: the page on show may still stay.
++    if (isOneFile(access))
++        setOwnFileOnly(webView, true);
++    return YES;
++}
++
++- (void)expect:(NSURLResponse *)answer in:(WKWebView *)webView
++{
++    NSURL *file = answer.URL;
++    if (!file.fileURL)
++        return;
++    // The page that WebKit makes for a sound, a film or a PDF loads the file once more.
++    NSString *type = answer.MIMEType;
++    const bool twice = [type hasPrefix:@"audio/"] || [type hasPrefix:@"video/"] || [type isEqualToString:@"application/pdf"];
++    setOwnFileOnly(webView, isOneFile(self.grants[file.path]) && !twice);
++}
++
++@end
+diff --git a/mobilewebview/src/darwin/mobilewebviewbackend_darwin.mm b/mobilewebview/src/darwin/mobilewebviewbackend_darwin.mm
+index b61c2fd..5341878 100644
+--- a/mobilewebview/src/darwin/mobilewebviewbackend_darwin.mm
++++ b/mobilewebview/src/darwin/mobilewebviewbackend_darwin.mm
+@@ -7,6 +7,7 @@
+ #include "origin_utils.h"
+ #include "navigationdelegate.h"
+ #include "downloaddelegate.h"
++#include "filegrants.h"
+ #include "dataclearops.h"
+ #include "snapshotcapture.h"
+ #include "userscripts.h"
+@@ -283,6 +284,7 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+     void onDefaultHttpUserAgentFetched(const QString &userAgent);
+     bool deferLoadForDefaultUserAgent();
+     void loadLastContent();
++    void refuseLoad(quint64 navigation);
+     bool reloadText();
+ 
+     WKWebView *m_webView = nullptr;
+@@ -435,6 +437,7 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+         m_downloadDelegate = nullptr;
+         m_uiDelegate = nullptr;
+ 
++        ++*m_navigations;
+         runOnMainThread(^{
+             [webView stopLoading];
+             [webView removeFromSuperview];
+@@ -487,6 +490,7 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+ 
+     m_navigationDelegate = [[NavigationDelegate alloc] init];
+     m_navigationDelegate.owner = q_ptr;
++    m_navigationDelegate.fileGrants = [[[FileGrants alloc] init] autorelease];
+     if (@available(macOS 11.3, iOS 14.5, *)) {
+         m_downloadDelegate = [[DownloadDelegate alloc] init];
+         m_downloadDelegate.owner = q_ptr;
+@@ -554,9 +558,13 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+     if (deferLoadForDefaultUserAgent())
+         return;
+ 
+-    ++*m_navigations;
++    const quint64 navigation = ++*m_navigations;
+     m_textFileUrl.clear();
+     WKWebView *webView = m_webView;
++    if (url.isLocalFile()) {
++        refuseLoad(navigation);
++        return;
++    }
+     NavigationDelegate *delegate = m_navigationDelegate;
+     NSURL *nsUrl = url.toNSURL();
+     delegate.hostUrl = url;
+@@ -567,6 +575,26 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+     });
+ }
+ 
++// Only loadFileUrl() opens a file. Here WebKit on macOS would give the page every file there is,
++// and on iOS it would drop the load without a word.
++void DarwinWebViewPrivate::refuseLoad(quint64 navigation)
++{
++    WKWebView *webView = m_webView;
++    runOnMainThread(^{
++        [webView stopLoading];
++    });
++    QMetaObject::invokeMethod(q_ptr, [this, webView, navigation]() {
++        // At any signal the host may ask for something else.
++        const auto isLast = [&]() { return webView == m_webView && navigation == m_navigations->load(); };
++        if (isLast())
++            [m_navigationDelegate tellStart];
++        if (isLast())
++            loadOpenedNothing();
++        if (isLast())
++            [m_navigationDelegate tellEnd:webView];
++    }, Qt::QueuedConnection);
++}
++
+ namespace {
+ 
+ // WebKit reads a .txt file without a charset as Latin-1. Valid UTF-8 text up
+@@ -621,26 +649,34 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+     m_textReadAccessUrl = text ? readAccessDirText : QString();
+     NavigationDelegate *delegate = m_navigationDelegate;
+     delegate.hostUrl = fileUrl;
+-    if (!text) {
+-        runOnMainThread(^{
+-            delegate.hostNavigation = [webView loadFileURL:nsFileUrl
+-                                   allowingReadAccessToURL:nsReadAccessUrl];
+-        });
+-        return;
+-    }
+-
+-    // Reading and checking up to 16 MB stays off the main thread.
+     std::shared_ptr<std::atomic<quint64>> navigations = m_navigations;
+-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+-        NSData *data = utf8TextData(nsFileUrl);
+-        dispatch_async(dispatch_get_main_queue(), ^{
++    runOnMainThread(^{
++        [delegate.fileGrants grant:nsFileUrl access:nsReadAccessUrl then:^(BOOL ready) {
++            // The view may have gone on since, or away.
+             if (navigations->load() != navigation)
+                 return;
+-            delegate.hostNavigation = data
+-                ? [webView loadData:data MIMEType:@"text/plain" characterEncodingName:@"UTF-8"
+-                            baseURL:nsFileUrl]
+-                : [webView loadFileURL:nsFileUrl allowingReadAccessToURL:nsReadAccessUrl];
+-        });
++            if (!ready) {
++                refuseLoad(navigation);
++                return;
++            }
++            if (!text) {
++                delegate.hostNavigation = [webView loadFileURL:nsFileUrl
++                                       allowingReadAccessToURL:nsReadAccessUrl];
++                return;
++            }
++            // Reading and checking up to 16 MB stays off the main thread.
++            dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
++                NSData *data = utf8TextData(nsFileUrl);
++                dispatch_async(dispatch_get_main_queue(), ^{
++                    if (navigations->load() != navigation)
++                        return;
++                    delegate.hostNavigation = data
++                        ? [webView loadData:data MIMEType:@"text/plain" characterEncodingName:@"UTF-8"
++                                    baseURL:nsFileUrl]
++                        : [webView loadFileURL:nsFileUrl allowingReadAccessToURL:nsReadAccessUrl];
++                });
++            });
++        }];
+     });
+ }
+ 
+diff --git a/mobilewebview/src/darwin/navigationdelegate.h b/mobilewebview/src/darwin/navigationdelegate.h
+index d6b725a..bc51a30 100644
+--- a/mobilewebview/src/darwin/navigationdelegate.h
++++ b/mobilewebview/src/darwin/navigationdelegate.h
+@@ -6,10 +6,12 @@
+ 
+ class MobileWebViewBackend;
+ @class DownloadDelegate;
++@class FileGrants;
+ 
+ @interface NavigationDelegate : NSObject <WKNavigationDelegate>
+ @property (nonatomic, assign) MobileWebViewBackend *owner;
+ @property (nonatomic, assign) DownloadDelegate *downloadDelegate;
++@property (nonatomic, retain) FileGrants *fileGrants;
+ /// The last load that the host has asked for by an address.
+ @property (nonatomic, retain) WKNavigation *hostNavigation;
+ @property (nonatomic, assign) QUrl hostUrl;
+diff --git a/mobilewebview/src/darwin/navigationdelegate.mm b/mobilewebview/src/darwin/navigationdelegate.mm
+index e45b7af..2dd7d5d 100644
+--- a/mobilewebview/src/darwin/navigationdelegate.mm
++++ b/mobilewebview/src/darwin/navigationdelegate.mm
+@@ -5,6 +5,7 @@
+ #include "navigationdelegate.h"
+ #include "downloaddelegate.h"
+ #include "dispatch_utils.h"
++#include "filegrants.h"
+ #include "../common/pagescripts.h"
+ 
+ #import <dispatch/dispatch.h>
+@@ -52,6 +53,7 @@ @implementation NavigationDelegate
+ - (void)dealloc
+ {
+     self.hostNavigation = nil;
++    self.fileGrants = nil;
+     [super dealloc];
+ }
+ 
+@@ -59,6 +61,10 @@ - (void)webView:(WKWebView *)webView
+     decidePolicyForNavigationAction:(WKNavigationAction *)navigationAction
+                     decisionHandler:(void (^)(WKNavigationActionPolicy))decisionHandler
+ {
++    if (self.fileGrants && ![self.fileGrants allow:navigationAction in:webView]) {
++        decisionHandler(WKNavigationActionPolicyCancel);
++        return;
++    }
+     if (@available(macOS 11.3, iOS 14.5, *)) {
+         if (navigationAction.shouldPerformDownload) {
+             NSURL *url = navigationAction.request.URL;
+@@ -98,6 +104,7 @@ - (void)webView:(WKWebView *)webView
+         // Only main-frame responses become downloads. Subframe / subresource
+         // responses must keep loading (or the WebView can fault).
+         if (navigationResponse.forMainFrame) {
++            [self.fileGrants expect:navigationResponse.response in:webView];
+             BOOL attachment = NO;
+             if ([navigationResponse.response isKindOfClass:[NSHTTPURLResponse class]]) {
+                 NSHTTPURLResponse *http = (NSHTTPURLResponse *)navigationResponse.response;
+diff --git a/mobilewebview/tests/engine_skips.txt b/mobilewebview/tests/engine_skips.txt
+index c6cc67a..a7f1247 100644
+--- a/mobilewebview/tests/engine_skips.txt
++++ b/mobilewebview/tests/engine_skips.txt
+@@ -4,8 +4,8 @@
+ #
+ # platform | test | reason
+ macos | NavigationTest::clearHistoryLeavesOnlyTheCurrentPage | clearHistory() loads about:blank and the page again, which adds two entries instead
+-macos | LocalFilesTest::fileGrantHidesTheSiblings | a grant for one file opens the files beside it as well
+-macos | LocalFilesTest::plainUrlOpensNoFile | loadUrl() shows a local file without a grant
+ macos | ViewTest::htmlTakesThePlaceOfThePageAtItsAddress | loadHtml() with the address of a part of the page on show changes nothing
+ macos | ViewTest::reloadShowsTheHtmlAgain | the page of loadHtml() is gone after a reload, which asks the server for its address
+ macos | NavigationTest::pageGoesOnLoadingAfterADownload | a link that becomes a download stops the load of its page
++windows | LocalFilesTest::backLeadsToTheFileBefore | the way back to a file is checked against the grant of the file loaded last
++windows | LocalFilesTest::soundOpensWithAGrantForItself | a sound opened as a page counts as a failed load
+diff --git a/mobilewebview/tests/tst_local_files.cpp b/mobilewebview/tests/tst_local_files.cpp
+index 5e87ea8..6c261d1 100644
+--- a/mobilewebview/tests/tst_local_files.cpp
++++ b/mobilewebview/tests/tst_local_files.cpp
+@@ -12,8 +12,14 @@ class LocalFilesTest : public EngineTest
+     Q_OBJECT
+ 
+ private slots:
++    void directoryGrantOpensTheSiblings_data();
+     void directoryGrantOpensTheSiblings();
++    void fileGrantHidesTheSiblings_data();
+     void fileGrantHidesTheSiblings();
++    void fileGrantLetsNoLinkOut();
++    void backLeadsToTheFileBefore();
++    void newViewShowsTheSameFile();
++    void soundOpensWithAGrantForItself();
+     void linkOutOfTheGrantIsNotFollowed();
+     void plainUrlOpensNoFile();
+     void fileNameMayHoldAnything();
+@@ -46,39 +52,168 @@ QString shownText(MobileWebViewBackend &backend)
+     return runJs(backend, QStringLiteral("document.body.innerText.trim()"));
+ }
+ 
+-// Says "read" when the script beside it could be read.
+-QUrl writePageWithSibling(const QTemporaryDir &dir)
++// A second of silence.
++QByteArray sound()
+ {
+-    writeFile(dir, QStringLiteral("site/sibling.js"), "document.body.innerText = 'read'");
+-    return writeFile(dir, QStringLiteral("site/page.html"),
+-                     "<body>not read<script src='sibling.js'></script></body>");
++    const QByteArray samples(8000, '\x80');
++    QByteArray file;
++    QDataStream out(&file, QIODevice::WriteOnly);
++    out.setByteOrder(QDataStream::LittleEndian);
++    out.writeRawData("RIFF", 4);
++    out << quint32(36 + samples.size());
++    out.writeRawData("WAVEfmt ", 8);
++    out << quint32(16) << quint16(1) << quint16(1) << quint32(8000) << quint32(8000) << quint16(1) << quint16(8);
++    out.writeRawData("data", 4);
++    out << quint32(samples.size());
++    return file + samples;
++}
++
++// Files a page may load from beside it. The page says "read" when it could.
++void addSiblings()
++{
++    QTest::addColumn<QByteArray>("page");
++    QTest::addColumn<QByteArray>("sibling");
++    const QByteArray read = "document.body.innerText = \"read\"";
++    QTest::newRow("script") << QByteArray("<script src='sibling.js'></script>") << read;
++    QTest::newRow("style") << QByteArray("<link rel='stylesheet' href='sibling.css' onload='" + read + "'>")
++                           << QByteArray("body { color: red }");
++    QTest::newRow("picture") << QByteArray("<img src='sibling.svg' onload='" + read + "'>")
++                             << QByteArray("<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'/>");
++    QTest::newRow("sound") << QByteArray("<audio src='sibling.wav' onloadedmetadata='" + read + "'></audio>") << sound();
++    QTest::newRow("frame") << QByteArray("<script>onmessage = () => { " + read + " }</script><iframe src='sibling.html'></iframe>")
++                           << QByteArray("<script>parent.postMessage('here', '*')</script>");
++}
++
++QUrl writePageWithSibling(const QTemporaryDir &dir, const QByteArray &page, const QByteArray &sibling)
++{
++    static const QRegularExpression nameOfSibling(QStringLiteral("sibling\\.\\w+"));
++    const QString name = nameOfSibling.match(QString::fromUtf8(page)).captured();
++    writeFile(dir, QStringLiteral("site/") + name, sibling);
++    return writeFile(dir, QStringLiteral("site/page.html"), "<body>not read" + page + "</body>");
+ }
+ 
+ } // namespace
+ 
++void LocalFilesTest::directoryGrantOpensTheSiblings_data()
++{
++    addSiblings();
++}
++
+ void LocalFilesTest::directoryGrantOpensTheSiblings()
+ {
++    QFETCH(QByteArray, page);
++    QFETCH(QByteArray, sibling);
+     QTemporaryDir dir(folderTemplate());
+-    const QUrl page = writePageWithSibling(dir);
++    const QUrl url = writePageWithSibling(dir, page, sibling);
+     QQuickWindow window;
+     MobileWebViewBackend backend;
+     attachToWindow(backend, window);
+ 
+-    QVERIFY(load(backend, [&]() { backend.loadFileUrl(page); }));
+-    QCOMPARE(shownText(backend), QStringLiteral("read"));
+-    QCOMPARE(backend.url(), page);
++    QVERIFY(load(backend, [&]() { backend.loadFileUrl(url); }));
++    QTRY_COMPARE(shownText(backend), QStringLiteral("read"));
++    QCOMPARE(backend.url(), url);
++}
++
++void LocalFilesTest::fileGrantHidesTheSiblings_data()
++{
++    addSiblings();
+ }
+ 
+ void LocalFilesTest::fileGrantHidesTheSiblings()
+ {
++    QFETCH(QByteArray, page);
++    QFETCH(QByteArray, sibling);
+     QTemporaryDir dir(folderTemplate());
+-    const QUrl page = writePageWithSibling(dir);
++    const QUrl url = writePageWithSibling(dir, page, sibling);
+     QQuickWindow window;
+     MobileWebViewBackend backend;
+     attachToWindow(backend, window);
+ 
++    QVERIFY(load(backend, [&]() { backend.loadFileUrl(url, url); }));
++    QTest::qWait(500);
++    QCOMPARE(shownText(backend), QStringLiteral("not read"));
++}
++
++void LocalFilesTest::fileGrantLetsNoLinkOut()
++{
++    QTemporaryDir dir(folderTemplate());
++    writeFile(dir, QStringLiteral("next.html"), "next");
++    const QUrl page = writeFile(dir, QStringLiteral("page.html"), "page");
++    QQuickWindow window;
++    MobileWebViewBackend backend;
++    attachToWindow(backend, window);
+     QVERIFY(load(backend, [&]() { backend.loadFileUrl(page, page); }));
++
++    backend.runJavaScript(QStringLiteral("location.href = 'next.html'"));
++    QTest::qWait(1000);
++    QCOMPARE(shownText(backend), QStringLiteral("page"));
++    QCOMPARE(backend.url(), page);
++    QVERIFY(backend.loaded());
++    QVERIFY(!backend.loading());
++}
++
++void LocalFilesTest::backLeadsToTheFileBefore()
++{
++    const QByteArray page = "<script src='sibling.js'></script>";
++    const QByteArray sibling = "document.body.innerText = 'read'";
++    QTemporaryDir alone(folderTemplate());
++    QTemporaryDir withFolder(folderTemplate());
++    const QUrl first = writePageWithSibling(alone, page, sibling);
++    const QUrl second = writePageWithSibling(withFolder, page, sibling);
++    QQuickWindow window;
++    MobileWebViewBackend backend;
++    attachToWindow(backend, window);
++    QVERIFY(load(backend, [&]() { backend.loadFileUrl(first, first); }));
++    QVERIFY(load(backend, [&]() { backend.loadFileUrl(second); }));
++    QCOMPARE(shownText(backend), QStringLiteral("read"));
++
++    // Each under its own grant.
++    QTRY_VERIFY(backend.canGoBack());
++    QVERIFY(load(backend, [&]() { backend.goBack(); }));
++    QCOMPARE(backend.url(), first);
++    QCOMPARE(shownText(backend), QStringLiteral("not read"));
++    QVERIFY(load(backend, [&]() { backend.reload(); }));
+     QCOMPARE(shownText(backend), QStringLiteral("not read"));
++    QTRY_VERIFY(backend.canGoForward());
++    QVERIFY(load(backend, [&]() { backend.goForward(); }));
++    QCOMPARE(backend.url(), second);
++    QVERIFY(load(backend, [&]() { backend.reload(); }));
++    QCOMPARE(shownText(backend), QStringLiteral("read"));
++}
++
++void LocalFilesTest::newViewShowsTheSameFile()
++{
++    QTemporaryDir dir(folderTemplate());
++    const QUrl file = writePageWithSibling(dir, "<script src='sibling.js'></script>", "document.body.innerText = 'read'");
++    QQuickWindow window;
++    MobileWebViewBackend backend;
++    attachToWindow(backend, window);
++    PageServer server;
++    // Its address changes until the file is there.
++    server.setPage("/", "<script>let n = 0; setInterval(() => history.replaceState(null, '', '/?' + ++n), 1)</script>");
++    QVERIFY(loadUrl(backend, server.url("/")));
++    QVERIFY(load(backend, [&]() { backend.loadFileUrl(file, file); }));
++    QTRY_VERIFY(backend.canGoBack());
++
++    backend.setOffTheRecord(true);
++    QTRY_VERIFY(!backend.canGoBack());
++    QTRY_COMPARE_WITH_TIMEOUT(shownText(backend), QStringLiteral("not read"), kTimeoutMs);
++    QCOMPARE(backend.url(), file);
++}
++
++void LocalFilesTest::soundOpensWithAGrantForItself()
++{
++    QTemporaryDir dir(folderTemplate());
++    const QUrl file = writeFile(dir, QStringLiteral("sound.wav"), sound());
++    QQuickWindow window;
++    MobileWebViewBackend backend;
++    attachToWindow(backend, window);
++
++    QSignalSpy downloads(&backend, &MobileWebViewBackend::downloadRequested);
++    QVERIFY(load(backend, [&]() { backend.loadFileUrl(file, file); }));
++    QTRY_COMPARE(runJs(backend, QStringLiteral("Math.round(document.querySelector('video, audio').duration)")),
++                 QStringLiteral("1"));
++    QCOMPARE(downloads.count(), 0);
+ }
+ 
+ void LocalFilesTest::linkOutOfTheGrantIsNotFollowed()
+diff --git a/test-app/e2e/known_gaps.txt b/test-app/e2e/known_gaps.txt
+index 996fdf4..415d77b 100644
+--- a/test-app/e2e/known_gaps.txt
++++ b/test-app/e2e/known_gaps.txt
+@@ -4,8 +4,6 @@
+ #
+ # platform | scenario | reason
+ macos | test_cleared_history_has_only_the_page_on_show | clearHistory() loads about:blank and the page again, which adds two entries instead
+-macos | test_page_granted_alone_reads_nothing_beside_it | a grant for one file opens the files beside it as well
+-macos | test_file_does_not_open_by_its_address | loadUrl() shows a local file without a grant
+ macos | test_view_goes_on_after_its_page_has_crashed | the app does not hear of it
+ macos | test_person_answers_a_question_of_the_page[alert-closed] | alert() shows nothing
+ macos | test_person_answers_a_question_of_the_page[confirm-true] | confirm() answers false and asks nobody

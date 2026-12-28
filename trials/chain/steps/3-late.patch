@@ -1,0 +1,64 @@
+diff --git a/mobilewebview/src/darwin/mobilewebviewbackend_darwin.mm b/mobilewebview/src/darwin/mobilewebviewbackend_darwin.mm
+index be8f2d0..a970f8f 100644
+--- a/mobilewebview/src/darwin/mobilewebviewbackend_darwin.mm
++++ b/mobilewebview/src/darwin/mobilewebviewbackend_darwin.mm
+@@ -817,7 +817,12 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+         return;
+     }
+ 
++    // The answer may come when the view is gone, or while it goes.
++    QPointer<MobileWebViewBackend> guard(q_ptr);
+     m_userScriptsManager->evaluateJavaScript(script, ^(id result, NSError *error) {
++        MobileWebViewBackend *backend = guard;
++        if (!backend)
++            return;
+         QVariant qResult;
+         QString qError;
+ 
+@@ -850,7 +855,9 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+             }
+         }
+ 
+-        emit q_ptr->javaScriptResult(qResult, qError);
++        QMetaObject::invokeMethod(backend, [backend, qResult, qError]() {
++            emit backend->javaScriptResult(qResult, qError);
++        }, Qt::QueuedConnection);
+     });
+ }
+ 
+diff --git a/mobilewebview/tests/tst_view.cpp b/mobilewebview/tests/tst_view.cpp
+index 9de6691..04e69cd 100644
+--- a/mobilewebview/tests/tst_view.cpp
++++ b/mobilewebview/tests/tst_view.cpp
+@@ -18,6 +18,7 @@ private slots:
+     void booleanResultIsABoolean();
+     void scriptThatFailsGivesTheError_data();
+     void scriptThatFailsGivesTheError();
++    void viewMayGoBeforeItsScriptAnswers();
+     void scriptActsForTheUser();
+     void loadedPageHasSeenNoClick();
+     void pageFillsTheItem();
+@@ -166,6 +167,23 @@ void ViewTest::scriptThatFailsGivesTheError()
+     QVERIFY2(error.contains(said), qPrintable(error));
+ }
+ 
++void ViewTest::viewMayGoBeforeItsScriptAnswers()
++{
++    QQuickWindow window;
++    auto backend = std::make_unique<MobileWebViewBackend>();
++    attachToWindow(*backend, window);
++    PageServer server;
++    server.setPage("/", "page");
++    QVERIFY(loadUrl(*backend, server.url("/")));
++
++    int answers = 0;
++    connect(backend.get(), &MobileWebViewBackend::javaScriptResult, this, [&]() { ++answers; });
++    backend->runJavaScript(QStringLiteral("const end = Date.now() + 300; while (Date.now() < end); 1"));
++    backend.reset();
++    QTest::qWait(1000);
++    QCOMPARE(answers, 0);
++}
++
+ void ViewTest::scriptActsForTheUser()
+ {
+     QQuickWindow window;

@@ -1,0 +1,605 @@
+diff --git a/mobilewebview/include/MobileWebView/mobilewebviewbackend.h b/mobilewebview/include/MobileWebView/mobilewebviewbackend.h
+index 5195323..dd0e042 100644
+--- a/mobilewebview/include/MobileWebView/mobilewebviewbackend.h
++++ b/mobilewebview/include/MobileWebView/mobilewebviewbackend.h
+@@ -126,6 +126,7 @@ public:
+ 
+     // Internal methods (used by private implementation and platform delegates)
+     void updateUrlState(const QUrl &url);
++    void keepUrlOfLoad(const QUrl &url);
+     void updateAllowedOrigins(const QStringList &origins);
+     void setLoadingState(bool loading);
+     void setLoadedState(bool loaded);
+diff --git a/mobilewebview/src/common/mobilewebviewbackend.cpp b/mobilewebview/src/common/mobilewebviewbackend.cpp
+index c27dc5d..9253198 100644
+--- a/mobilewebview/src/common/mobilewebviewbackend.cpp
++++ b/mobilewebview/src/common/mobilewebviewbackend.cpp
+@@ -345,6 +345,11 @@ void MobileWebViewBackendPrivate::updateUrlState(const QUrl &url)
+ {
+     m_pageUrl = url;
+     m_shownUrl = url;
++    followUrl(url);
++}
++
++void MobileWebViewBackendPrivate::followUrl(const QUrl &url)
++{
+     allowOnlyOriginOf(url);
+     if (m_url == url) {
+         return;
+@@ -926,6 +931,13 @@ void MobileWebViewBackend::updateUrlState(const QUrl &url)
+     d->updateUrlState(url);
+ }
+ 
++// The load of the host goes on, whatever the page on show has done meanwhile.
++void MobileWebViewBackend::keepUrlOfLoad(const QUrl &url)
++{
++    Q_D(MobileWebViewBackend);
++    d->followUrl(url);
++}
++
+ void MobileWebViewBackend::updateAllowedOrigins(const QStringList &origins)
+ {
+     Q_D(MobileWebViewBackend);
+diff --git a/mobilewebview/src/common/mobilewebviewbackend_p.h b/mobilewebview/src/common/mobilewebviewbackend_p.h
+index 4cbdeee..95e51d1 100644
+--- a/mobilewebview/src/common/mobilewebviewbackend_p.h
++++ b/mobilewebview/src/common/mobilewebviewbackend_p.h
+@@ -334,6 +334,7 @@ public:
+     void setLoadProgress(int progress);
+     void setFavicon(const QString &favicon);
+     void updateUrlState(const QUrl &url);
++    void followUrl(const QUrl &url);
+     // The host's last load has opened no page: the view still shows what it did.
+     void loadOpenedNothing();
+     bool runScriptOf(const QUrl &url);
+diff --git a/mobilewebview/src/darwin/mobilewebviewbackend_darwin.mm b/mobilewebview/src/darwin/mobilewebviewbackend_darwin.mm
+index a970f8f..b61c2fd 100644
+--- a/mobilewebview/src/darwin/mobilewebviewbackend_darwin.mm
++++ b/mobilewebview/src/darwin/mobilewebviewbackend_darwin.mm
+@@ -82,6 +82,15 @@ int currentHistoryIndex(WKWebView *webView)
+     return static_cast<int>(webView.backForwardList.backList.count);
+ }
+ 
++void tellHistory(MobileWebViewBackend *backend, WKWebView *webView)
++{
++    const QVariantList historyItems = toHistoryItems(webView);
++    const int historyIndex = currentHistoryIndex(webView);
++    QMetaObject::invokeMethod(backend, [backend, historyItems, historyIndex]() {
++        backend->setHistoryState(historyItems, historyIndex);
++    }, Qt::QueuedConnection);
++}
++
+ // Native points per Qt logical pixel; differs from 1 under QT_SCALE_FACTOR.
+ qreal nativePointsPerQtPixel(QQuickWindow *win, void *hostView)
+ {
+@@ -165,11 +174,16 @@ - (void)observeValueForKeyPath:(NSString *)keyPath
+         return;
+     }
+ 
+-    if ([keyPath isEqualToString:@"loading"]) {
++    if ([keyPath isEqualToString:@"loading"] || [keyPath isEqualToString:@"URL"]) {
+         // WebKit names the load while there is one, and the page on show once there is none.
+         // Not queued: the host may ask for another page meanwhile.
+-        if (!webView.loading && webView.URL) {
+-            backend->updateUrlState(QUrl::fromNSURL(webView.URL));
++        if (!webView.loading) {
++            NavigationDelegate *delegate = (NavigationDelegate *)webView.navigationDelegate;
++            [delegate loadingStopped:webView];
++            // A page without a title may have changed nothing else that is observed here.
++            tellHistory(backend, webView);
++            if (webView.URL)
++                backend->updateUrlState(QUrl::fromNSURL(webView.URL));
+         }
+         return;
+     }
+@@ -401,6 +415,7 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+             @try { [webView removeObserver:observer forKeyPath:@"canGoForward"]; } @catch (NSException *) {}
+             @try { [webView removeObserver:observer forKeyPath:@"estimatedProgress"]; } @catch (NSException *) {}
+             @try { [webView removeObserver:observer forKeyPath:@"loading"]; } @catch (NSException *) {}
++            @try { [webView removeObserver:observer forKeyPath:@"URL"]; } @catch (NSException *) {}
+             [observer release];
+         });
+         m_stateObserver = nullptr;
+@@ -505,6 +520,10 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+                 forKeyPath:@"loading"
+                    options:NSKeyValueObservingOptionNew
+                    context:nil];
++    [m_webView addObserver:m_stateObserver
++                forKeyPath:@"URL"
++                   options:NSKeyValueObservingOptionNew
++                   context:nil];
+ 
+     m_userScriptsManager = new UserScriptsManager(m_webView, q_ptr);
+ 
+@@ -538,11 +557,13 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+     ++*m_navigations;
+     m_textFileUrl.clear();
+     WKWebView *webView = m_webView;
++    NavigationDelegate *delegate = m_navigationDelegate;
+     NSURL *nsUrl = url.toNSURL();
++    delegate.hostUrl = url;
+ 
+     runOnMainThread(^{
+         NSURLRequest *request = [NSURLRequest requestWithURL:nsUrl];
+-        [webView loadRequest:request];
++        delegate.hostNavigation = [webView loadRequest:request];
+     });
+ }
+ 
+@@ -598,9 +619,12 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+     const bool text = [nsFileUrl.pathExtension caseInsensitiveCompare:@"txt"] == NSOrderedSame;
+     m_textFileUrl = text ? fileUrlText : QString();
+     m_textReadAccessUrl = text ? readAccessDirText : QString();
++    NavigationDelegate *delegate = m_navigationDelegate;
++    delegate.hostUrl = fileUrl;
+     if (!text) {
+         runOnMainThread(^{
+-            [webView loadFileURL:nsFileUrl allowingReadAccessToURL:nsReadAccessUrl];
++            delegate.hostNavigation = [webView loadFileURL:nsFileUrl
++                                   allowingReadAccessToURL:nsReadAccessUrl];
+         });
+         return;
+     }
+@@ -612,12 +636,10 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+         dispatch_async(dispatch_get_main_queue(), ^{
+             if (navigations->load() != navigation)
+                 return;
+-            if (data) {
+-                [webView loadData:data MIMEType:@"text/plain" characterEncodingName:@"UTF-8"
+-                          baseURL:nsFileUrl];
+-            } else {
+-                [webView loadFileURL:nsFileUrl allowingReadAccessToURL:nsReadAccessUrl];
+-            }
++            delegate.hostNavigation = data
++                ? [webView loadData:data MIMEType:@"text/plain" characterEncodingName:@"UTF-8"
++                            baseURL:nsFileUrl]
++                : [webView loadFileURL:nsFileUrl allowingReadAccessToURL:nsReadAccessUrl];
+         });
+     });
+ }
+diff --git a/mobilewebview/src/darwin/navigationdelegate.h b/mobilewebview/src/darwin/navigationdelegate.h
+index f1652bd..d6b725a 100644
+--- a/mobilewebview/src/darwin/navigationdelegate.h
++++ b/mobilewebview/src/darwin/navigationdelegate.h
+@@ -1,5 +1,7 @@
+ #pragma once
+ 
++#include <QUrl>
++
+ #import <WebKit/WebKit.h>
+ 
+ class MobileWebViewBackend;
+@@ -8,10 +10,17 @@ class MobileWebViewBackend;
+ @interface NavigationDelegate : NSObject <WKNavigationDelegate>
+ @property (nonatomic, assign) MobileWebViewBackend *owner;
+ @property (nonatomic, assign) DownloadDelegate *downloadDelegate;
++/// The last load that the host has asked for by an address.
++@property (nonatomic, retain) WKNavigation *hostNavigation;
++@property (nonatomic, assign) QUrl hostUrl;
+ 
++- (void)tellStart;
++/// Tells how the last load has ended, unless another one is under way already.
++- (void)tellEnd:(WKWebView *)webView;
++/// WebKit loads nothing any more. It may say so nowhere else, when it has dropped a load.
++- (void)loadingStopped:(WKWebView *)webView;
+ #ifdef Q_OS_IOS
+ /// Gives the page on show the zoom factor of the owner. Every new page gets it by itself.
+ - (void)zoomPage:(WKWebView *)webView;
+ #endif
+ @end
+-
+diff --git a/mobilewebview/src/darwin/navigationdelegate.mm b/mobilewebview/src/darwin/navigationdelegate.mm
+index 4b71335..e45b7af 100644
+--- a/mobilewebview/src/darwin/navigationdelegate.mm
++++ b/mobilewebview/src/darwin/navigationdelegate.mm
+@@ -9,14 +9,52 @@
+ 
+ #import <dispatch/dispatch.h>
+ 
+-#ifdef Q_OS_IOS
++namespace {
++
++// A download, an answer without content, stop() or another load instead: the page on show stays, and
++// nothing went wrong.
++bool opensNothing(NSError *error)
++{
++    constexpr NSInteger kInterruptedByPolicy = 102;
++    return ([error.domain isEqualToString:NSURLErrorDomain] && error.code == NSURLErrorCancelled)
++        || ([error.domain isEqualToString:@"WebKitErrorDomain"] && error.code == kInterruptedByPolicy);
++}
++
++// "No Content" and "Reset Content": the page on show stays. Older systems open an empty one.
++bool hasNoPage(NSURLResponse *answer)
++{
++    if (![answer isKindOfClass:[NSHTTPURLResponse class]])
++        return false;
++    const NSInteger status = ((NSHTTPURLResponse *)answer).statusCode;
++    return status == 204 || status == 205;
++}
++
++// WebKit plays a sound or a film in a page of its own, and ends the load with this.
++bool isPlayed(NSError *error)
++{
++    constexpr NSInteger kPlugInHandledLoad = 204;
++    return [error.domain isEqualToString:@"WebKitErrorDomain"] && error.code == kPlugInHandledLoad;
++}
++
++} // namespace
++
+ @interface NavigationDelegate ()
++/// The page on show has loaded to its end.
++@property (nonatomic, assign) BOOL pageLoaded;
++@property (nonatomic, assign) BOOL lastLoadFailed;
++#ifdef Q_OS_IOS
+ @property (nonatomic, assign) BOOL hasZoomed;
+-@end
+ #endif
++@end
+ 
+ @implementation NavigationDelegate
+ 
++- (void)dealloc
++{
++    self.hostNavigation = nil;
++    [super dealloc];
++}
++
+ - (void)webView:(WKWebView *)webView
+     decidePolicyForNavigationAction:(WKNavigationAction *)navigationAction
+                     decisionHandler:(void (^)(WKNavigationActionPolicy))decisionHandler
+@@ -51,6 +89,10 @@ - (void)webView:(WKWebView *)webView
+         decisionHandler(WKNavigationResponsePolicyCancel);
+         return;
+     }
++    if (hasNoPage(navigationResponse.response)) {
++        decisionHandler(WKNavigationResponsePolicyCancel);
++        return;
++    }
+ 
+     if (@available(macOS 11.3, iOS 14.5, *)) {
+         // Only main-frame responses become downloads. Subframe / subresource
+@@ -92,18 +134,73 @@ - (void)webView:(WKWebView *)webView
+     [self.downloadDelegate attachDownload:download];
+ }
+ 
++- (void)tellStart
++{
++    // At any signal the host may close the view or change its store.
++    [[self retain] autorelease];
++    self.lastLoadFailed = NO;
++    if (self.owner)
++        self.owner->setLoadingState(true);
++    if (self.owner)
++        self.owner->setLoadedState(false);
++    if (self.owner)
++        self.owner->setLoadProgress(0);
++    if (self.owner)
++        self.owner->setFavicon(QString());
++}
++
++- (void)tellEnd:(WKWebView *)webView
++{
++    // At any signal the host may also go on to another page.
++    [[self retain] autorelease];
++    [[webView retain] autorelease];
++    const auto hasEnded = [self, webView]() { return self.owner && !webView.loading; };
++    const bool loaded = self.pageLoaded && !self.lastLoadFailed;
++    if (hasEnded())
++        self.owner->setLoadingState(false);
++    if (hasEnded())
++        self.owner->setLoadedState(loaded);
++    if (hasEnded())
++        self.owner->setLoadProgress(loaded ? 100 : 0);
++    if (hasEnded() && loaded)
++        [self findIcon:webView];
++}
++
++- (void)loadingStopped:(WKWebView *)webView
++{
++    dispatch_async(dispatch_get_main_queue(), ^{
++        if (self.owner && self.owner->loading())
++            [self tellEnd:webView];
++    });
++}
++
++- (void)findIcon:(WKWebView *)webView
++{
++    NSURL *currentURL = webView.URL;
++    [webView evaluateJavaScript:pageIconScript().toNSString()
++              completionHandler:^(id result, NSError *error) {
++        if (error || ![result isKindOfClass:[NSString class]])
++            return;
++        QString icon = QString::fromNSString((NSString *)result);
++        // Fall back to /favicon.ico if no <link> tag found
++        if (icon.isEmpty() && currentURL) {
++            NSURL *base = [NSURL URLWithString:@"/favicon.ico" relativeToURL:currentURL];
++            icon = QString::fromNSString(base.absoluteString ?: @"");
++        }
++        MobileWebViewBackend *backend = self.owner;
++        if (backend && !icon.isEmpty()) {
++            QMetaObject::invokeMethod(backend, [backend, icon]() { backend->setFavicon(icon); },
++                                      Qt::QueuedConnection);
++        }
++    }];
++}
++
+ - (void)webView:(WKWebView *)webView didStartProvisionalNavigation:(WKNavigation *)navigation {
+-    if (self.owner) {
+-        runOnMainThread(^{
+-            MobileWebViewBackend *backend = self.owner;
+-            if (backend) {
+-                backend->setLoadingState(true);
+-                backend->setLoadedState(false);
+-                backend->setLoadProgress(0);
+-                backend->setFavicon(QString());
+-            }
+-        });
+-    }
++    [[self retain] autorelease];
++    // Before this WebKit forgets the load for a moment when the page on show makes a step.
++    if (self.owner && navigation && navigation == self.hostNavigation)
++        self.owner->keepUrlOfLoad(self.hostUrl);
++    [self tellStart];
+ }
+ 
+ #ifdef Q_OS_IOS
+@@ -128,82 +225,30 @@ - (void)zoomPage:(WKWebView *)webView
+ #endif
+ 
+ - (void)webView:(WKWebView *)webView didCommitNavigation:(WKNavigation *)navigation {
++    self.pageLoaded = NO;
+ #ifdef Q_OS_IOS
+     [self zoomPage:webView];
+ #endif
+     // The scripts of the new page run and send messages after this, long before the page finishes.
+-    if (self.owner) {
+-        runOnMainThread(^{
+-            MobileWebViewBackend *backend = self.owner;
+-            NSURL *currentURL = webView.URL;
+-            if (backend && currentURL) {
+-                backend->updateUrlState(QUrl::fromNSURL(currentURL));
+-            }
+-        });
+-    }
++    if (self.owner && webView.URL)
++        self.owner->updateUrlState(QUrl::fromNSURL(webView.URL));
+ }
+ 
+ - (void)webView:(WKWebView *)webView didFinishNavigation:(WKNavigation *)navigation {
+-    if (self.owner) {
+-        WKWebView *wv = webView;
+-        runOnMainThread(^{
+-            MobileWebViewBackend *backend = self.owner;
+-            if (backend) {
+-                backend->setLoadingState(false);
+-                backend->setLoadedState(true);
+-                backend->setLoadProgress(100);
+-                NSURL *currentURL = wv.URL;
+-                // Fetch favicon URL via JavaScript
+-                [wv evaluateJavaScript:pageIconScript().toNSString()
+-                     completionHandler:^(id result, NSError *error) {
+-                    if (!error && [result isKindOfClass:[NSString class]]) {
+-                        NSString *faviconUrl = (NSString *)result;
+-                        QString qFaviconUrl = QString::fromNSString(faviconUrl);
+-                        // Fall back to /favicon.ico if no <link> tag found
+-                        if (qFaviconUrl.isEmpty() && currentURL) {
+-                            NSURL *base = [NSURL URLWithString:@"/favicon.ico" relativeToURL:currentURL];
+-                            qFaviconUrl = QString::fromNSString(base.absoluteString ?: @"");
+-                        }
+-                        MobileWebViewBackend *b = self.owner;
+-                        if (b && !qFaviconUrl.isEmpty()) {
+-                            QMetaObject::invokeMethod(b, [b, qFaviconUrl]() {
+-                                b->setFavicon(qFaviconUrl);
+-                            }, Qt::QueuedConnection);
+-                        }
+-                    }
+-                }];
+-            }
+-        });
+-    }
++    self.pageLoaded = YES;
++    [self tellEnd:webView];
+ }
+ 
+ - (void)webView:(WKWebView *)webView didFailNavigation:(WKNavigation *)navigation withError:(NSError *)error {
+-    if (self.owner) {
+-        runOnMainThread(^{
+-            MobileWebViewBackend *backend = self.owner;
+-            if (backend) {
+-                backend->setLoadingState(false);
+-                backend->setLoadedState(false);
+-                backend->setLoadProgress(0);
+-            }
+-        });
+-    }
++    self.pageLoaded = isPlayed(error);
++    [self tellEnd:webView];
+ }
+ 
+ - (void)webView:(WKWebView *)webView didFailProvisionalNavigation:(WKNavigation *)navigation withError:(NSError *)error {
+-    if (self.owner) {
+-        runOnMainThread(^{
+-            MobileWebViewBackend *backend = self.owner;
+-            if (backend) {
+-                backend->setLoadingState(false);
+-                backend->setLoadedState(false);
+-                backend->setLoadProgress(0);
+-            }
+-        });
+-    }
++    self.lastLoadFailed = !opensNothing(error);
++    [self tellEnd:webView];
+ }
+ 
+ @end
+ 
+ #endif // Q_OS_MACOS || Q_OS_IOS
+-
+diff --git a/mobilewebview/tests/engine_skips.txt b/mobilewebview/tests/engine_skips.txt
+index f32a06e..c6cc67a 100644
+--- a/mobilewebview/tests/engine_skips.txt
++++ b/mobilewebview/tests/engine_skips.txt
+@@ -3,12 +3,9 @@
+ # says the engine cannot do.
+ #
+ # platform | test | reason
+-macos | NavigationTest::urlFollowsPushState | url changes only when a load ends, so history.pushState() goes unnoticed
+ macos | NavigationTest::clearHistoryLeavesOnlyTheCurrentPage | clearHistory() loads about:blank and the page again, which adds two entries instead
+ macos | LocalFilesTest::fileGrantHidesTheSiblings | a grant for one file opens the files beside it as well
+ macos | LocalFilesTest::plainUrlOpensNoFile | loadUrl() shows a local file without a grant
+ macos | ViewTest::htmlTakesThePlaceOfThePageAtItsAddress | loadHtml() with the address of a part of the page on show changes nothing
+ macos | ViewTest::reloadShowsTheHtmlAgain | the page of loadHtml() is gone after a reload, which asks the server for its address
+-macos | NavigationTest::navigationWithoutAPageKeepsTheLastOne | after a navigation that ends without a page, like a download, loaded is false though the last page is on show
+-macos | StorageProfilesE2ETest::storeMayChangeWhenALoadEnds | the page of the view that is gone still reports its end
+ macos | NavigationTest::pageGoesOnLoadingAfterADownload | a link that becomes a download stops the load of its page
+diff --git a/mobilewebview/tests/tst_navigation.cpp b/mobilewebview/tests/tst_navigation.cpp
+index bf9f277..4b1ba70 100644
+--- a/mobilewebview/tests/tst_navigation.cpp
++++ b/mobilewebview/tests/tst_navigation.cpp
+@@ -32,6 +32,7 @@ private slots:
+     void navigationWithoutAPageKeepsTheLastOne_data();
+     void navigationWithoutAPageKeepsTheLastOne();
+     void pageGoesOnLoadingAfterADownload();
++    void loadThatMakesWayForTheNextIsNoEnd();
+     void stepWithinALoadingPageLetsItLoad();
+     void stepsOfTheOldPageDoNotEndALoad_data();
+     void stepsOfTheOldPageDoNotEndALoad();
+@@ -45,6 +46,7 @@ private slots:
+     void faviconIsTheOneThePageNames();
+     void faviconFallsBackToTheSiteIcon();
+     void backAndForwardFollowTheHistory();
++    void historyHasThePageOnShow();
+     void clearHistoryLeavesOnlyTheCurrentPage();
+     void zoomFactorScalesThePage();
+     void zoomFactorStaysForTheNextPage();
+@@ -140,7 +142,7 @@ void NavigationTest::navigationWithoutAPageKeepsTheLastOne()
+     MobileWebViewBackend backend;
+     attachToWindow(backend, window);
+     PageServer server;
+-    server.setPage("/", "<title>First</title>");
++    server.setPage("/", "<title>First</title><link rel='icon' href='/icon.png'>");
+     server.setPage("/empty", QByteArray(), QByteArray(), "204 No Content");
+     server.setPage("/file", "content", "Content-Disposition: attachment\r\n");
+     server.hold("/late");
+@@ -159,6 +161,7 @@ void NavigationTest::navigationWithoutAPageKeepsTheLastOne()
+         QCOMPARE(backend.url(), server.url("/"));
+         QCOMPARE(backend.title(), QStringLiteral("First"));
+         QVERIFY(backend.loaded());
++        QTRY_COMPARE(backend.favicon(), server.url("/icon.png").toString());
+     }
+ }
+ 
+@@ -186,6 +189,23 @@ void NavigationTest::pageGoesOnLoadingAfterADownload()
+     QCOMPARE(backend.title(), QStringLiteral("First"));
+ }
+ 
++void NavigationTest::loadThatMakesWayForTheNextIsNoEnd()
++{
++    QQuickWindow window;
++    MobileWebViewBackend backend;
++    attachToWindow(backend, window);
++    PageServer server;
++    server.hold("/late");
++    server.setPage("/next", "<title>Next</title>");
++    QSignalSpy loadingSpy(&backend, &MobileWebViewBackend::loadingChanged);
++
++    backend.loadUrl(server.url("/late"));
++    QTRY_COMPARE_WITH_TIMEOUT(server.requestCount("/late"), 1, kTimeoutMs);
++    QVERIFY(loadUrl(backend, server.url("/next")));
++    QCOMPARE(loadingSpy.count(), 2);
++    QCOMPARE(backend.title(), QStringLiteral("Next"));
++}
++
+ void NavigationTest::stepWithinALoadingPageLetsItLoad()
+ {
+     QQuickWindow window;
+@@ -391,6 +411,19 @@ void NavigationTest::backAndForwardFollowTheHistory()
+     QTRY_COMPARE(backend.currentHistoryIndex(), 0);
+ }
+ 
++void NavigationTest::historyHasThePageOnShow()
++{
++    QQuickWindow window;
++    MobileWebViewBackend backend;
++    attachToWindow(backend, window);
++    PageServer server;
++    server.setPage("/", "a page without a title");
++    QVERIFY(loadUrl(backend, server.url("/")));
++
++    QTRY_COMPARE(historyUrls(backend), QStringList(server.url("/").toString()));
++    QCOMPARE(backend.currentHistoryIndex(), 0);
++}
++
+ void NavigationTest::clearHistoryLeavesOnlyTheCurrentPage()
+ {
+     QQuickWindow window;
+diff --git a/mobilewebview/tests/tst_navigation_delegate.mm b/mobilewebview/tests/tst_navigation_delegate.mm
+index 5a48450..0dc0d5c 100644
+--- a/mobilewebview/tests/tst_navigation_delegate.mm
++++ b/mobilewebview/tests/tst_navigation_delegate.mm
+@@ -6,12 +6,29 @@
+ 
+ #import <WebKit/WebKit.h>
+ 
++@interface Answer : WKNavigationResponse
++@property (nonatomic, retain) NSURLResponse *answer;
++@end
++
++@implementation Answer
++- (NSURLResponse *)response { return self.answer; }
++- (BOOL)isForMainFrame { return YES; }
++- (BOOL)canShowMIMEType { return YES; }
++- (void)dealloc
++{
++    self.answer = nil;
++    [super dealloc];
++}
++@end
++
+ class NavigationDelegateTest : public QObject
+ {
+     Q_OBJECT
+ 
+ private slots:
+     void navigationDelegateUpdatesStates();
++    void answerWithoutAPageOpensNothing_data();
++    void answerWithoutAPageOpensNothing();
+     void extractOriginFromFrameInfoHandlesNull();
+ };
+ 
+@@ -43,6 +60,35 @@
+     [delegate release];
+ }
+ 
++void NavigationDelegateTest::answerWithoutAPageOpensNothing_data()
++{
++    QTest::addColumn<int>("status");
++    QTest::addColumn<bool>("opens");
++    QTest::newRow("OK") << 200 << true;
++    QTest::newRow("No Content") << 204 << false;
++    QTest::newRow("Reset Content") << 205 << false;
++    QTest::newRow("Not Found") << 404 << true;
++}
++
++void NavigationDelegateTest::answerWithoutAPageOpensNothing()
++{
++    QFETCH(int, status);
++    QFETCH(bool, opens);
++    NavigationDelegate *delegate = [[[NavigationDelegate alloc] init] autorelease];
++    WKWebView *webView = [[[WKWebView alloc] initWithFrame:CGRectZero] autorelease];
++    Answer *answer = [[[Answer alloc] init] autorelease];
++    answer.answer = [[[NSHTTPURLResponse alloc] initWithURL:[NSURL URLWithString:@"https://example.com/"]
++                                                 statusCode:status
++                                                HTTPVersion:nil
++                                               headerFields:nil] autorelease];
++
++    __block WKNavigationResponsePolicy policy = WKNavigationResponsePolicyDownload;
++    [delegate webView:webView decidePolicyForNavigationResponse:answer
++                                                decisionHandler:^(WKNavigationResponsePolicy decided) { policy = decided; }];
++    QCOMPARE(policy == WKNavigationResponsePolicyAllow, opens);
++    QCOMPARE(policy == WKNavigationResponsePolicyCancel, !opens);
++}
++
+ void NavigationDelegateTest::extractOriginFromFrameInfoHandlesNull()
+ {
+     NSString *origin = extractOriginFromFrameInfo(nil);

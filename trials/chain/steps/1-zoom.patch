@@ -1,0 +1,182 @@
+diff --git a/mobilewebview/src/darwin/mobilewebviewbackend_darwin.mm b/mobilewebview/src/darwin/mobilewebviewbackend_darwin.mm
+index eb015ea..00ea7f9 100644
+--- a/mobilewebview/src/darwin/mobilewebviewbackend_darwin.mm
++++ b/mobilewebview/src/darwin/mobilewebviewbackend_darwin.mm
+@@ -521,6 +521,7 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+ 
+     // Apply before any load that setupNativeViewImpl may kick off on first create.
+     setHttpUserAgentImpl(m_httpUserAgent);
++    setZoomFactorImpl(m_zoomFactor);
+ 
+     return true;
+ }
+@@ -996,12 +997,17 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+     }
+ 
+     WKWebView *webView = m_webView;
++#ifdef Q_OS_IOS
++    Q_UNUSED(factor);
++    NavigationDelegate *delegate = m_navigationDelegate;
+     runOnMainThread(^{
+-        NSString *js = [NSString stringWithFormat:
+-            @"document.documentElement.style.zoom = '%f'",
+-            static_cast<double>(factor)];
+-        [webView evaluateJavaScript:js completionHandler:nil];
++        [delegate zoomPage:webView];
+     });
++#else
++    runOnMainThread(^{
++        webView.pageZoom = factor;
++    });
++#endif
+ }
+ 
+ void DarwinWebViewPrivate::setHttpUserAgentImpl(const QString &userAgent)
+diff --git a/mobilewebview/src/darwin/navigationdelegate.h b/mobilewebview/src/darwin/navigationdelegate.h
+index 64fb566..f1652bd 100644
+--- a/mobilewebview/src/darwin/navigationdelegate.h
++++ b/mobilewebview/src/darwin/navigationdelegate.h
+@@ -8,5 +8,10 @@ class MobileWebViewBackend;
+ @interface NavigationDelegate : NSObject <WKNavigationDelegate>
+ @property (nonatomic, assign) MobileWebViewBackend *owner;
+ @property (nonatomic, assign) DownloadDelegate *downloadDelegate;
++
++#ifdef Q_OS_IOS
++/// Gives the page on show the zoom factor of the owner. Every new page gets it by itself.
++- (void)zoomPage:(WKWebView *)webView;
++#endif
+ @end
+ 
+diff --git a/mobilewebview/src/darwin/navigationdelegate.mm b/mobilewebview/src/darwin/navigationdelegate.mm
+index 9051d19..4b71335 100644
+--- a/mobilewebview/src/darwin/navigationdelegate.mm
++++ b/mobilewebview/src/darwin/navigationdelegate.mm
+@@ -9,6 +9,12 @@
+ 
+ #import <dispatch/dispatch.h>
+ 
++#ifdef Q_OS_IOS
++@interface NavigationDelegate ()
++@property (nonatomic, assign) BOOL hasZoomed;
++@end
++#endif
++
+ @implementation NavigationDelegate
+ 
+ - (void)webView:(WKWebView *)webView
+@@ -100,7 +106,31 @@ - (void)webView:(WKWebView *)webView didStartProvisionalNavigation:(WKNavigation
+     }
+ }
+ 
++#ifdef Q_OS_IOS
++// With pageZoom a page gets wider than the screen here, and its text is not wrapped anew.
++- (void)zoomPage:(WKWebView *)webView
++{
++    const qreal factor = self.owner ? self.owner->zoomFactor() : 1;
++    if (factor == 1 && !self.hasZoomed)
++        return;
++    self.hasZoomed = YES;
++    // A page that has just come may have no element yet.
++    NSString *script = [NSString stringWithFormat:@"(zoom => {"
++        "const set = () => document.documentElement && (document.documentElement.style.zoom = zoom, true);"
++        "if (!set())"
++        "    new MutationObserver((_, observer) => set() && observer.disconnect()).observe(document, {childList: true});"
++        "})(%f)", factor];
++    [webView evaluateJavaScript:script
++                        inFrame:nil
++                 inContentWorld:WKContentWorld.defaultClientWorld
++              completionHandler:nil];
++}
++#endif
++
+ - (void)webView:(WKWebView *)webView didCommitNavigation:(WKNavigation *)navigation {
++#ifdef Q_OS_IOS
++    [self zoomPage:webView];
++#endif
+     // The scripts of the new page run and send messages after this, long before the page finishes.
+     if (self.owner) {
+         runOnMainThread(^{
+diff --git a/mobilewebview/tests/engine_skips.txt b/mobilewebview/tests/engine_skips.txt
+index af192e0..697ebe2 100644
+--- a/mobilewebview/tests/engine_skips.txt
++++ b/mobilewebview/tests/engine_skips.txt
+@@ -5,7 +5,6 @@
+ # platform | test | reason
+ macos | NavigationTest::urlFollowsPushState | url changes only when a load ends, so history.pushState() goes unnoticed
+ macos | NavigationTest::clearHistoryLeavesOnlyTheCurrentPage | clearHistory() loads about:blank and the page again, which adds two entries instead
+-macos | NavigationTest::zoomFactorStaysForTheNextPage | the zoom is a style of the current page and goes with it
+ macos | LocalFilesTest::fileGrantHidesTheSiblings | a grant for one file opens the files beside it as well
+ macos | LocalFilesTest::plainUrlOpensNoFile | loadUrl() shows a local file without a grant
+ macos | ViewTest::booleanResultIsABoolean | true comes as the number 1
+diff --git a/mobilewebview/tests/tst_navigation.cpp b/mobilewebview/tests/tst_navigation.cpp
+index f72192c..bf9f277 100644
+--- a/mobilewebview/tests/tst_navigation.cpp
++++ b/mobilewebview/tests/tst_navigation.cpp
+@@ -48,6 +48,8 @@ private slots:
+     void clearHistoryLeavesOnlyTheCurrentPage();
+     void zoomFactorScalesThePage();
+     void zoomFactorStaysForTheNextPage();
++    void zoomFactorReachesThePageBefore();
++    void zoomFactorMayComeBeforeTheView();
+     void newWindowIsLeftToTheHost();
+ };
+ 
+@@ -442,6 +444,45 @@ void NavigationTest::zoomFactorStaysForTheNextPage()
+     QTRY_COMPARE(pageWidth(backend), width / 2);
+ }
+ 
++void NavigationTest::zoomFactorReachesThePageBefore()
++{
++    QQuickWindow window;
++    MobileWebViewBackend backend;
++    attachToWindow(backend, window);
++    PageServer server;
++    for (const QByteArray &path : {QByteArray("/1"), QByteArray("/2")})
++        server.setPage(path, "<!doctype html><body style='margin: 0'>hello</body>");
++    QVERIFY(loadUrl(backend, server.url("/1")));
++    const int width = pageWidth(backend);
++    backend.setZoomFactor(2);
++    QTRY_COMPARE(pageWidth(backend), width / 2);
++    QVERIFY(loadUrl(backend, server.url("/2")));
++    backend.setZoomFactor(1);
++
++    // It may come back just as it was left.
++    QTRY_VERIFY(backend.canGoBack());
++    QVERIFY(load(backend, [&backend]() { backend.goBack(); }));
++    QCOMPARE(backend.url(), server.url("/1"));
++    QTRY_COMPARE(pageWidth(backend), width);
++}
++
++void NavigationTest::zoomFactorMayComeBeforeTheView()
++{
++    PageServer server;
++    server.setPage("/", "<!doctype html><body style='margin: 0'>hello</body>");
++    const auto widthAt = [&server](qreal zoomFactor) {
++        QQuickWindow window;
++        MobileWebViewBackend backend;
++        backend.setZoomFactor(zoomFactor);
++        attachToWindow(backend, window);
++        return loadUrl(backend, server.url("/")) ? pageWidth(backend) : 0;
++    };
++
++    const int width = widthAt(1);
++    QVERIFY(width > 0);
++    QCOMPARE(widthAt(2), width / 2);
++}
++
+ void NavigationTest::newWindowIsLeftToTheHost()
+ {
+     QQuickWindow window;
+diff --git a/test-app/e2e/known_gaps.txt b/test-app/e2e/known_gaps.txt
+index 201e7a5..89b7442 100644
+--- a/test-app/e2e/known_gaps.txt
++++ b/test-app/e2e/known_gaps.txt
+@@ -3,8 +3,6 @@
+ # reason starts with "sometimes".
+ #
+ # platform | scenario | reason
+-macos | test_zoom_stays_after_a_reload | the zoom is a style of the current page and goes with it
+-macos | test_zoom_stays_on_the_next_page | the zoom is a style of the current page and goes with it
+ macos | test_cleared_history_has_only_the_page_on_show | clearHistory() loads about:blank and the page again, which adds two entries instead
+ macos | test_page_granted_alone_reads_nothing_beside_it | a grant for one file opens the files beside it as well
+ macos | test_file_does_not_open_by_its_address | loadUrl() shows a local file without a grant

@@ -1,0 +1,925 @@
+diff --git a/mobilewebview/CMakeLists.txt b/mobilewebview/CMakeLists.txt
+index 6db070a..de1746d 100644
+--- a/mobilewebview/CMakeLists.txt
++++ b/mobilewebview/CMakeLists.txt
+@@ -105,6 +105,8 @@ set(MOBILEWEBVIEW_DARWIN_SOURCES
+     src/darwin/filegrants.mm
+     src/darwin/snapshotcapture.h
+     src/darwin/snapshotcapture.mm
++    src/darwin/uidelegate.h
++    src/darwin/uidelegate.mm
+     src/darwin/userscripts.h
+     src/darwin/userscripts.mm
+     src/darwin/origin_utils.h
+diff --git a/mobilewebview/src/darwin/mobilewebviewbackend_darwin.mm b/mobilewebview/src/darwin/mobilewebviewbackend_darwin.mm
+index 40071ea..4f97634 100644
+--- a/mobilewebview/src/darwin/mobilewebviewbackend_darwin.mm
++++ b/mobilewebview/src/darwin/mobilewebviewbackend_darwin.mm
+@@ -8,6 +8,7 @@
+ #include "navigationdelegate.h"
+ #include "downloaddelegate.h"
+ #include "filegrants.h"
++#include "uidelegate.h"
+ #include "dataclearops.h"
+ #include "snapshotcapture.h"
+ #include "userscripts.h"
+@@ -195,34 +196,6 @@ - (void)observeValueForKeyPath:(NSString *)keyPath
+ 
+ @end
+ 
+-@interface WebViewUiDelegate : NSObject <WKUIDelegate>
+-@property (nonatomic, assign) MobileWebViewBackend *owner;
+-@end
+-
+-@implementation WebViewUiDelegate
+-
+-- (WKWebView *)webView:(WKWebView *)webView
+-createWebViewWithConfiguration:(WKWebViewConfiguration *)configuration
+- forNavigationAction:(WKNavigationAction *)navigationAction
+-      windowFeatures:(WKWindowFeatures *)windowFeatures
+-{
+-    Q_UNUSED(webView)
+-    Q_UNUSED(configuration)
+-    Q_UNUSED(windowFeatures)
+-
+-    MobileWebViewBackend *backend = self.owner;
+-    NSURL *requestedUrl = navigationAction.request.URL;
+-    if (backend && requestedUrl) {
+-        const bool userInitiated = navigationAction.navigationType == WKNavigationTypeLinkActivated;
+-        backend->emitNewWindowRequested(QUrl::fromNSURL(requestedUrl), userInitiated);
+-    }
+-
+-    // Returning nil blocks native popup creation. QML handles opening in a new tab.
+-    return nil;
+-}
+-
+-@end
+-
+ // =============================================================================
+ // DarwinWebViewPrivate - Darwin-specific implementation
+ // =============================================================================
+@@ -285,6 +258,7 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+     void onDefaultHttpUserAgentFetched(const QString &userAgent);
+     bool deferLoadForDefaultUserAgent();
+     void loadLastContent();
++    quint64 leavePage();
+     void refuseLoad(quint64 navigation);
+     bool reloadHandedOver();
+     WKWebsiteDataStore *dataStore() const;
+@@ -292,7 +266,7 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+     WKWebView *m_webView = nullptr;
+     NavigationDelegate *m_navigationDelegate = nullptr;
+     DownloadDelegate *m_downloadDelegate = nullptr;
+-    WebViewUiDelegate *m_uiDelegate = nullptr;
++    UiDelegate *m_uiDelegate = nullptr;
+     WebViewStateObserver *m_stateObserver = nullptr;
+     UserScriptsManager *m_userScriptsManager = nullptr;
+     void *m_hostView = nullptr;
+@@ -435,7 +409,7 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+     if (m_webView) {
+         WKWebView *webView = m_webView;
+         NavigationDelegate *delegate = m_navigationDelegate;
+-        WebViewUiDelegate *uiDelegate = m_uiDelegate;
++        UiDelegate *uiDelegate = m_uiDelegate;
+ 
+         m_webView = nullptr;
+         m_navigationDelegate = nullptr;
+@@ -447,6 +421,7 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+             [webView removeFromSuperview];
+             webView.navigationDelegate = nil;
+             webView.UIDelegate = nil;
++            [uiDelegate cancelQuestions];
+             [webView release];
+             [delegate release];
+             [downloadDelegate release];
+@@ -503,7 +478,7 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+     }
+     m_webView.navigationDelegate = m_navigationDelegate;
+ 
+-    m_uiDelegate = [[WebViewUiDelegate alloc] init];
++    m_uiDelegate = [[UiDelegate alloc] init];
+     m_uiDelegate.owner = q_ptr;
+     m_webView.UIDelegate = m_uiDelegate;
+ 
+@@ -565,7 +540,7 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+     if (deferLoadForDefaultUserAgent())
+         return;
+ 
+-    const quint64 navigation = ++*m_navigations;
++    const quint64 navigation = leavePage();
+     m_textFileUrl.clear();
+     WKWebView *webView = m_webView;
+     if (url.isLocalFile()) {
+@@ -582,6 +557,16 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+     });
+ }
+ 
++// Also ends what waits for the page on show: a text being read, a question to the person.
++quint64 DarwinWebViewPrivate::leavePage()
++{
++    UiDelegate *uiDelegate = m_uiDelegate;
++    runOnMainThread(^{
++        [uiDelegate cancelQuestions];
++    });
++    return ++*m_navigations;
++}
++
+ // Only loadFileUrl() opens a file. Here WebKit on macOS would give the page every file there is,
+ // and on iOS it would drop the load without a word.
+ void DarwinWebViewPrivate::refuseLoad(quint64 navigation)
+@@ -650,7 +635,7 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+                                  ? readAccessDirUrl.toNSURL()
+                                  : [nsFileUrl URLByDeletingLastPathComponent];
+ 
+-    const quint64 navigation = ++*m_navigations;
++    const quint64 navigation = leavePage();
+     const bool text = [nsFileUrl.pathExtension caseInsensitiveCompare:@"txt"] == NSOrderedSame;
+     m_textFileUrl = text ? fileUrlText : QString();
+     m_textReadAccessUrl = text ? readAccessDirText : QString();
+@@ -714,7 +699,7 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+     if (deferLoadForDefaultUserAgent())
+         return;
+ 
+-    ++*m_navigations;
++    leavePage();
+     m_textFileUrl.clear();
+     WKWebView *webView = m_webView;
+     NavigationDelegate *delegate = m_navigationDelegate;
+@@ -733,7 +718,7 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+         return;
+     }
+ 
+-    ++*m_navigations;
++    leavePage();
+     WKWebView *webView = m_webView;
+     runOnMainThread(^{
+         if (webView.canGoBack) {
+@@ -748,7 +733,7 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+         return;
+     }
+ 
+-    ++*m_navigations;
++    leavePage();
+     WKWebView *webView = m_webView;
+     runOnMainThread(^{
+         if (webView.canGoForward) {
+@@ -763,7 +748,7 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+         return;
+     }
+ 
+-    ++*m_navigations;
++    leavePage();
+     WKWebView *webView = m_webView;
+     runOnMainThread(^{
+         WKBackForwardList *list = webView.backForwardList;
+@@ -848,7 +833,7 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+         return;
+     }
+ 
+-    ++*m_navigations;
++    leavePage();
+     WKWebView *webView = m_webView;
+     runOnMainThread(^{
+         [webView stopLoading];
+@@ -1005,9 +990,12 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+ 
+     const bool shouldBeVisible = shouldShowNativeWebView(visible);
+     WKWebView *webView = m_webView;
++    UiDelegate *uiDelegate = m_uiDelegate;
+ 
+     runOnMainThread(^{
+         [webView setHidden:!shouldBeVisible];
++        if (!shouldBeVisible)
++            [uiDelegate cancelQuestions];
+     });
+ }
+ 
+@@ -1021,7 +1009,9 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+     }
+ 
+     WKWebView *webView = m_webView;
++    UiDelegate *uiDelegate = m_uiDelegate;
+     runOnMainThread(^{
++        [uiDelegate cancelQuestions];
+         [webView setHidden:YES];
+         [webView removeFromSuperview];
+     });
+diff --git a/mobilewebview/src/darwin/navigationdelegate.mm b/mobilewebview/src/darwin/navigationdelegate.mm
+index d044f76..55454da 100644
+--- a/mobilewebview/src/darwin/navigationdelegate.mm
++++ b/mobilewebview/src/darwin/navigationdelegate.mm
+@@ -6,6 +6,7 @@
+ #include "downloaddelegate.h"
+ #include "dispatch_utils.h"
+ #include "filegrants.h"
++#include "uidelegate.h"
+ #include "../common/pagescripts.h"
+ 
+ #import <dispatch/dispatch.h>
+@@ -241,6 +242,7 @@ - (void)webView:(WKWebView *)webView didCommitNavigation:(WKNavigation *)navigat
+     self.showsHtml = navigation && navigation == self.htmlNavigation;
+     if (self.owner)
+         self.owner->setShowsHtml(self.showsHtml);
++    [(UiDelegate *)webView.UIDelegate pageChanged:webView];
+     // The scripts of the new page run and send messages after this, long before the page finishes.
+     if (self.owner && webView.URL)
+         self.owner->updateUrlState(QUrl::fromNSURL(webView.URL));
+diff --git a/mobilewebview/src/darwin/uidelegate.h b/mobilewebview/src/darwin/uidelegate.h
+new file mode 100644
+index 0000000..c80d9a2
+--- /dev/null
++++ b/mobilewebview/src/darwin/uidelegate.h
+@@ -0,0 +1,16 @@
++#pragma once
++
++#import <WebKit/WebKit.h>
++
++class MobileWebViewBackend;
++
++/// New windows of a page and, on macOS, its questions: alert(), confirm(), prompt() and the file chooser.
++/// A question is a sheet over the window. A page that nobody sees is answered at once, as if cancelled.
++@interface UiDelegate : NSObject <WKUIDelegate>
++@property (nonatomic, assign) MobileWebViewBackend *owner;
++
++/// Another page is on show.
++- (void)pageChanged:(WKWebView *)webView;
++/// Answers the questions on the screen as if the person had cancelled them.
++- (void)cancelQuestions;
++@end
+diff --git a/mobilewebview/src/darwin/uidelegate.mm b/mobilewebview/src/darwin/uidelegate.mm
+new file mode 100644
+index 0000000..6af1a4d
+--- /dev/null
++++ b/mobilewebview/src/darwin/uidelegate.mm
+@@ -0,0 +1,211 @@
++#include "MobileWebView/mobilewebviewbackend.h"
++
++#if defined(Q_OS_MACOS) || defined(Q_OS_IOS)
++
++#include "uidelegate.h"
++
++#ifdef Q_OS_MACOS
++
++#include <QCoreApplication>
++
++#import <AppKit/AppKit.h>
++
++namespace {
++
++// In the language of the host, if it has installed the translations of Qt.
++NSString *translated(const char *text)
++{
++    return QCoreApplication::translate("QPlatformTheme", text).toNSString();
++}
++
++// A page may send more text than the screen can hold.
++NSString *shortened(NSString *text)
++{
++    const QString whole = QString::fromNSString(text);
++    const QString start = whole.left(1000).split(QLatin1Char('\n')).mid(0, 15).join(QLatin1Char('\n'));
++    return (start == whole ? whole : start + QChar(0x2026)).toNSString();
++}
++
++NSWindow *windowShowing(WKWebView *webView)
++{
++    NSWindow *window = webView.window;
++    return window.visible && !webView.hiddenOrHasHiddenAncestor ? window : nil;
++}
++
++} // namespace
++
++@interface UiDelegate ()
++/// The questions on the screen: each sheet and the window under it.
++@property (nonatomic, retain) NSMapTable<NSWindow *, NSWindow *> *sheets;
++/// The site on show, how often it has asked, and whether the person wants to hear no more of it.
++@property (nonatomic, copy) NSString *site;
++@property (nonatomic, assign) NSUInteger questions;
++@property (nonatomic, assign) BOOL silenced;
++@end
++
++#endif // Q_OS_MACOS
++
++@implementation UiDelegate
++
++- (WKWebView *)webView:(WKWebView *)webView
++    createWebViewWithConfiguration:(WKWebViewConfiguration *)configuration
++               forNavigationAction:(WKNavigationAction *)navigationAction
++                    windowFeatures:(WKWindowFeatures *)windowFeatures
++{
++    Q_UNUSED(webView)
++    Q_UNUSED(configuration)
++    Q_UNUSED(windowFeatures)
++
++    MobileWebViewBackend *backend = self.owner;
++    NSURL *requestedUrl = navigationAction.request.URL;
++    if (backend && requestedUrl) {
++        const bool userInitiated = navigationAction.navigationType == WKNavigationTypeLinkActivated;
++        backend->emitNewWindowRequested(QUrl::fromNSURL(requestedUrl), userInitiated);
++    }
++
++    // Returning nil blocks native popup creation. QML handles opening in a new tab.
++    return nil;
++}
++
++#ifdef Q_OS_MACOS
++
++- (instancetype)init
++{
++    if (self = [super init])
++        self.sheets = [NSMapTable strongToStrongObjectsMapTable];
++    return self;
++}
++
++- (void)dealloc
++{
++    self.sheets = nil;
++    self.site = nil;
++    [super dealloc];
++}
++
++- (void)pageChanged:(WKWebView *)webView
++{
++    [self cancelQuestions];
++    NSString *site = webView.URL.host ?: @"";
++    if ([site isEqualToString:self.site])
++        return;
++    self.site = site;
++    self.questions = 0;
++    self.silenced = NO;
++}
++
++- (void)cancelQuestions
++{
++    for (NSWindow *sheet in self.sheets.keyEnumerator.allObjects) {
++        if ([sheet isKindOfClass:[NSSavePanel class]])
++            [(NSSavePanel *)sheet cancel:nil];
++        else
++            [[self.sheets objectForKey:sheet] endSheet:sheet returnCode:NSModalResponseCancel];
++    }
++}
++
++- (void)ask:(NSString *)question
++         by:(WKFrameInfo *)frame
++         in:(WKWebView *)webView
++      field:(NSTextField *)field
++  mayCancel:(BOOL)mayCancel
++       then:(void (^)(BOOL agreed))then
++{
++    NSWindow *window = windowShowing(webView);
++    if (!window || self.silenced) {
++        then(NO);
++        return;
++    }
++
++    NSAlert *alert = [[[NSAlert alloc] init] autorelease];
++    // Shows that it is a page that asks, not the app.
++    if (frame.securityOrigin.host.length > 0)
++        alert.messageText = frame.securityOrigin.host;
++    alert.informativeText = shortened(question);
++    [alert addButtonWithTitle:translated("OK")];
++    if (mayCancel)
++        [alert addButtonWithTitle:translated("Cancel")].keyEquivalent = @"\033";
++    alert.showsSuppressionButton = self.questions++ > 0;
++    if (field) {
++        alert.accessoryView = field;
++        [alert layout];
++        alert.window.initialFirstResponder = field;
++    }
++
++    [self.sheets setObject:window forKey:alert.window];
++    [alert beginSheetModalForWindow:window completionHandler:^(NSModalResponse response) {
++        [self.sheets removeObjectForKey:alert.window];
++        if (alert.suppressionButton.state == NSControlStateValueOn)
++            self.silenced = YES;
++        then(response == NSAlertFirstButtonReturn);
++    }];
++}
++
++- (void)webView:(WKWebView *)webView
++    runJavaScriptAlertPanelWithMessage:(NSString *)message
++                      initiatedByFrame:(WKFrameInfo *)frame
++                     completionHandler:(void (^)(void))completionHandler
++{
++    [self ask:message by:frame in:webView field:nil mayCancel:NO then:^(BOOL) { completionHandler(); }];
++}
++
++- (void)webView:(WKWebView *)webView
++    runJavaScriptConfirmPanelWithMessage:(NSString *)message
++                        initiatedByFrame:(WKFrameInfo *)frame
++                       completionHandler:(void (^)(BOOL result))completionHandler
++{
++    [self ask:message by:frame in:webView field:nil mayCancel:YES then:completionHandler];
++}
++
++- (void)webView:(WKWebView *)webView
++    runJavaScriptTextInputPanelWithPrompt:(NSString *)prompt
++                              defaultText:(NSString *)defaultText
++                         initiatedByFrame:(WKFrameInfo *)frame
++                        completionHandler:(void (^)(NSString *result))completionHandler
++{
++    NSTextField *field = [[[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 230, 24)] autorelease];
++    field.stringValue = defaultText ?: @"";
++    [self ask:prompt by:frame in:webView field:field mayCancel:YES then:^(BOOL agreed) {
++        completionHandler(agreed ? field.stringValue : nil);
++    }];
++}
++
++- (void)webView:(WKWebView *)webView
++    runOpenPanelWithParameters:(WKOpenPanelParameters *)parameters
++              initiatedByFrame:(WKFrameInfo *)frame
++             completionHandler:(void (^)(NSArray<NSURL *> *files))completionHandler
++{
++    Q_UNUSED(frame)
++    NSWindow *window = windowShowing(webView);
++    if (!window) {
++        completionHandler(nil);
++        return;
++    }
++
++    NSOpenPanel *panel = [NSOpenPanel openPanel];
++    panel.allowsMultipleSelection = parameters.allowsMultipleSelection;
++    panel.canChooseDirectories = parameters.allowsDirectories;
++    panel.canChooseFiles = !parameters.allowsDirectories;
++    [self.sheets setObject:window forKey:panel];
++    [panel beginSheetModalForWindow:window completionHandler:^(NSModalResponse response) {
++        [self.sheets removeObjectForKey:panel];
++        completionHandler(response == NSModalResponseOK ? panel.URLs : nil);
++    }];
++}
++
++#else
++
++- (void)pageChanged:(WKWebView *)webView
++{
++    Q_UNUSED(webView)
++}
++
++- (void)cancelQuestions
++{
++}
++
++#endif // Q_OS_MACOS
++
++@end
++
++#endif // Q_OS_MACOS || Q_OS_IOS
+diff --git a/mobilewebview/tests/CMakeLists.txt b/mobilewebview/tests/CMakeLists.txt
+index 377d784..07c0028 100644
+--- a/mobilewebview/tests/CMakeLists.txt
++++ b/mobilewebview/tests/CMakeLists.txt
+@@ -284,7 +284,7 @@ if(APPLE)
+         tst_page_on_show
+     )
+     if(NOT IOS)
+-        list(APPEND apple_tests tst_native_geometry)
++        list(APPEND apple_tests tst_native_geometry tst_dialogs)
+     endif()
+     foreach(apple_test IN LISTS apple_tests)
+         add_executable(${apple_test} ${apple_test}.mm)
+@@ -304,6 +304,7 @@ if(APPLE)
+     endforeach()
+     if(NOT IOS)
+         target_link_libraries(tst_native_geometry PRIVATE "-framework AppKit")
++        target_link_libraries(tst_dialogs PRIVATE mobilewebview_enginetest "-framework AppKit")
+     endif()
+ endif()
+ 
+diff --git a/mobilewebview/tests/tst_dialogs.mm b/mobilewebview/tests/tst_dialogs.mm
+new file mode 100644
+index 0000000..c00fe81
+--- /dev/null
++++ b/mobilewebview/tests/tst_dialogs.mm
+@@ -0,0 +1,333 @@
++#include "enginetest.h"
++
++#import <AppKit/AppKit.h>
++
++using namespace EngineTesting;
++
++/// The questions of a page: alert(), confirm(), prompt() and the file chooser.
++class DialogsTest : public EngineTest
++{
++    Q_OBJECT
++
++private slots:
++    void personAnswersThePage_data();
++    void personAnswersThePage();
++    void questionSaysWhoAsksWhat();
++    void longQuestionStaysOnTheScreen();
++    void questionsComeOneAfterAnother();
++    void viewsOfAWindowAskInTurn();
++    void pageThatNobodySeesIsAnsweredAtOnce();
++    void questionEndsWithItsPage_data();
++    void questionEndsWithItsPage();
++    void personMayWantToHearNoMore();
++    void fileChooserAsksForWhatThePageTakes_data();
++    void fileChooserAsksForWhatThePageTakes();
++    void fileChooserEndsWithItsPage_data();
++    void fileChooserEndsWithItsPage();
++};
++
++namespace {
++
++// What ends a question besides the person.
++enum class End { Hide, Leave, Destroy };
++
++void addEnds()
++{
++    QTest::addColumn<End>("end");
++    QTest::newRow("hidden") << End::Hide;
++    QTest::newRow("another page") << End::Leave;
++    QTest::newRow("destroyed") << End::Destroy;
++}
++
++NSWindow *sheetOf(QQuickWindow &window)
++{
++    return reinterpret_cast<NSView *>(window.winId()).window.attachedSheet;
++}
++
++NSArray *partsOf(NSView *view, Class kind)
++{
++    NSMutableArray *parts = [NSMutableArray array];
++    for (NSView *part in view.subviews) {
++        if ([part isKindOfClass:kind])
++            [parts addObject:part];
++        [parts addObjectsFromArray:partsOf(part, kind)];
++    }
++    return parts;
++}
++
++NSButton *buttonOf(NSWindow *sheet, NSString *title)
++{
++    for (NSButton *button in partsOf(sheet.contentView, NSButton.class)) {
++        if ([button.title isEqualToString:title] && !button.hiddenOrHasHiddenAncestor)
++            return button;
++    }
++    return nil;
++}
++
++QStringList textsOf(NSWindow *sheet)
++{
++    QStringList texts;
++    for (NSTextField *field in partsOf(sheet.contentView, NSTextField.class))
++        texts += QString::fromNSString(field.stringValue);
++    return texts;
++}
++
++/// A page on show that can be asked to ask.
++struct AskingView
++{
++    explicit AskingView(QQuickWindow &window)
++        : backend(std::make_unique<MobileWebViewBackend>())
++    {
++        attachToWindow(*backend, window);
++        server.setPage("/", "<input type='file' id='file' oncancel='document.title = \"cancelled\"'>");
++        server.setPage("/next", "next");
++        shown = loadUrl(*backend, server.url("/"));
++        QObject::connect(backend.get(), &MobileWebViewBackend::javaScriptResult, backend.get(),
++                         [this](const QVariant &result) { answers += result.toString(); });
++    }
++
++    void ask(const QString &script) { backend->runJavaScript(QStringLiteral("String(%1)").arg(script)); }
++
++    void end(End end)
++    {
++        if (end == End::Hide)
++            backend->setVisible(false);
++        else if (end == End::Leave)
++            backend->loadUrl(server.url("/next"));
++        else
++            backend.reset();
++    }
++
++    PageServer server;
++    std::unique_ptr<MobileWebViewBackend> backend;
++    bool shown = false;
++    QStringList answers;
++};
++
++} // namespace
++
++void DialogsTest::personAnswersThePage_data()
++{
++    QTest::addColumn<QString>("question");
++    QTest::addColumn<QString>("button");
++    QTest::addColumn<QString>("answer");
++    const QString prompt = QStringLiteral("prompt('Your name?', 'me')");
++    QTest::newRow("alert") << "alert('Hello')" << "OK" << "undefined";
++    QTest::newRow("confirm") << "confirm('Go on?')" << "OK" << "true";
++    QTest::newRow("confirm, cancelled") << "confirm('Go on?')" << "Cancel" << "false";
++    QTest::newRow("prompt") << prompt << "OK" << "me";
++    QTest::newRow("prompt, cancelled") << prompt << "Cancel" << "null";
++}
++
++void DialogsTest::personAnswersThePage()
++{
++    QFETCH(QString, question);
++    QFETCH(QString, button);
++    QFETCH(QString, answer);
++    QQuickWindow window;
++    AskingView view(window);
++    QVERIFY(view.shown);
++
++    view.ask(question);
++    QTRY_VERIFY(sheetOf(window));
++    [buttonOf(sheetOf(window), button.toNSString()) performClick:nil];
++    QTRY_COMPARE(view.answers, QStringList(answer));
++    QTRY_VERIFY(!sheetOf(window));
++}
++
++void DialogsTest::questionSaysWhoAsksWhat()
++{
++    QQuickWindow window;
++    AskingView view(window);
++    QVERIFY(view.shown);
++
++    view.ask(QStringLiteral("prompt('Your name?', 'me')"));
++    QTRY_VERIFY(sheetOf(window));
++    const QStringList texts = textsOf(sheetOf(window));
++    for (const char *text : {"127.0.0.1", "Your name?", "me"})
++        QVERIFY2(texts.contains(QLatin1String(text)), qPrintable(texts.join(QLatin1Char('|'))));
++}
++
++void DialogsTest::longQuestionStaysOnTheScreen()
++{
++    QQuickWindow window;
++    AskingView view(window);
++    QVERIFY(view.shown);
++
++    view.ask(QStringLiteral("confirm('line\\n'.repeat(500) + 'word '.repeat(5000))"));
++    QTRY_VERIFY(sheetOf(window));
++    QTest::qWait(500);
++    NSWindow *sheet = sheetOf(window);
++    QVERIFY(sheet.frame.size.height < sheet.screen.visibleFrame.size.height);
++    [buttonOf(sheet, @"OK") performClick:nil];
++    QTRY_COMPARE(view.answers, QStringList(QStringLiteral("true")));
++}
++
++void DialogsTest::questionsComeOneAfterAnother()
++{
++    QQuickWindow window;
++    AskingView view(window);
++    QVERIFY(view.shown);
++
++    view.ask(QStringLiteral("[confirm('First?'), confirm('Second?')]"));
++    for (NSString *button in @[@"OK", @"Cancel"]) {
++        const QString question = [button isEqualToString:@"OK"] ? QStringLiteral("First?") : QStringLiteral("Second?");
++        QTRY_VERIFY(textsOf(sheetOf(window)).contains(question));
++        [buttonOf(sheetOf(window), button) performClick:nil];
++    }
++    QTRY_COMPARE(view.answers, QStringList(QStringLiteral("true,false")));
++}
++
++void DialogsTest::viewsOfAWindowAskInTurn()
++{
++    QQuickWindow window;
++    AskingView first(window);
++    AskingView second(window);
++    AskingView third(window);
++    QVERIFY(first.shown && second.shown && third.shown);
++
++    first.ask(QStringLiteral("confirm('First?')"));
++    QTRY_VERIFY(sheetOf(window));
++    second.ask(QStringLiteral("confirm('Second?')"));
++    QTest::qWait(500);
++    third.ask(QStringLiteral("confirm('Third?')"));
++    QTest::qWait(500);
++    QVERIFY(textsOf(sheetOf(window)).contains(QStringLiteral("First?")));
++
++    // One that waits for its turn is over with its view as well.
++    second.end(End::Hide);
++    QTRY_COMPARE(second.answers, QStringList(QStringLiteral("false")));
++    [buttonOf(sheetOf(window), @"OK") performClick:nil];
++    QTRY_COMPARE(first.answers, QStringList(QStringLiteral("true")));
++    QTRY_VERIFY(textsOf(sheetOf(window)).contains(QStringLiteral("Third?")));
++    [buttonOf(sheetOf(window), @"OK") performClick:nil];
++    QTRY_COMPARE(third.answers, QStringList(QStringLiteral("true")));
++    QTRY_VERIFY(!sheetOf(window));
++}
++
++void DialogsTest::pageThatNobodySeesIsAnsweredAtOnce()
++{
++    QQuickWindow window;
++    AskingView view(window);
++    QVERIFY(view.shown);
++
++    view.backend->setVisible(false);
++    view.ask(QStringLiteral("[alert('Hello'), confirm('Go on?'), prompt('Your name?', 'me')]"));
++    QTRY_COMPARE(view.answers, QStringList(QStringLiteral(",false,")));
++    QVERIFY(!sheetOf(window));
++}
++
++void DialogsTest::questionEndsWithItsPage_data()
++{
++    addEnds();
++}
++
++void DialogsTest::questionEndsWithItsPage()
++{
++    QFETCH(End, end);
++    QQuickWindow window;
++    AskingView view(window);
++    QVERIFY(view.shown);
++
++    view.ask(QStringLiteral("confirm('Go on?')"));
++    QTRY_VERIFY(sheetOf(window));
++    view.end(end);
++    QTRY_VERIFY(!sheetOf(window));
++    if (end == End::Hide)
++        QTRY_COMPARE(view.answers, QStringList(QStringLiteral("false")));
++    if (end == End::Leave)
++        QTRY_COMPARE_WITH_TIMEOUT(runJs(*view.backend, QStringLiteral("location.pathname")),
++                                  QStringLiteral("/next"), kTimeoutMs);
++    // The window still shows the questions of others.
++    AskingView other(window);
++    QVERIFY(other.shown);
++    other.ask(QStringLiteral("confirm('Go on?')"));
++    QTRY_VERIFY(sheetOf(window));
++}
++
++void DialogsTest::personMayWantToHearNoMore()
++{
++    QQuickWindow window;
++    AskingView view(window);
++    QVERIFY(view.shown);
++    const auto noMore = [&window]() -> NSButton * {
++        for (NSButton *button in partsOf(sheetOf(window).contentView, NSButton.class)) {
++            if (button.title.length > 0 && ![button.title isEqualToString:@"OK"]
++                && ![button.title isEqualToString:@"Cancel"] && !button.hiddenOrHasHiddenAncestor)
++                return button;
++        }
++        return nil;
++    };
++
++    view.ask(QStringLiteral("[confirm('First?'), confirm('Second?'), confirm('Third?')]"));
++    QTRY_VERIFY(textsOf(sheetOf(window)).contains(QStringLiteral("First?")));
++    QVERIFY(!noMore());
++    [buttonOf(sheetOf(window), @"OK") performClick:nil];
++    QTRY_VERIFY(textsOf(sheetOf(window)).contains(QStringLiteral("Second?")));
++    QVERIFY(noMore());
++    [noMore() performClick:nil];
++    [buttonOf(sheetOf(window), @"OK") performClick:nil];
++    QTRY_COMPARE(view.answers, QStringList(QStringLiteral("true,true,false")));
++
++    // It holds for the site, not for the view.
++    QVERIFY(loadUrl(*view.backend, view.server.url("/")));
++    view.ask(QStringLiteral("confirm('Fourth?')"));
++    QTRY_COMPARE(view.answers.last(), QStringLiteral("false"));
++    QVERIFY(loadUrl(*view.backend, view.server.url("/", QStringLiteral("localhost"))));
++    view.ask(QStringLiteral("confirm('Fifth?')"));
++    QTRY_VERIFY(textsOf(sheetOf(window)).contains(QStringLiteral("Fifth?")));
++}
++
++void DialogsTest::fileChooserAsksForWhatThePageTakes_data()
++{
++    QTest::addColumn<QString>("takes");
++    QTest::addColumn<bool>("several");
++    QTest::addColumn<bool>("folder");
++    QTest::newRow("a file") << "" << false << false;
++    QTest::newRow("files") << "multiple" << true << false;
++    QTest::newRow("a folder") << "webkitdirectory" << false << true;
++}
++
++void DialogsTest::fileChooserAsksForWhatThePageTakes()
++{
++    QFETCH(QString, takes);
++    QFETCH(bool, several);
++    QFETCH(bool, folder);
++    QQuickWindow window;
++    AskingView view(window);
++    QVERIFY(view.shown);
++
++    view.backend->runJavaScript(QStringLiteral("file.toggleAttribute('%1' || 'none', true); file.click()").arg(takes));
++    QTRY_VERIFY(sheetOf(window));
++    QVERIFY([sheetOf(window) isKindOfClass:NSOpenPanel.class]);
++    NSOpenPanel *panel = (NSOpenPanel *)sheetOf(window);
++    QCOMPARE(bool(panel.allowsMultipleSelection), several);
++    QCOMPARE(bool(panel.canChooseDirectories), folder);
++    QCOMPARE(bool(panel.canChooseFiles), !folder);
++    [panel cancel:nil];
++    QTRY_COMPARE(view.backend->title(), QStringLiteral("cancelled"));
++    QTRY_VERIFY(!sheetOf(window));
++}
++
++void DialogsTest::fileChooserEndsWithItsPage_data()
++{
++    addEnds();
++}
++
++void DialogsTest::fileChooserEndsWithItsPage()
++{
++    QFETCH(End, end);
++    QQuickWindow window;
++    AskingView view(window);
++    QVERIFY(view.shown);
++
++    view.backend->runJavaScript(QStringLiteral("file.click()"));
++    QTRY_VERIFY(sheetOf(window));
++    view.end(end);
++    QTRY_VERIFY(!sheetOf(window));
++    if (end == End::Hide)
++        QTRY_COMPARE(view.backend->title(), QStringLiteral("cancelled"));
++}
++
++QTEST_MAIN(DialogsTest)
++#include "tst_dialogs.moc"
+diff --git a/test-app/e2e/desktop.py b/test-app/e2e/desktop.py
+index 40d1cf9..1215d26 100644
+--- a/test-app/e2e/desktop.py
++++ b/test-app/e2e/desktop.py
+@@ -5,6 +5,7 @@ from __future__ import annotations
+ import ctypes
+ import sys
+ import time
++from pathlib import Path
+ from typing import Any
+ 
+ from PIL import Image, ImageGrab
+@@ -41,12 +42,16 @@ if sys.platform == "darwin":
+         for kind in (5, 1, 2):  # moved, left button down, up
+             _post(_os.CGEventCreateMouseEvent(None, kind, _Point(x, y), 0))
+ 
++    # The keys that stand for no character: Return and Escape.
++    _KEYS = {"\r": 36, "\x1b": 53}
++
+     def _type(character: str) -> None:
+         units = character.encode("utf-16-le") + b"\0\0"
+         text = ctypes.cast(ctypes.create_string_buffer(units), ctypes.c_wchar_p)
+         for down in (True, False):
+-            event = _os.CGEventCreateKeyboardEvent(None, 0, down)
+-            _os.CGEventKeyboardSetUnicodeString(event, len(units) // 2 - 1, text)
++            event = _os.CGEventCreateKeyboardEvent(None, _KEYS.get(character, 0), down)
++            if character not in _KEYS:
++                _os.CGEventKeyboardSetUnicodeString(event, len(units) // 2 - 1, text)
+             _post(event)
+ 
+ elif sys.platform == "win32":
+@@ -94,6 +99,18 @@ class Desktop:
+         for character in text:
+             _type(character)
+ 
++    def choose_file(self, file: Path) -> None:
++        """Names a file in the file chooser that is on the screen."""
++        if sys.platform == "darwin":
++            # A slash opens a field for the path. The first Return goes to the file, the second one takes it.
++            self.type("/")
++            time.sleep(1)
++            self.type(f"{str(file)[1:]}\r")
++            time.sleep(1)
++            self.type("\r")
++        else:
++            self.type(f"{file}\r")
++
+     def is_empty(self, place: dict[str, Any]) -> bool:
+         """Whether the screen shows one colour in the whole place, but for the faint shadow of the Dock."""
+         picture = picture_of_screen().crop(pixel(place, 0, 0, self._scale) + pixel(place, 1, 1, self._scale))
+diff --git a/test-app/e2e/known_gaps.txt b/test-app/e2e/known_gaps.txt
+index f659c86..c7cc8ea 100644
+--- a/test-app/e2e/known_gaps.txt
++++ b/test-app/e2e/known_gaps.txt
+@@ -3,7 +3,3 @@
+ # reason starts with "sometimes".
+ #
+ # platform | scenario | reason
+-macos | test_person_answers_a_question_of_the_page[alert-closed] | alert() shows nothing
+-macos | test_person_answers_a_question_of_the_page[confirm-true] | confirm() answers false and asks nobody
+-macos | test_person_answers_a_question_of_the_page[prompt-me] | prompt() answers null and asks nobody
+-macos | test_person_chooses_a_file | the file chooser is cancelled at once
+diff --git a/test-app/e2e/test_desktop.py b/test-app/e2e/test_desktop.py
+index 1b99ef0..4444459 100644
+--- a/test-app/e2e/test_desktop.py
++++ b/test-app/e2e/test_desktop.py
+@@ -94,12 +94,23 @@ def click_for_dialog(app: App, desktop: Desktop, element: str, x: float) -> None
+     time.sleep(1)
+ 
+ 
+-@pytest.mark.parametrize(("question", "answer"), [("alert", "closed"), ("confirm", "true"), ("prompt", "me")])
+-def test_person_answers_a_question_of_the_page(app: App, desktop: Desktop, question: str, answer: str) -> None:
++@pytest.mark.parametrize(
++    ("question", "keys", "answer"),
++    [
++        pytest.param("alert", "\r", "closed", id="alert"),
++        pytest.param("confirm", "\r", "true", id="confirm"),
++        pytest.param("confirm", "\x1b", "false", id="confirm-cancelled"),
++        pytest.param("prompt", "\r", "me", id="prompt"),
++        pytest.param("prompt", "you\r", "you", id="prompt-typed"),
++    ],
++)
++def test_person_answers_a_question_of_the_page(
++    app: App, desktop: Desktop, question: str, keys: str, answer: str
++) -> None:
+     app.open("navigation")
+     app.go("/form.html")
+     click_for_dialog(app, desktop, question, x=0.5)
+-    desktop.type("\r")
++    desktop.type(keys)
+     wait_until(lambda: app.js(ANSWER) == answer, "the answer in the page", timeout=SOON)
+ 
+ 
+@@ -109,5 +120,5 @@ def test_person_chooses_a_file(app: App, desktop: Desktop, tmp_path: Path) -> No
+     app.open("navigation")
+     app.go("/form.html")
+     click_for_dialog(app, desktop, "file", x=0.1)
+-    desktop.type(f"{file}\r")
++    desktop.choose_file(file)
+     wait_until(lambda: app.js(ANSWER) == "chosen.txt", "the name of the file in the page", timeout=SOON)
