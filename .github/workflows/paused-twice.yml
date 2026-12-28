@@ -1,0 +1,68 @@
+name: Files after several pauses
+
+on:
+  push:
+    branches: [ab/issue-38-trials]
+    paths: [trials/paused-twice/**, .github/workflows/paused-twice.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: paused-twice
+  cancel-in-progress: true
+
+env:
+  BEFORE: 63508878e895fa23c181a5b6c151399ca0ea667e
+  QT_VERSION: "6.12.1"
+  AQT_SOURCE: git+https://github.com/miurahr/aqtinstall@4c759852b1108cc801d8e24979136b895b5155d4
+  QT_MODULES: qtwebchannel
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  tests:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26, xcode-27]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: trial
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BEFORE }}
+          path: library
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Choose the newest Xcode
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_[0-9]*.app | grep -v -i beta | sort -V | tail -1)" || true
+          xcodebuild -version
+          command -v ninja || brew install ninja
+      - name: Install Qt
+        run: |
+          uvx --from "$AQT_SOURCE" aqt install-qt mac desktop $QT_VERSION clang_64 -m $QT_MODULES -O "$HOME/Qt"
+          uvx --from "$AQT_SOURCE" aqt install-qt mac ios $QT_VERSION ios_simulator_arm64 -m $QT_MODULES -O "$HOME/Qt"
+          chmod +x "$HOME/Qt/$QT_VERSION"/*/bin/* || true
+      - name: Build
+        timeout-minutes: 30
+        run: bash trial/trials/paused-twice/run.sh build trial/trials/paused-twice library "$HOME/Qt/$QT_VERSION"
+      - name: On the Mac
+        if: ${{ !cancelled() }}
+        timeout-minutes: 40
+        run: bash trial/trials/paused-twice/run.sh mac
+      - name: In the simulators
+        if: ${{ !cancelled() }}
+        timeout-minutes: 75
+        run: bash trial/trials/paused-twice/run.sh ios
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: paused-twice-${{ matrix.os }}
+          path: results

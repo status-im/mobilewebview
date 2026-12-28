@@ -1,0 +1,162 @@
+diff --git a/mobilewebview/src/darwin/downloaddelegate.mm b/mobilewebview/src/darwin/downloaddelegate.mm
+index a9e6b56..ab01598 100644
+--- a/mobilewebview/src/darwin/downloaddelegate.mm
++++ b/mobilewebview/src/darwin/downloaddelegate.mm
+@@ -39,6 +39,7 @@ @interface MWVDownloadEntry : NSObject
+ @property (nonatomic, copy) void (^destinationHandler)(NSURL *_Nullable);
+ @property (nonatomic, copy) NSString *pendingPath;
+ @property (nonatomic, copy) NSData *resumeData;
++@property (nonatomic, copy) NSData *firstResumeData;
+ @property (nonatomic, assign) BOOL pausing;
+ /// Host called resume() before WK cancel finished providing resumeData.
+ @property (nonatomic, assign) BOOL resumeWhenReady;
+@@ -61,6 +62,8 @@ @interface MWVDownloadEntry : NSObject
+ - (void)detachActive; // drop WKDownload + handler + pending; keep resumeData
+ - (void)destroy;      // detachActive + wipe resumeData; the file stays
+ - (void)noteResponse:(NSURLResponse *)response;
++/// The data that make this system ask for the bytes after those in the file.
++- (NSData *)takeResumeData;
+ /// Gives WebKit the path once both are there: its question and the host's answer.
+ /// Returns why there will be no file, nil when there will be one.
+ - (NSError *)answerDestination;
+@@ -100,6 +103,7 @@ - (void)destroy
+ {
+     [self detachActive];
+     self.resumeData = nil;
++    self.firstResumeData = nil;
+     self.resumeWhenReady = NO;
+     self.pendingResumeWebView = nil;
+ }
+@@ -116,6 +120,20 @@ - (void)noteResponse:(NSURLResponse *)response
+         self.httpError = http.statusCode;
+ }
+ 
++- (NSData *)takeResumeData
++{
++    NSData *data = [[self.resumeData retain] autorelease];
++    self.resumeData = nil;
++    if (!self.firstResumeData)
++        self.firstResumeData = data;
++    if (@available(macOS 26.4, iOS 26.4, *)) {
++        // Here the rest starts at the first byte of the stopped transfer plus the size of
++        // the file, which is right only for the transfer that began the file.
++        return self.firstResumeData;
++    }
++    return data;
++}
++
+ - (NSError *)answerDestination
+ {
+     if (!self.destinationHandler || self.pendingPath.length == 0)
+@@ -537,9 +555,8 @@ - (void)resumeDownloadId:(uint64_t)downloadId webView:(WKWebView *)webView
+         return;
+     }
+ 
+-    NSData *resumeData = [[entry.resumeData retain] autorelease];
++    NSData *resumeData = [entry takeResumeData];
+     [self detachActiveForId:downloadId]; // the stopped one: the next pause is not for it
+-    entry.resumeData = nil;
+     entry.pausing = NO; // the pause finalizer may still be on its way
+     entry.resumeWhenReady = NO;
+     entry.pendingResumeWebView = nil;
+diff --git a/mobilewebview/tests/tst_download_files.mm b/mobilewebview/tests/tst_download_files.mm
+index ac023b6..22942f8 100644
+--- a/mobilewebview/tests/tst_download_files.mm
++++ b/mobilewebview/tests/tst_download_files.mm
+@@ -77,6 +77,18 @@ void goOn()
+         }
+     }
+ 
++    // The next bytes, and stops again
++    void goOnFor(int bytes)
++    {
++        for (Stopped &s : m_stopped) {
++            if (s.socket) {
++                s.socket->write(s.rest.first(bytes));
++                s.socket->flush();
++                s.rest.remove(0, bytes);
++            }
++        }
++    }
++
+     void breakOff()
+     {
+         for (const Stopped &s : std::exchange(m_stopped, {})) {
+@@ -131,6 +143,10 @@ void answer(QTcpSocket *socket, const QByteArray &request)
+         const qsizetype asked = request.toLower().indexOf("range: bytes=");
+         const int from = ranges && asked >= 0
+             ? request.mid(asked + 13).split('-').value(0).toInt() : 0;
++        if (from >= file.size()) {
++            socket->write(httpAnswer("416 Range Not Satisfiable", {}));
++            return;
++        }
+ 
+         QByteArray head = from ? "HTTP/1.1 206 Partial Content\r\n" : "HTTP/1.1 200 OK\r\n";
+         head += "Content-Type: application/octet-stream\r\n"
+@@ -199,6 +215,8 @@ bool eventFilter(QObject *, QEvent *event) override
+     void leavesNoFile();
+     void pausedDownloadKeepsItsFile_data();
+     void pausedDownloadKeepsItsFile();
++    void fileIsWholeAfterSeveralPauses_data();
++    void fileIsWholeAfterSeveralPauses();
+     void resumeWithoutTheRest_data();
+     void resumeWithoutTheRest();
+     void pausedOnAnErrorPage();
+@@ -461,6 +479,57 @@ bool eventFilter(QObject *, QEvent *event) override
+     QCOMPARE(contentOf(m_path), wholeFile());
+ }
+ 
++void DownloadFilesTest::fileIsWholeAfterSeveralPauses_data()
++{
++    QTest::addColumn<QString>("file");
++    QTest::addColumn<QList<int>>("between"); // bytes that come between two pauses
++
++    const QList<std::pair<const char *, QList<int>>> cases{
++        { "two pauses", { 20000 } },
++        { "three pauses", { 20000, 30000 } },
++        { "two pauses with nothing between", { 0 } },
++        { "three pauses with nothing between the last", { 20000, 0 } },
++    };
++    for (const auto &[name, between] : cases) {
++        QTest::addRow("%s", name) << "half-ranges" << between;
++        QTest::addRow("%s, size not told", name) << "half-ranges-sizeless" << between;
++    }
++}
++
++void DownloadFilesTest::fileIsWholeAfterSeveralPauses()
++{
++    QFETCH(QString, file);
++    QFETCH(QList<int>, between);
++    start(ByPage, file, [&](MobileWebViewDownload *download) {
++        m_seen = watch(download);
++        download->accept(m_path);
++    });
++    int size = kHalf;
++    int requests = 1;
++    QTRY_COMPARE(QFileInfo(m_path).size(), size);
++    const auto pauseAndResume = [&] {
++        m_seen->download->pause();
++        QTest::qWait(700);
++        QCOMPARE(m_seen->state, State::Paused);
++        m_seen->download->resume();
++        QTRY_COMPARE(m_server->requests(file), ++requests);
++    };
++
++    pauseAndResume();
++    for (const int bytes : between) {
++        if (QTest::currentTestFailed())
++            return;
++        QTest::qWait(200); // the head of the answer has arrived
++        m_server->goOnFor(bytes);
++        size += bytes;
++        QTRY_COMPARE(QFileInfo(m_path).size(), size);
++        pauseAndResume();
++    }
++    m_server->goOn();
++    QTRY_COMPARE(m_seen->state, State::Completed);
++    QCOMPARE(contentOf(m_path), wholeFile());
++}
++
+ void DownloadFilesTest::resumeWithoutTheRest_data()
+ {
+     QTest::addColumn<QString>("file");
