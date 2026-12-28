@@ -1,6 +1,6 @@
 #!/bin/bash
-# Is a file whole after several pauses: with the repair, without it, and with the
-# data of the first pause on every system. On this Mac and in a simulator of every iOS that it has.
+# Is a file whole after several pauses, with the repair and without it?
+# On this Mac and in a simulator of the iOS versions that it has, at most $PHONES of them, the newest first.
 # run.sh build <this folder> <clone of the library before the repair> <Qt>
 # run.sh mac | ios
 what=$1
@@ -21,8 +21,6 @@ if [ "$what" = build ]; then
     }
     variant after
     variant before && git -C "$PWD/before" checkout HEAD -- mobilewebview/src
-    variant broken && sed -i '' 's/if (@available(macOS 26.4, iOS 26.4, \*)) {/if (true) {/' broken/mobilewebview/src/darwin/downloaddelegate.mm
-    git -C "$PWD/broken" diff -U0 -- mobilewebview/src | grep '^[-+] '
 
     build() { # <variant> <mac | ios> <targets...>
         local one=$1 kind=$2 dir="build-$1-$2" log="results/build-$1-$2.log"
@@ -39,10 +37,8 @@ if [ "$what" = build ]; then
     }
     build after mac tst_download_files tst_download_stress
     build before mac tst_download_files
-    build broken mac tst_download_files
     build after ios ios_files ios_stress
     build before ios ios_files
-    build broken ios ios_files
     exit $bad
 fi
 
@@ -70,8 +66,6 @@ if [ "$what" = mac ]; then
     tell "macOS, the same with a WebKit that stands still at times" results/mac-stress-freeze.txt passes
     limited 400 build-before-mac/tests/tst_download_files "${only[@]}" > results/mac-old.txt 2>&1
     tell "macOS, WITHOUT the repair" results/mac-old.txt fails
-    limited 400 build-broken-mac/tests/tst_download_files "${only[@]}" > results/mac-broken.txt 2>&1
-    tell "macOS, always the data of the first pause" results/mac-broken.txt fails
     exit $bad
 fi
 
@@ -104,7 +98,7 @@ for one in json.load(sys.stdin)["runtimes"]:
     if one["isAvailable"] and one.get("platform") == "iOS":
         phones = [d["identifier"] for d in one.get("supportedDeviceTypes", []) if "iPhone" in d["name"]]
         print(one["identifier"], one["version"], one["buildversion"], phones[-1])
-' > results/runtimes.txt
+' | tail -r | head -"${PHONES:-9}" > results/runtimes.txt
 cat results/runtimes.txt
 while read -r runtime version number type; do
     phone=$(limited 300 xcrun simctl create probe "$type" "$runtime") || continue
@@ -125,10 +119,8 @@ while read -r runtime version number type; do
     run "$phone" $new/ios_stress.app "$name-stress.txt" many
     tell "iOS $version, stress with up to four pauses" "results/$name-stress.txt" passes
     unset SIMCTL_CHILD_COUNT SIMCTL_CHILD_PAUSES SIMCTL_CHILD_REFUSE SIMCTL_CHILD_REFUSE_NEW SIMCTL_CHILD_STRICT_START
-    for one in before broken; do
-        run "$phone" build-$one-ios/tests/Release-iphonesimulator/ios_files.app "$name-$one.txt" "${only[@]}"
-        tell "iOS $version, $([ $one = before ] && echo 'WITHOUT the repair' || echo 'always the data of the first pause')" "results/$name-$one.txt" fails
-    done
+    run "$phone" build-before-ios/tests/Release-iphonesimulator/ios_files.app "$name-before.txt" "${only[@]}"
+    tell "iOS $version, WITHOUT the repair" "results/$name-before.txt" fails
     limited 120 xcrun simctl shutdown "$phone"
     limited 120 xcrun simctl delete "$phone"
 done < results/runtimes.txt

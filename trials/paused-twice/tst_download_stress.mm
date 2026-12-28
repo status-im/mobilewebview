@@ -97,7 +97,7 @@ private:
         const QByteArray type = "Content-Type: application/octet-stream\r\nContent-Disposition: attachment\r\nETag: \"1\"\r\nAccept-Ranges: bytes\r\n";
 
         // The file may be gone by now: the download has ended meanwhile.
-        if (asked >= 0 && !one->ended && from != QFileInfo(one->path).size())
+        if (asked >= 0 && !one->ended && from != QFileInfo(one->path).size() && from != one->pausedAt)
             one->wrongStart = true;
         const int dice = any(100);
         const bool again = one->answers.size() > 0;

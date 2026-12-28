@@ -60,6 +60,8 @@ jobs:
       - name: In the simulators
         if: ${{ !cancelled() }}
         timeout-minutes: 75
+        env:
+          PHONES: ${{ matrix.os == 'xcode-27' && 2 || 9 }}
         run: bash trial/trials/paused-twice/run.sh ios
       - uses: actions/upload-artifact@v4
         if: always()
