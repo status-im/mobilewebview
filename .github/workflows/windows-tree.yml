@@ -43,6 +43,9 @@ jobs:
           ref: ${{ env.BASE }}
           path: library
       - run: git -C library apply --index "$PWD/trial/trials/macos/tree.patch" && git -C library diff --cached --stat | tail -3
+      - run: |
+          python trial/trials/windows/say.py library/mobilewebview/src/windows/webview2navigation.cpp
+          echo "include($(cygpath -m "$PWD")/trial/trials/windows/more.cmake)" >> library/mobilewebview/tests/CMakeLists.txt
       - uses: jurplel/install-qt-action@v4
         with:
           version: ${{ env.QT_VERSION }}

@@ -1,0 +1,5 @@
+
+add_executable(tst_sound_probe ${CMAKE_CURRENT_LIST_DIR}/tst_sound_probe.cpp)
+target_link_libraries(tst_sound_probe PRIVATE mobilewebview_enginetest)
+add_test(NAME tst_sound_probe COMMAND tst_sound_probe)
+set_tests_properties(tst_sound_probe PROPERTIES ENVIRONMENT QT_FORCE_STDERR_LOGGING=1)
