@@ -25,13 +25,17 @@ defaults:
 
 jobs:
   macos:
-    name: ${{ matrix.os }}
+    name: ${{ matrix.part }} ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
         os: [macos-26, macos-15, xcode-27]
+        part: [tests, scenarios]
+        include:
+          - os: macos-26
+            part: memory
     steps:
       - uses: actions/checkout@v4
         with:
@@ -49,21 +53,39 @@ jobs:
           modules: qthttpserver qtwebchannel qtwebsockets
           cache: true
       - name: Build
+        env:
+          FLAGS: ${{ matrix.part == 'memory' && '-fsanitize=address -fno-omit-frame-pointer' || '' }}
+          SOURCE: ${{ matrix.part == 'memory' && 'library/mobilewebview' || 'library/test-app' }}
         run: |
           sw_vers
+          # Nothing over the page when a program ends badly.
+          defaults write com.apple.CrashReporter DialogType none
           command -v ninja || brew install ninja
-          cmake -S library/test-app -B build -G Ninja -DCMAKE_OSX_DEPLOYMENT_TARGET=14.4 -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON > configure.log || { cat configure.log; exit 1; }
+          cmake -S "$SOURCE" -B build -G Ninja -DCMAKE_OSX_DEPLOYMENT_TARGET=14.4 -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \
+            -DCMAKE_CXX_FLAGS="$FLAGS" -DCMAKE_OBJCXX_FLAGS="$FLAGS" > configure.log || { cat configure.log; exit 1; }
           cmake --build build --parallel > build.log 2>&1 || { grep -E "error|FAILED" -A 6 build.log | head -80; exit 1; }
           grep -E "warning:" -A 3 build.log | head -40 || true
       - name: Tests of the library
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 'tests' }}
         env:
           MOBILEWEBVIEW_ENGINE_REQUIRED: 1
-        run: ctest --test-dir build/mobilewebview --output-on-failure --no-tests=error --timeout 300
+        run: |
+          bad=0
+          for i in $(seq $ROUNDS); do
+            echo "REPEAT $i"
+            ctest --test-dir build/mobilewebview --output-on-failure --no-tests=error --timeout 300 || bad=1
+          done
+          exit $bad
+      - name: Memory
+        if: ${{ !cancelled() && matrix.part == 'memory' }}
+        env:
+          MOBILEWEBVIEW_ENGINE_REQUIRED: 1
+          ASAN_OPTIONS: detect_container_overflow=0
+        run: ctest --test-dir build --output-on-failure --no-tests=error --timeout 600
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 'scenarios' }}
       - name: Scenarios of the test-app
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 'scenarios' }}
         run: |
           bad=0
           for i in $(seq $ROUNDS); do
@@ -71,9 +93,29 @@ jobs:
             uv run --directory library/test-app/e2e pytest --desktop -rxXs --app="$PWD/build/MobileWebViewTest.app/Contents/MacOS/MobileWebViewTest" --results="$PWD/results/$i" || bad=1
           done
           exit $bad
+      - name: Crashes
+        if: ${{ !cancelled() }}
+        run: |
+          sleep 5
+          for one in "$HOME"/Library/Logs/DiagnosticReports/*.ips; do
+            [ -f "$one" ] || continue
+            echo "CRASH $one"
+            mkdir -p results && cp "$one" results/
+            python3 - "$one" <<'EOF'
+          import json, sys
+          _, body = open(sys.argv[1]).read().split("\n", 1)
+          report = json.loads(body)
+          images = report["usedImages"]
+          print(report.get("exception"), report.get("termination"))
+          for thread in report["threads"]:
+              if thread.get("triggered"):
+                  for frame in thread["frames"][:40]:
+                      print("  ", images[frame["imageIndex"]].get("name"), frame.get("symbol"), frame.get("symbolLocation"))
+          EOF
+          done
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: macos-${{ matrix.os }}
+          name: ${{ matrix.part }}-${{ matrix.os }}
           path: results
           if-no-files-found: ignore
