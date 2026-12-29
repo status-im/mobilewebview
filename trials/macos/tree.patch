@@ -9066,10 +9066,19 @@ index 0000000..b826c81
 +QTEST_MAIN(DownloadFilesTest)
 +#include "tst_download_files.moc"
 diff --git a/mobilewebview/tests/tst_local_files.cpp b/mobilewebview/tests/tst_local_files.cpp
-index 5e87ea8..34352e6 100644
+index 5e87ea8..0ee30d4 100644
 --- a/mobilewebview/tests/tst_local_files.cpp
 +++ b/mobilewebview/tests/tst_local_files.cpp
-@@ -12,10 +12,18 @@ class LocalFilesTest : public EngineTest
+@@ -1,6 +1,8 @@
+ #include "enginetest.h"
+ 
++#include <QBuffer>
+ #include <QDir>
++#include <QImage>
+ #include <QStandardPaths>
+ #include <QTemporaryDir>
+ 
+@@ -12,10 +14,20 @@ class LocalFilesTest : public EngineTest
      Q_OBJECT
  
  private slots:
@@ -9081,6 +9090,8 @@ index 5e87ea8..34352e6 100644
 +    void backLeadsToTheFileBefore();
 +    void newViewShowsTheSameFile_data();
 +    void newViewShowsTheSameFile();
++    void fileOpensWithAGrantForItself_data();
++    void fileOpensWithAGrantForItself();
 +    void soundOpensWithAGrantForItself();
      void linkOutOfTheGrantIsNotFollowed();
      void plainUrlOpensNoFile();
@@ -9088,7 +9099,7 @@ index 5e87ea8..34352e6 100644
      void fileNameMayHoldAnything();
      void pdfShowsInTheView();
  };
-@@ -46,39 +54,179 @@ QString shownText(MobileWebViewBackend &backend)
+@@ -46,39 +58,213 @@ QString shownText(MobileWebViewBackend &backend)
      return runJs(backend, QStringLiteral("document.body.innerText.trim()"));
  }
  
@@ -9262,6 +9273,40 @@ index 5e87ea8..34352e6 100644
 +    QCOMPARE(backend.url(), file);
 +}
 +
++void LocalFilesTest::fileOpensWithAGrantForItself_data()
++{
++    QTest::addColumn<QString>("name");
++    QTest::addColumn<QByteArray>("content");
++    QTest::addColumn<QString>("script");
++    QTest::addColumn<QString>("shown");
++
++    QBuffer picture;
++    picture.open(QIODevice::WriteOnly);
++    QImage(9, 9, QImage::Format_RGB32).save(&picture, "PNG");
++    QTest::newRow("picture") << "picture.png" << picture.data() << "document.images[0].naturalWidth" << "9";
++    QTest::newRow("drawing") << "drawing.svg"
++                             << QByteArray("<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'/>")
++                             << "document.documentElement.localName" << "svg";
++    for (const char *name : {"text.txt", "data.json"})
++        QTest::newRow(name) << name << QByteArray("[1]") << "document.querySelector('pre').textContent.trim()" << "[1]";
++}
++
++void LocalFilesTest::fileOpensWithAGrantForItself()
++{
++    QFETCH(QString, name);
++    QFETCH(QByteArray, content);
++    QFETCH(QString, script);
++    QFETCH(QString, shown);
++    QTemporaryDir dir(folderTemplate());
++    const QUrl file = writeFile(dir, name, content);
++    QQuickWindow window;
++    MobileWebViewBackend backend;
++    attachToWindow(backend, window);
++
++    QVERIFY(load(backend, [&]() { backend.loadFileUrl(file, file); }));
++    QTRY_COMPARE(runJs(backend, script), shown);
++}
++
 +void LocalFilesTest::soundOpensWithAGrantForItself()
 +{
 +    QTemporaryDir dir(folderTemplate());
@@ -9278,7 +9323,7 @@ index 5e87ea8..34352e6 100644
  }
  
  void LocalFilesTest::linkOutOfTheGrantIsNotFollowed()
-@@ -123,6 +271,24 @@ void LocalFilesTest::plainUrlOpensNoFile()
+@@ -123,6 +309,24 @@ void LocalFilesTest::plainUrlOpensNoFile()
      QCOMPARE(runJs(backend, QStringLiteral("document.body.innerText")), QStringLiteral("page"));
  }
  
