@@ -454,7 +454,7 @@ index efea912..c6cc67a 100644
  macos | NavigationTest::pageGoesOnLoadingAfterADownload | a link that becomes a download stops the load of its page
 -macos | NavigationTest::stepsOfTheOldPageDoNotEndALoad | url goes back to the page on show when that page changes its address during a load
 diff --git a/mobilewebview/tests/tst_navigation.cpp b/mobilewebview/tests/tst_navigation.cpp
-index bf9f277..2243c8c 100644
+index 87adb6c..2b1eeef 100644
 --- a/mobilewebview/tests/tst_navigation.cpp
 +++ b/mobilewebview/tests/tst_navigation.cpp
 @@ -31,7 +31,9 @@ private slots:
@@ -503,7 +503,7 @@ index bf9f277..2243c8c 100644
 +
 +    QVERIFY(loadUrl(backend, server.url("/")));
 +    QCOMPARE(server.requestCount("/empty"), 1);
-+    QCOMPARE(backend.title(), QStringLiteral("First"));
++    QTRY_COMPARE(backend.title(), QStringLiteral("First"));
 +}
 +
  void NavigationTest::pageGoesOnLoadingAfterADownload()
@@ -527,7 +527,7 @@ index bf9f277..2243c8c 100644
 +    QTRY_COMPARE_WITH_TIMEOUT(server.requestCount("/late"), 1, kTimeoutMs);
 +    QVERIFY(loadUrl(backend, server.url("/next")));
 +    QCOMPARE(loadingSpy.count(), 2);
-+    QCOMPARE(backend.title(), QStringLiteral("Next"));
++    QTRY_COMPARE(backend.title(), QStringLiteral("Next"));
 +}
 +
  void NavigationTest::stepWithinALoadingPageLetsItLoad()

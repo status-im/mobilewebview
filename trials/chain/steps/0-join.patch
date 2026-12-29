@@ -7804,6 +7804,19 @@ index f83424d..1c9eb8d 100644
  void MobileWebViewBackendCommonTest::loadFileUrlRefusesAGrantThatDoesNotCoverTheFile()
  {
      // A grant that misses the file is refused before the view's URL changes,
+diff --git a/mobilewebview/tests/tst_navigation.cpp b/mobilewebview/tests/tst_navigation.cpp
+index f72192c..189e4c0 100644
+--- a/mobilewebview/tests/tst_navigation.cpp
++++ b/mobilewebview/tests/tst_navigation.cpp
+@@ -273,7 +273,7 @@ void NavigationTest::addressMayBeLoadedAgainWhileItLoads()
+     server.setPage("/next", "<title>Next</title>");
+     QTRY_VERIFY_WITH_TIMEOUT(backend.loaded() && !backend.loading(), kTimeoutMs);
+     QCOMPARE(backend.url(), server.url("/next"));
+-    QCOMPARE(backend.title(), QStringLiteral("Next"));
++    QTRY_COMPARE(backend.title(), QStringLiteral("Next"));
+ }
+ 
+ void NavigationTest::urlIsWhereARedirectLed()
 diff --git a/mobilewebview/tests/tst_origin_utils.cpp b/mobilewebview/tests/tst_origin_utils.cpp
 index 7e377f9..8d46bf8 100644
 --- a/mobilewebview/tests/tst_origin_utils.cpp
@@ -9171,6 +9184,19 @@ index 0000000..709823c
 +#include "tst_page_on_show.moc"
 +
 +#endif
+diff --git a/mobilewebview/tests/tst_storage_profiles.cpp b/mobilewebview/tests/tst_storage_profiles.cpp
+index 1e320b0..b2306f5 100644
+--- a/mobilewebview/tests/tst_storage_profiles.cpp
++++ b/mobilewebview/tests/tst_storage_profiles.cpp
+@@ -244,7 +244,7 @@ void StorageProfilesE2ETest::storeMayChangeWhenALoadEnds()
+     backend.loadUrl(server.url("/"));
+     QTRY_COMPARE_WITH_TIMEOUT(server.requestCount("/"), 2, kTimeoutMs);
+     QTRY_VERIFY_WITH_TIMEOUT(backend.loaded() && !backend.loading(), kTimeoutMs);
+-    QCOMPARE(backend.title(), QStringLiteral("page"));
++    QTRY_COMPARE(backend.title(), QStringLiteral("page"));
+     QVERIFY(!early);
+ }
+ 
 diff --git a/mobilewebview/tests/tst_userscripts_manager.mm b/mobilewebview/tests/tst_userscripts_manager.mm
 index ad62e0a..ac657fb 100644
 --- a/mobilewebview/tests/tst_userscripts_manager.mm

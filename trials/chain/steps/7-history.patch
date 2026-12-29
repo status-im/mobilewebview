@@ -316,7 +316,7 @@ index 6c2fff8..b826c81 100644
  {
      std::shared_ptr<Seen> second;
 diff --git a/mobilewebview/tests/tst_local_files.cpp b/mobilewebview/tests/tst_local_files.cpp
-index 4fba7bc..0ee30d4 100644
+index c505351..48efe9a 100644
 --- a/mobilewebview/tests/tst_local_files.cpp
 +++ b/mobilewebview/tests/tst_local_files.cpp
 @@ -20,6 +20,7 @@ private slots:
@@ -357,7 +357,7 @@ index 4fba7bc..0ee30d4 100644
      QTRY_COMPARE_WITH_TIMEOUT(shownText(backend), QStringLiteral("not read"), kTimeoutMs);
      QCOMPARE(backend.url(), file);
 diff --git a/mobilewebview/tests/tst_navigation.cpp b/mobilewebview/tests/tst_navigation.cpp
-index 2243c8c..c28c40a 100644
+index 2b1eeef..b0f324c 100644
 --- a/mobilewebview/tests/tst_navigation.cpp
 +++ b/mobilewebview/tests/tst_navigation.cpp
 @@ -13,6 +13,11 @@ QStringList historyUrls(const MobileWebViewBackend &backend)
@@ -563,7 +563,7 @@ index 709823c..7d9d54f 100644
  {
      OriginServer first;
 diff --git a/mobilewebview/tests/tst_storage_profiles.cpp b/mobilewebview/tests/tst_storage_profiles.cpp
-index 1e320b0..7ce4c25 100644
+index b2306f5..b7eff4c 100644
 --- a/mobilewebview/tests/tst_storage_profiles.cpp
 +++ b/mobilewebview/tests/tst_storage_profiles.cpp
 @@ -34,6 +34,8 @@ private slots:

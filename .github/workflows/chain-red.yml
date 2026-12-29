@@ -49,7 +49,10 @@ jobs:
           modules: qthttpserver qtwebchannel qtwebsockets
           cache: true
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - run: command -v ninja || brew install ninja
+      - run: |
+          # Nothing over the page when a program ends badly.
+          defaults write com.apple.CrashReporter DialogType none
+          command -v ninja || brew install ninja
       - run: bash trial/trials/chain-red/run.sh library ${{ matrix.from }} ${{ matrix.to }}
       - uses: actions/upload-artifact@v4
         if: always()

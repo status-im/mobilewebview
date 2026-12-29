@@ -1,7 +1,7 @@
 #!/bin/bash
 # The tests of the engine in iOS simulators, with the repairs of macOS and without them.
 # run.sh build <clone of the library at BASE> <Qt>
-# run.sh ios <versions: ends | newest>
+# run.sh ios <versions: ends | newest | a version>
 here=$(cd "$(dirname "$0")" && pwd)
 tests=(mobilewebview_e2e navigation storage_profiles default_user_agent_first_load data_clearing world_isolation bridge
     downloads local_files view userscripts_manager navigation_delegate data_clearing_darwin download_files page_on_show)
@@ -60,6 +60,8 @@ for one in json.load(sys.stdin)["runtimes"]:
         phones = [d["identifier"] for d in one.get("supportedDeviceTypes", []) if "iPhone" in d["name"]]
         found.append((one["identifier"], one["version"], one["buildversion"], phones[-1]))
 found.sort(key=lambda one: [int(n) for n in one[1].split(".")])
+if sys.argv[1][0].isdigit():
+    found = [one for one in found if one[1] == sys.argv[1]][-1:]
 for one in found if len(found) < 2 else [found[-1]] if sys.argv[1] == "newest" else [found[0], found[-1]]:
     print(*one)
 ' "${2:-ends}" > results/runtimes.txt

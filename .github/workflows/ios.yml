@@ -24,13 +24,15 @@ defaults:
 
 jobs:
   tests:
-    name: ${{ matrix.os }}
+    name: iOS ${{ matrix.versions }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-26, xcode-27]
+        include:
+          - { os: macos-15, versions: '18.5' }
+          - { os: macos-15, versions: '26.2' }
     steps:
       - uses: actions/checkout@v4
         with:
@@ -55,9 +57,9 @@ jobs:
         run: bash trial/trials/ios/run.sh build library "$HOME/Qt/$QT_VERSION"
       - name: In the simulators
         timeout-minutes: 95
-        run: bash trial/trials/ios/run.sh ios ${{ matrix.os == 'macos-15' && 'ends' || 'newest' }}
+        run: bash trial/trials/ios/run.sh ios '${{ matrix.versions }}'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ios-${{ matrix.os }}
+          name: ios-${{ matrix.versions }}
           path: results

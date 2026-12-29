@@ -440,7 +440,7 @@ index c6cc67a..2b5118a 100644
 +windows | LocalFilesTest::backLeadsToTheFileBefore | the way back to a file is checked against the grant of the file loaded last
 +windows | LocalFilesTest::soundOpensWithAGrantForItself | a sound opened as a page plays, but its load counts as failed
 diff --git a/mobilewebview/tests/tst_local_files.cpp b/mobilewebview/tests/tst_local_files.cpp
-index 5e87ea8..afc137f 100644
+index 5e87ea8..f35672e 100644
 --- a/mobilewebview/tests/tst_local_files.cpp
 +++ b/mobilewebview/tests/tst_local_files.cpp
 @@ -1,6 +1,8 @@
@@ -472,7 +472,7 @@ index 5e87ea8..afc137f 100644
      void fileNameMayHoldAnything();
      void pdfShowsInTheView();
  };
-@@ -46,39 +57,202 @@ QString shownText(MobileWebViewBackend &backend)
+@@ -46,39 +57,204 @@ QString shownText(MobileWebViewBackend &backend)
      return runJs(backend, QStringLiteral("document.body.innerText.trim()"));
  }
  
@@ -649,8 +649,10 @@ index 5e87ea8..afc137f 100644
 +    QTest::newRow("drawing") << "drawing.svg"
 +                             << QByteArray("<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'/>")
 +                             << "document.documentElement.localName" << "svg";
-+    for (const char *name : {"text.txt", "data.json"})
-+        QTest::newRow(name) << name << QByteArray("[1]") << "document.querySelector('pre').textContent.trim()" << "[1]";
++    QTest::newRow("text") << "text.txt" << QByteArray("[1]")
++                          << "document.querySelector('pre').textContent.trim()" << "[1]";
++    // Some engines have a viewer of their own for these.
++    QTest::newRow("data") << "data.json" << QByteArray("[1]") << "document.contentType" << "application/json";
 +}
 +
 +void LocalFilesTest::fileOpensWithAGrantForItself()
@@ -685,7 +687,7 @@ index 5e87ea8..afc137f 100644
  }
  
  void LocalFilesTest::linkOutOfTheGrantIsNotFollowed()
-@@ -123,6 +297,22 @@ void LocalFilesTest::plainUrlOpensNoFile()
+@@ -123,6 +299,22 @@ void LocalFilesTest::plainUrlOpensNoFile()
      QCOMPARE(runJs(backend, QStringLiteral("document.body.innerText")), QStringLiteral("page"));
  }
  

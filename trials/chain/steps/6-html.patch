@@ -192,10 +192,10 @@ index 2b5118a..bce634a 100644
  windows | LocalFilesTest::backLeadsToTheFileBefore | the way back to a file is checked against the grant of the file loaded last
  windows | LocalFilesTest::soundOpensWithAGrantForItself | a sound opened as a page plays, but its load counts as failed
 diff --git a/mobilewebview/tests/tst_local_files.cpp b/mobilewebview/tests/tst_local_files.cpp
-index afc137f..4fba7bc 100644
+index f35672e..c505351 100644
 --- a/mobilewebview/tests/tst_local_files.cpp
 +++ b/mobilewebview/tests/tst_local_files.cpp
-@@ -311,6 +311,8 @@ void LocalFilesTest::htmlMayHaveAFileAddress()
+@@ -313,6 +313,8 @@ void LocalFilesTest::htmlMayHaveAFileAddress()
      QVERIFY(loadHtml(backend, QStringLiteral("of the host<script src='sibling.js'></script>"), address));
      QTest::qWait(500);
      QCOMPARE(shownText(backend), QStringLiteral("of the host"));

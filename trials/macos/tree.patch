@@ -9940,7 +9940,7 @@ index f83424d..6d3e127 100644
  {
      // A grant that misses the file is refused before the view's URL changes,
 diff --git a/mobilewebview/tests/tst_navigation.cpp b/mobilewebview/tests/tst_navigation.cpp
-index f72192c..c28c40a 100644
+index f72192c..b0f324c 100644
 --- a/mobilewebview/tests/tst_navigation.cpp
 +++ b/mobilewebview/tests/tst_navigation.cpp
 @@ -13,6 +13,11 @@ QStringList historyUrls(const MobileWebViewBackend &backend)
@@ -10010,7 +10010,7 @@ index f72192c..c28c40a 100644
 +
 +    QVERIFY(loadUrl(backend, server.url("/")));
 +    QCOMPARE(server.requestCount("/empty"), 1);
-+    QCOMPARE(backend.title(), QStringLiteral("First"));
++    QTRY_COMPARE(backend.title(), QStringLiteral("First"));
 +}
 +
  void NavigationTest::pageGoesOnLoadingAfterADownload()
@@ -10034,12 +10034,21 @@ index f72192c..c28c40a 100644
 +    QTRY_COMPARE_WITH_TIMEOUT(server.requestCount("/late"), 1, kTimeoutMs);
 +    QVERIFY(loadUrl(backend, server.url("/next")));
 +    QCOMPARE(loadingSpy.count(), 2);
-+    QCOMPARE(backend.title(), QStringLiteral("Next"));
++    QTRY_COMPARE(backend.title(), QStringLiteral("Next"));
 +}
 +
  void NavigationTest::stepWithinALoadingPageLetsItLoad()
  {
      QQuickWindow window;
+@@ -273,7 +319,7 @@ void NavigationTest::addressMayBeLoadedAgainWhileItLoads()
+     server.setPage("/next", "<title>Next</title>");
+     QTRY_VERIFY_WITH_TIMEOUT(backend.loaded() && !backend.loading(), kTimeoutMs);
+     QCOMPARE(backend.url(), server.url("/next"));
+-    QCOMPARE(backend.title(), QStringLiteral("Next"));
++    QTRY_COMPARE(backend.title(), QStringLiteral("Next"));
+ }
+ 
+ void NavigationTest::urlIsWhereARedirectLed()
 @@ -389,22 +435,108 @@ void NavigationTest::backAndForwardFollowTheHistory()
      QTRY_COMPARE(backend.currentHistoryIndex(), 0);
  }
@@ -11690,7 +11699,7 @@ index 0000000..7d9d54f
 +
 +#endif
 diff --git a/mobilewebview/tests/tst_storage_profiles.cpp b/mobilewebview/tests/tst_storage_profiles.cpp
-index 1e320b0..7ce4c25 100644
+index 1e320b0..b7eff4c 100644
 --- a/mobilewebview/tests/tst_storage_profiles.cpp
 +++ b/mobilewebview/tests/tst_storage_profiles.cpp
 @@ -34,6 +34,8 @@ private slots:
@@ -11702,7 +11711,12 @@ index 1e320b0..7ce4c25 100644
  };
  
  void StorageProfilesE2ETest::threeSimultaneousProfilesIsolateLocalStorage()
-@@ -248,5 +250,32 @@ void StorageProfilesE2ETest::storeMayChangeWhenALoadEnds()
+@@ -244,9 +246,36 @@ void StorageProfilesE2ETest::storeMayChangeWhenALoadEnds()
+     backend.loadUrl(server.url("/"));
+     QTRY_COMPARE_WITH_TIMEOUT(server.requestCount("/"), 2, kTimeoutMs);
+     QTRY_VERIFY_WITH_TIMEOUT(backend.loaded() && !backend.loading(), kTimeoutMs);
+-    QCOMPARE(backend.title(), QStringLiteral("page"));
++    QTRY_COMPARE(backend.title(), QStringLiteral("page"));
      QVERIFY(!early);
  }
  

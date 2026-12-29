@@ -109,7 +109,7 @@ index a005876..b5abf41 100644
  macos | LocalFilesTest::plainUrlOpensNoFile | loadUrl() shows a local file without a grant
  macos | ViewTest::booleanResultIsABoolean | true comes as the number 1
 diff --git a/mobilewebview/tests/tst_navigation.cpp b/mobilewebview/tests/tst_navigation.cpp
-index f72192c..bf9f277 100644
+index 189e4c0..87adb6c 100644
 --- a/mobilewebview/tests/tst_navigation.cpp
 +++ b/mobilewebview/tests/tst_navigation.cpp
 @@ -48,6 +48,8 @@ private slots:
