@@ -1,5 +1,5 @@
 #!/bin/bash
-# Why the tests of the engine end on iOS 18 at the first result of a script.
+# The tests of the engine end on iOS 18 at the first result of a script. Do they inside exec() as well?
 # run.sh build <clone of the library at BASE> <Qt>
 # run.sh ios
 here=$(cd "$(dirname "$0")" && pwd)
@@ -13,7 +13,7 @@ limited() { # <seconds> <command...>
 if [ "$1" = build ]; then
     clone=$(cd "$2" && pwd) qt=$3
     git -C "$clone" apply "$here/../macos/tree.patch" || exit 1
-    cp "$here/../refused-files/ios-files.plist.in" "$clone/mobilewebview/tests/"
+    cp "$here/../refused-files/ios-files.plist.in" "$here/../ios/in_app.h" "$clone/mobilewebview/tests/"
     cat "$here/../ios/more.cmake" >> "$clone/mobilewebview/tests/CMakeLists.txt"
     { "$qt/ios_simulator_arm64/bin/qt-cmake" -S "$clone/mobilewebview" -B build -G Xcode -DCMAKE_SYSTEM_NAME=iOS \
         -DCMAKE_OSX_SYSROOT=iphonesimulator -DCMAKE_OSX_ARCHITECTURES=arm64 -DQT_HOST_PATH="$qt/macos" -DBUILD_TESTING=ON -Wno-dev \
@@ -69,7 +69,7 @@ run() { # <phone> <version> <test> <zombies>
 limited 300 xcrun simctl list runtimes -j | python3 -c '
 import json, sys
 for one in json.load(sys.stdin)["runtimes"]:
-    if one["isAvailable"] and one.get("platform") == "iOS" and float(".".join(one["version"].split(".")[:2])) <= 26.01:
+    if one["isAvailable"] and one.get("platform") == "iOS" and float(".".join(one["version"].split(".")[:2])) < 26:
         phones = [d["identifier"] for d in one.get("supportedDeviceTypes", []) if "iPhone" in d["name"]]
         print(one["identifier"], one["version"], phones[-1])
 ' > results/runtimes.txt

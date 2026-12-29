@@ -16,6 +16,7 @@ if(IOS)
             MACOSX_BUNDLE_GUI_IDENTIFIER org.example.${id}
             MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_SOURCE_DIR}/ios-files.plist.in
             XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER org.example.${id})
+        target_compile_options(ios_${one} PRIVATE "SHELL:-include ${CMAKE_CURRENT_LIST_DIR}/in_app.h")
         target_include_directories(ios_${one} PRIVATE ../include ../src ../src/common ../src/darwin)
         target_link_libraries(ios_${one} PRIVATE mobilewebview_enginetest MobileWebView
             Qt::Core Qt::Gui Qt::Network Qt::Qml Qt::Quick Qt::Test Qt::WebChannel "-framework WebKit")

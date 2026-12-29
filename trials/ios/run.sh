@@ -1,6 +1,5 @@
 #!/bin/bash
 # The tests of the engine in iOS simulators, with the repairs of macOS and without them.
-# Now with the zoom as a style of every page.
 # run.sh build <clone of the library at BASE> <Qt>
 # run.sh ios <versions: ends | newest>
 here=$(cd "$(dirname "$0")" && pwd)
@@ -24,7 +23,7 @@ if [ "$1" = build ]; then
     rm -rf before/mobilewebview/{src,include,CMakeLists.txt}
     cp -R old/mobilewebview/{src,include,CMakeLists.txt} before/mobilewebview/
     for one in after before; do
-        cp "$here/../refused-files/ios-files.plist.in" "$one/mobilewebview/tests/"
+        cp "$here/../refused-files/ios-files.plist.in" "$here/in_app.h" "$one/mobilewebview/tests/"
         cat "$here/more.cmake" >> "$one/mobilewebview/tests/CMakeLists.txt"
         { "$qt/ios_simulator_arm64/bin/qt-cmake" -S "$one/mobilewebview" -B "build-$one" -G Xcode -DCMAKE_SYSTEM_NAME=iOS \
             -DCMAKE_OSX_SYSROOT=iphonesimulator -DCMAKE_OSX_ARCHITECTURES=arm64 -DQT_HOST_PATH="$qt/macos" -DBUILD_TESTING=ON -Wno-dev \
