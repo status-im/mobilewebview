@@ -1,0 +1,42 @@
+name: Does WebKit lose a load of html
+
+on:
+  push:
+    branches: [ab/issue-38-trials]
+    paths: [trials/lost-html/**, .github/workflows/lost-html.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lost-html
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  probe:
+    name: ${{ matrix.os }} ${{ matrix.copy }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15]
+        copy: [1, 2, 3]
+        include:
+          - { os: macos-26, copy: 1 }
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sw_vers
+          clang++ -fobjc-arc -O1 trials/lost-html/probe.mm -framework Cocoa -framework WebKit -o probe
+      - name: Three views at once, https
+        timeout-minutes: 25
+        run: ./probe 600 https://storage-test.local/
+      - name: Three views at once, http
+        if: ${{ !cancelled() }}
+        timeout-minutes: 25
+        run: ./probe 600 http://storage-test.local/
