@@ -1,0 +1,73 @@
+name: Is the window still drawn
+
+on:
+  push:
+    branches: [ab/issue-38-trials]
+    paths: [trials/black/**, .github/workflows/black.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: black
+  cancel-in-progress: true
+
+env:
+  QT_VERSION: "6.12.1"
+  AQT_SOURCE: git+https://github.com/miurahr/aqtinstall@4c759852b1108cc801d8e24979136b895b5155d4
+  # The commit that the patches change.
+  BASE: 6cb64812299d787b14e087131d8f740fa017d326
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  scenarios:
+    name: ${{ matrix.code }} ${{ matrix.os }} ${{ matrix.copy }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        code: [after, before]
+        os: [macos-15]
+        copy: [1, 2, 3, 4]
+        include:
+          - { code: after, os: macos-26, copy: 1 }
+          - { code: before, os: macos-26, copy: 1 }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: trial
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BASE }}
+          path: library
+      - name: Sources
+        env:
+          PATCH: ${{ matrix.code == 'after' && 'trials/macos/tree.patch' || 'trials/ios/all.patch' }}
+        run: git -C library apply --index "$PWD/trial/$PATCH" && git -C library write-tree
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          aqtsource: ${{ env.AQT_SOURCE }}
+          arch: clang_64
+          modules: qthttpserver qtwebchannel qtwebsockets
+          cache: true
+      - name: Build
+        run: |
+          sw_vers
+          defaults write com.apple.CrashReporter DialogType none
+          command -v ninja || brew install ninja
+          cmake -S library/test-app -B build -G Ninja -DCMAKE_OSX_DEPLOYMENT_TARGET=14.4 -DCMAKE_BUILD_TYPE=Release > configure.log || { cat configure.log; exit 1; }
+          cmake --build build --parallel > build.log 2>&1 || { grep -E "error|FAILED" -A 6 build.log | head -80; exit 1; }
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Scenarios
+        run: bash trial/trials/black/run.sh "$PWD/library" "$PWD/build/MobileWebViewTest.app/Contents/MacOS/MobileWebViewTest" 10
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: black-${{ matrix.code }}-${{ matrix.os }}-${{ matrix.copy }}
+          path: results
+          if-no-files-found: ignore
