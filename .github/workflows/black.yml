@@ -23,19 +23,15 @@ defaults:
     shell: bash
 
 jobs:
-  scenarios:
-    name: ${{ matrix.code }} ${{ matrix.os }} ${{ matrix.copy }}
+  window:
+    name: ${{ matrix.os }} ${{ matrix.copy }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+    timeout-minutes: 80
     strategy:
       fail-fast: false
       matrix:
-        code: [after, before]
         os: [macos-15]
         copy: [1, 2, 3, 4]
-        include:
-          - { code: after, os: macos-26, copy: 1 }
-          - { code: before, os: macos-26, copy: 1 }
     steps:
       - uses: actions/checkout@v4
         with:
@@ -44,10 +40,6 @@ jobs:
         with:
           ref: ${{ env.BASE }}
           path: library
-      - name: Sources
-        env:
-          PATCH: ${{ matrix.code == 'after' && 'trials/macos/tree.patch' || 'trials/ios/all.patch' }}
-        run: git -C library apply --index "$PWD/trial/$PATCH" && git -C library write-tree
       - uses: jurplel/install-qt-action@v4
         with:
           version: ${{ env.QT_VERSION }}
@@ -60,14 +52,16 @@ jobs:
           sw_vers
           defaults write com.apple.CrashReporter DialogType none
           command -v ninja || brew install ninja
-          cmake -S library/test-app -B build -G Ninja -DCMAKE_OSX_DEPLOYMENT_TARGET=14.4 -DCMAKE_BUILD_TYPE=Release > configure.log || { cat configure.log; exit 1; }
-          cmake --build build --parallel > build.log 2>&1 || { grep -E "error|FAILED" -A 6 build.log | head -80; exit 1; }
+          bash trial/trials/black/run.sh build library
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - name: Scenarios
-        run: bash trial/trials/black/run.sh "$PWD/library" "$PWD/build/MobileWebViewTest.app/Contents/MacOS/MobileWebViewTest" 10
+      - name: Again and again
+        timeout-minutes: 60
+        run: |
+          bash trial/trials/black/run.sh watch 3 25 \
+            test_screens.py::test_every_screen_opens_without_a_complaint test_downloads.py::test_download_ends_with_its_profile
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: black-${{ matrix.code }}-${{ matrix.os }}-${{ matrix.copy }}
+          name: window-${{ matrix.os }}-${{ matrix.copy }}
           path: results
           if-no-files-found: ignore
