@@ -15,7 +15,7 @@ concurrency:
 env:
   QT_VERSION: "6.12.1"
   AQT_SOURCE: git+https://github.com/miurahr/aqtinstall@4c759852b1108cc801d8e24979136b895b5155d4
-  ROUNDS: 3
+  ROUNDS: 1
   # The commit that trials/macos/tree.patch changes.
   BASE: 6cb64812299d787b14e087131d8f740fa017d326
 

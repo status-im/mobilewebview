@@ -1,0 +1,68 @@
+name: Some tests again and again on iOS
+
+on:
+  push:
+    branches: [ab/issue-38-trials]
+    paths: [trials/again/**, .github/workflows/again.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: again
+  cancel-in-progress: true
+
+env:
+  BASE: 6cb64812299d787b14e087131d8f740fa017d326
+  QT_VERSION: "6.12.1"
+  AQT_SOURCE: git+https://github.com/miurahr/aqtinstall@4c759852b1108cc801d8e24979136b895b5155d4
+  QT_MODULES: qtwebchannel
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  tests:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 110
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, versions: '18\.[56]', build: storage_profiles, tests: "storage_profiles storeMayChangeWhenALoadEnds:title" }
+          - os: xcode-27
+            versions: '27\.2'
+            build: data_clearing_darwin download_files
+            tests: data_clearing_darwin clearSiteDataDoesNotClearSubstringRelatedHosts download_files "leavesNoFile:refused, by the page"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: trial
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BASE }}
+          path: library
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Choose the newest Xcode
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_[0-9]*.app | grep -v -i beta | sort -V | tail -1)" || true
+          xcodebuild -version
+          command -v ninja || brew install ninja
+      - name: Install Qt
+        run: |
+          uvx --from "$AQT_SOURCE" aqt install-qt mac desktop $QT_VERSION clang_64 -m $QT_MODULES -O "$HOME/Qt"
+          uvx --from "$AQT_SOURCE" aqt install-qt mac ios $QT_VERSION ios_simulator_arm64 -m $QT_MODULES -O "$HOME/Qt"
+          chmod +x "$HOME/Qt/$QT_VERSION"/*/bin/* || true
+      - name: Build
+        timeout-minutes: 45
+        run: bash trial/trials/again/run.sh build library "$HOME/Qt/$QT_VERSION" ${{ matrix.build }}
+      - name: In the simulators
+        timeout-minutes: 60
+        run: bash trial/trials/again/run.sh ios '${{ matrix.versions }}' ${{ matrix.tests }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: again-${{ matrix.os }}
+          path: results

@@ -61,6 +61,24 @@ index d715332..3271658 100644
    - Android, on completion: register the finished file with the system Downloads UI
      (MediaStore / `addCompletedDownload` equivalent) — **Standard mode only**;
      Incognito downloads are never registered with the system.
+diff --git a/docs/adr/0007-local-read-grant.md b/docs/adr/0007-local-read-grant.md
+index 3da52fb..9e70271 100644
+--- a/docs/adr/0007-local-read-grant.md
++++ b/docs/adr/0007-local-read-grant.md
+@@ -50,6 +50,13 @@ grant, and a lowercased `content://` authority (QUrl lowercases hosts) that
+ two visible providers spell differently names neither. A refused
+ `loadFileUrl` reports a failed navigation.
+ 
++On iOS and macOS WebKit opens more than it is asked to: with a grant for one file
++the whole folder of that file, and on macOS any file that a plain load names.
++`FileGrants` therefore keeps the grant of every file the view has opened and checks
++each navigation against it, so history leads back to a file under its own grant. A
++content rule blocks the files beside a file that is granted alone, and every file
++for HTML that the host itself gives a file:// address.
++
+ ## Consequences
+ 
+ - A host that opened local files through `url = file://…` must switch to
 diff --git a/mobilewebview/CMakeLists.txt b/mobilewebview/CMakeLists.txt
 index ea51e1d..de1746d 100644
 --- a/mobilewebview/CMakeLists.txt
@@ -79,10 +97,24 @@ index ea51e1d..de1746d 100644
      src/darwin/userscripts.mm
      src/darwin/origin_utils.h
 diff --git a/mobilewebview/README.md b/mobilewebview/README.md
-index bb4663d..696e022 100644
+index bb4663d..743294f 100644
 --- a/mobilewebview/README.md
 +++ b/mobilewebview/README.md
-@@ -65,11 +65,26 @@ MobileWebViewBackend {
+@@ -28,8 +28,11 @@ Cross-platform native WebView component for Qt/QML applications with WebChannel
+   `renderProcessGone(crashed, willRevive)` tells the host. The view comes back with its history when shown
+   or reloaded; a load into a dead view starts it fresh, without the old history. A system kill under a shown
+   view comes back at once, once per load or reload; a crash on screen waits for the host's reload. Hidden
+-  WebViews that are not playing audio leave their renderer's priority to the system. On Windows a dead
+-  renderer leaves the view as well, and a reload brings the page back
++  WebViews that are not playing audio leave their renderer's priority to the system. On Windows and
++  macOS a dead renderer leaves the view as well, and a reload brings the page back; on iOS WebKit reloads it
++  by itself
++- On macOS the questions of a page (`alert()`, `confirm()`, `prompt()` and the file chooser) are sheets over
++  the window that name the site
+ - `terminateRenderer()` ends the renderer shared by every WebView of the same storage profile in the process
+   (all of them where WebView runs a single renderer), API 29+
+ - Back/forward history hand-over between views of one app process: `saveState()` / `restoreState()` (Android).
+@@ -65,11 +68,26 @@ MobileWebViewBackend {
      }
      
      Component.onCompleted: {
@@ -9066,7 +9098,7 @@ index 0000000..b826c81
 +QTEST_MAIN(DownloadFilesTest)
 +#include "tst_download_files.moc"
 diff --git a/mobilewebview/tests/tst_local_files.cpp b/mobilewebview/tests/tst_local_files.cpp
-index 5e87ea8..0ee30d4 100644
+index 5e87ea8..48efe9a 100644
 --- a/mobilewebview/tests/tst_local_files.cpp
 +++ b/mobilewebview/tests/tst_local_files.cpp
 @@ -1,6 +1,8 @@
@@ -9099,7 +9131,7 @@ index 5e87ea8..0ee30d4 100644
      void fileNameMayHoldAnything();
      void pdfShowsInTheView();
  };
-@@ -46,39 +58,213 @@ QString shownText(MobileWebViewBackend &backend)
+@@ -46,39 +58,215 @@ QString shownText(MobileWebViewBackend &backend)
      return runJs(backend, QStringLiteral("document.body.innerText.trim()"));
  }
  
@@ -9287,8 +9319,10 @@ index 5e87ea8..0ee30d4 100644
 +    QTest::newRow("drawing") << "drawing.svg"
 +                             << QByteArray("<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'/>")
 +                             << "document.documentElement.localName" << "svg";
-+    for (const char *name : {"text.txt", "data.json"})
-+        QTest::newRow(name) << name << QByteArray("[1]") << "document.querySelector('pre').textContent.trim()" << "[1]";
++    QTest::newRow("text") << "text.txt" << QByteArray("[1]")
++                          << "document.querySelector('pre').textContent.trim()" << "[1]";
++    // Some engines have a viewer of their own for these.
++    QTest::newRow("data") << "data.json" << QByteArray("[1]") << "document.contentType" << "application/json";
 +}
 +
 +void LocalFilesTest::fileOpensWithAGrantForItself()
@@ -9323,7 +9357,7 @@ index 5e87ea8..0ee30d4 100644
  }
  
  void LocalFilesTest::linkOutOfTheGrantIsNotFollowed()
-@@ -123,6 +309,24 @@ void LocalFilesTest::plainUrlOpensNoFile()
+@@ -123,6 +311,24 @@ void LocalFilesTest::plainUrlOpensNoFile()
      QCOMPARE(runJs(backend, QStringLiteral("document.body.innerText")), QStringLiteral("page"));
  }
  
