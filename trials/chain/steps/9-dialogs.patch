@@ -899,10 +899,10 @@ index f659c86..c7cc8ea 100644
 -macos | test_person_answers_a_question_of_the_page[prompt-me] | prompt() answers null and asks nobody
 -macos | test_person_chooses_a_file | the file chooser is cancelled at once
 diff --git a/test-app/e2e/test_desktop.py b/test-app/e2e/test_desktop.py
-index 1b99ef0..4444459 100644
+index ca4ef5a..d9ce48a 100644
 --- a/test-app/e2e/test_desktop.py
 +++ b/test-app/e2e/test_desktop.py
-@@ -94,12 +94,23 @@ def click_for_dialog(app: App, desktop: Desktop, element: str, x: float) -> None
+@@ -96,12 +96,23 @@ def click_for_dialog(app: App, desktop: Desktop, element: str, x: float) -> None
      time.sleep(1)
  
  
@@ -929,7 +929,7 @@ index 1b99ef0..4444459 100644
      wait_until(lambda: app.js(ANSWER) == answer, "the answer in the page", timeout=SOON)
  
  
-@@ -109,5 +120,5 @@ def test_person_chooses_a_file(app: App, desktop: Desktop, tmp_path: Path) -> No
+@@ -111,5 +122,5 @@ def test_person_chooses_a_file(app: App, desktop: Desktop, tmp_path: Path) -> No
      app.open("navigation")
      app.go("/form.html")
      click_for_dialog(app, desktop, "file", x=0.1)

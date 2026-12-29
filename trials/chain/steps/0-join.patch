@@ -9461,3 +9461,16 @@ index 3e25a7b..f75f765 100644
  
          quit_at = time.monotonic()
          app = launcher.restart()
+diff --git a/test-app/e2e/test_desktop.py b/test-app/e2e/test_desktop.py
+index 1b99ef0..ca4ef5a 100644
+--- a/test-app/e2e/test_desktop.py
++++ b/test-app/e2e/test_desktop.py
+@@ -69,6 +69,8 @@ def test_person_types_into_the_page_and_into_the_app(app: App, desktop: Desktop)
+     address_field = app.call("find_item", text=address)
+ 
+     desktop.click(app.place_of("text"))
++    # A key may overtake the click.
++    wait_until(lambda: app.js("document.activeElement.id") == "text", "the focus in the page")
+     desktop.type("page")
+     wait_until(lambda: text_in_page() == "page", "the text in the page")
+ 

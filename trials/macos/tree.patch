@@ -12124,10 +12124,19 @@ index 3e25a7b..f75f765 100644
          quit_at = time.monotonic()
          app = launcher.restart()
 diff --git a/test-app/e2e/test_desktop.py b/test-app/e2e/test_desktop.py
-index 1b99ef0..4444459 100644
+index 1b99ef0..d9ce48a 100644
 --- a/test-app/e2e/test_desktop.py
 +++ b/test-app/e2e/test_desktop.py
-@@ -94,12 +94,23 @@ def click_for_dialog(app: App, desktop: Desktop, element: str, x: float) -> None
+@@ -69,6 +69,8 @@ def test_person_types_into_the_page_and_into_the_app(app: App, desktop: Desktop)
+     address_field = app.call("find_item", text=address)
+ 
+     desktop.click(app.place_of("text"))
++    # A key may overtake the click.
++    wait_until(lambda: app.js("document.activeElement.id") == "text", "the focus in the page")
+     desktop.type("page")
+     wait_until(lambda: text_in_page() == "page", "the text in the page")
+ 
+@@ -94,12 +96,23 @@ def click_for_dialog(app: App, desktop: Desktop, element: str, x: float) -> None
      time.sleep(1)
  
  
@@ -12154,7 +12163,7 @@ index 1b99ef0..4444459 100644
      wait_until(lambda: app.js(ANSWER) == answer, "the answer in the page", timeout=SOON)
  
  
-@@ -109,5 +120,5 @@ def test_person_chooses_a_file(app: App, desktop: Desktop, tmp_path: Path) -> No
+@@ -109,5 +122,5 @@ def test_person_chooses_a_file(app: App, desktop: Desktop, tmp_path: Path) -> No
      app.open("navigation")
      app.go("/form.html")
      click_for_dialog(app, desktop, "file", x=0.1)
