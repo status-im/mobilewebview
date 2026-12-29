@@ -30,8 +30,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { from: 0, to: 4 }
-          - { from: 5, to: 9 }
+          - { from: 0, to: 1 }
+          - { from: 2, to: 3 }
+          - { from: 4, to: 5 }
+          - { from: 6, to: 7 }
+          - { from: 8, to: 9 }
     steps:
       - uses: actions/checkout@v4
         with:

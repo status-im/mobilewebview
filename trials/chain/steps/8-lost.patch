@@ -1,3 +1,19 @@
+diff --git a/mobilewebview/README.md b/mobilewebview/README.md
+index 696e022..48d9a87 100644
+--- a/mobilewebview/README.md
++++ b/mobilewebview/README.md
+@@ -28,8 +28,9 @@ Cross-platform native WebView component for Qt/QML applications with WebChannel
+   `renderProcessGone(crashed, willRevive)` tells the host. The view comes back with its history when shown
+   or reloaded; a load into a dead view starts it fresh, without the old history. A system kill under a shown
+   view comes back at once, once per load or reload; a crash on screen waits for the host's reload. Hidden
+-  WebViews that are not playing audio leave their renderer's priority to the system. On Windows a dead
+-  renderer leaves the view as well, and a reload brings the page back
++  WebViews that are not playing audio leave their renderer's priority to the system. On Windows and
++  macOS a dead renderer leaves the view as well, and a reload brings the page back; on iOS WebKit reloads it
++  by itself
+ - `terminateRenderer()` ends the renderer shared by every WebView of the same storage profile in the process
+   (all of them where WebView runs a single renderer), API 29+
+ - Back/forward history hand-over between views of one app process: `saveState()` / `restoreState()` (Android).
 diff --git a/mobilewebview/include/MobileWebView/mobilewebviewbackend.h b/mobilewebview/include/MobileWebView/mobilewebviewbackend.h
 index 9d9b823..e4c85ae 100644
 --- a/mobilewebview/include/MobileWebView/mobilewebviewbackend.h
@@ -42,7 +58,7 @@ index 3f0d22c..5e943fe 100644
                                                            const QString &suggestedFileName,
                                                            const QString &mimeType,
 diff --git a/mobilewebview/src/darwin/navigationdelegate.mm b/mobilewebview/src/darwin/navigationdelegate.mm
-index 1a8706c..d044f76 100644
+index e48036f..41dac97 100644
 --- a/mobilewebview/src/darwin/navigationdelegate.mm
 +++ b/mobilewebview/src/darwin/navigationdelegate.mm
 @@ -261,6 +261,17 @@ - (void)webView:(WKWebView *)webView didFailProvisionalNavigation:(WKNavigation

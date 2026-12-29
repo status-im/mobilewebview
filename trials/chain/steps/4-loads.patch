@@ -189,7 +189,7 @@ index f1652bd..d6b725a 100644
  @end
 -
 diff --git a/mobilewebview/src/darwin/navigationdelegate.mm b/mobilewebview/src/darwin/navigationdelegate.mm
-index 4b71335..e45b7af 100644
+index 4b71335..b7251cd 100644
 --- a/mobilewebview/src/darwin/navigationdelegate.mm
 +++ b/mobilewebview/src/darwin/navigationdelegate.mm
 @@ -9,14 +9,52 @@
@@ -251,7 +251,7 @@ index 4b71335..e45b7af 100644
          decisionHandler(WKNavigationResponsePolicyCancel);
          return;
      }
-+    if (hasNoPage(navigationResponse.response)) {
++    if (navigationResponse.forMainFrame && hasNoPage(navigationResponse.response)) {
 +        decisionHandler(WKNavigationResponsePolicyCancel);
 +        return;
 +    }
@@ -436,10 +436,10 @@ index 4b71335..e45b7af 100644
  #endif // Q_OS_MACOS || Q_OS_IOS
 -
 diff --git a/mobilewebview/tests/engine_skips.txt b/mobilewebview/tests/engine_skips.txt
-index f32a06e..c6cc67a 100644
+index efea912..c6cc67a 100644
 --- a/mobilewebview/tests/engine_skips.txt
 +++ b/mobilewebview/tests/engine_skips.txt
-@@ -3,12 +3,9 @@
+@@ -3,13 +3,9 @@
  # says the engine cannot do.
  #
  # platform | test | reason
@@ -452,19 +452,22 @@ index f32a06e..c6cc67a 100644
 -macos | NavigationTest::navigationWithoutAPageKeepsTheLastOne | after a navigation that ends without a page, like a download, loaded is false though the last page is on show
 -macos | StorageProfilesE2ETest::storeMayChangeWhenALoadEnds | the page of the view that is gone still reports its end
  macos | NavigationTest::pageGoesOnLoadingAfterADownload | a link that becomes a download stops the load of its page
+-macos | NavigationTest::stepsOfTheOldPageDoNotEndALoad | url goes back to the page on show when that page changes its address during a load
 diff --git a/mobilewebview/tests/tst_navigation.cpp b/mobilewebview/tests/tst_navigation.cpp
-index bf9f277..4b1ba70 100644
+index bf9f277..2243c8c 100644
 --- a/mobilewebview/tests/tst_navigation.cpp
 +++ b/mobilewebview/tests/tst_navigation.cpp
-@@ -32,6 +32,7 @@ private slots:
+@@ -31,7 +31,9 @@ private slots:
+     void stopAtOnceKeepsThePage();
      void navigationWithoutAPageKeepsTheLastOne_data();
      void navigationWithoutAPageKeepsTheLastOne();
++    void frameWithoutAPageLetsThePageEnd();
      void pageGoesOnLoadingAfterADownload();
 +    void loadThatMakesWayForTheNextIsNoEnd();
      void stepWithinALoadingPageLetsItLoad();
      void stepsOfTheOldPageDoNotEndALoad_data();
      void stepsOfTheOldPageDoNotEndALoad();
-@@ -45,6 +46,7 @@ private slots:
+@@ -45,6 +47,7 @@ private slots:
      void faviconIsTheOneThePageNames();
      void faviconFallsBackToTheSiteIcon();
      void backAndForwardFollowTheHistory();
@@ -472,7 +475,7 @@ index bf9f277..4b1ba70 100644
      void clearHistoryLeavesOnlyTheCurrentPage();
      void zoomFactorScalesThePage();
      void zoomFactorStaysForTheNextPage();
-@@ -140,7 +142,7 @@ void NavigationTest::navigationWithoutAPageKeepsTheLastOne()
+@@ -140,7 +143,7 @@ void NavigationTest::navigationWithoutAPageKeepsTheLastOne()
      MobileWebViewBackend backend;
      attachToWindow(backend, window);
      PageServer server;
@@ -481,7 +484,7 @@ index bf9f277..4b1ba70 100644
      server.setPage("/empty", QByteArray(), QByteArray(), "204 No Content");
      server.setPage("/file", "content", "Content-Disposition: attachment\r\n");
      server.hold("/late");
-@@ -159,6 +161,7 @@ void NavigationTest::navigationWithoutAPageKeepsTheLastOne()
+@@ -159,9 +162,24 @@ void NavigationTest::navigationWithoutAPageKeepsTheLastOne()
          QCOMPARE(backend.url(), server.url("/"));
          QCOMPARE(backend.title(), QStringLiteral("First"));
          QVERIFY(backend.loaded());
@@ -489,7 +492,24 @@ index bf9f277..4b1ba70 100644
      }
  }
  
-@@ -186,6 +189,23 @@ void NavigationTest::pageGoesOnLoadingAfterADownload()
++void NavigationTest::frameWithoutAPageLetsThePageEnd()
++{
++    QQuickWindow window;
++    MobileWebViewBackend backend;
++    attachToWindow(backend, window);
++    PageServer server;
++    server.setPage("/", "<title>First</title><iframe src=/empty></iframe>");
++    server.setPage("/empty", QByteArray(), QByteArray(), "204 No Content");
++
++    QVERIFY(loadUrl(backend, server.url("/")));
++    QCOMPARE(server.requestCount("/empty"), 1);
++    QCOMPARE(backend.title(), QStringLiteral("First"));
++}
++
+ void NavigationTest::pageGoesOnLoadingAfterADownload()
+ {
+     QQuickWindow window;
+@@ -186,6 +204,23 @@ void NavigationTest::pageGoesOnLoadingAfterADownload()
      QCOMPARE(backend.title(), QStringLiteral("First"));
  }
  
@@ -513,7 +533,7 @@ index bf9f277..4b1ba70 100644
  void NavigationTest::stepWithinALoadingPageLetsItLoad()
  {
      QQuickWindow window;
-@@ -391,6 +411,19 @@ void NavigationTest::backAndForwardFollowTheHistory()
+@@ -391,6 +426,19 @@ void NavigationTest::backAndForwardFollowTheHistory()
      QTRY_COMPARE(backend.currentHistoryIndex(), 0);
  }
  

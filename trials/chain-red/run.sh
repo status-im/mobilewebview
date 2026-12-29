@@ -1,13 +1,18 @@
 #!/bin/bash
 # The tests of every commit on the sources of the commit before: what do they catch?
-# run.sh <clone of the library at BASE>
+# run.sh <clone of the library at BASE> <number of the first one> <number of the last one>
 here=$(cd "$(dirname "$0")/../chain" && pwd)
 clone=$(cd "$1" && pwd)
 tests=(--include='mobilewebview/tests/*' --include='test-app/e2e/*')
 mkdir -p results
 git -C "$clone" apply --index "$here"/steps/0-*.patch || exit 1
 for patch in "$here"/steps/[1-9]-*.patch; do
-    name=$(basename "$patch" .patch)
+    name=$(basename "$patch" .patch) number=${patch##*/} number=${number%%-*}
+    [ "$number" -le "$3" ] || break
+    if [ "$number" -lt "$2" ]; then
+        git -C "$clone" apply --index "$patch" || { echo "DOES NOT APPLY: $name"; exit 1; }
+        continue
+    fi
     git -C "$clone" apply --index "${tests[@]}" "$patch" || { echo "DOES NOT APPLY: $name"; exit 1; }
     echo "### $name"
     if ! { cmake -S "$clone/test-app" -B build -G Ninja -DCMAKE_OSX_DEPLOYMENT_TARGET=14.4 -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \

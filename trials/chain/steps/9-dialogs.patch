@@ -11,8 +11,21 @@ index 6db070a..de1746d 100644
      src/darwin/userscripts.h
      src/darwin/userscripts.mm
      src/darwin/origin_utils.h
+diff --git a/mobilewebview/README.md b/mobilewebview/README.md
+index 48d9a87..743294f 100644
+--- a/mobilewebview/README.md
++++ b/mobilewebview/README.md
+@@ -31,6 +31,8 @@ Cross-platform native WebView component for Qt/QML applications with WebChannel
+   WebViews that are not playing audio leave their renderer's priority to the system. On Windows and
+   macOS a dead renderer leaves the view as well, and a reload brings the page back; on iOS WebKit reloads it
+   by itself
++- On macOS the questions of a page (`alert()`, `confirm()`, `prompt()` and the file chooser) are sheets over
++  the window that name the site
+ - `terminateRenderer()` ends the renderer shared by every WebView of the same storage profile in the process
+   (all of them where WebView runs a single renderer), API 29+
+ - Back/forward history hand-over between views of one app process: `saveState()` / `restoreState()` (Android).
 diff --git a/mobilewebview/src/darwin/mobilewebviewbackend_darwin.mm b/mobilewebview/src/darwin/mobilewebviewbackend_darwin.mm
-index 40071ea..4f97634 100644
+index 566720e..f7b51ce 100644
 --- a/mobilewebview/src/darwin/mobilewebviewbackend_darwin.mm
 +++ b/mobilewebview/src/darwin/mobilewebviewbackend_darwin.mm
 @@ -8,6 +8,7 @@
@@ -140,12 +153,12 @@ index 40071ea..4f97634 100644
      if (deferLoadForDefaultUserAgent())
          return;
  
--    ++*m_navigations;
-+    leavePage();
+-    const quint64 navigation = ++*m_navigations;
++    const quint64 navigation = leavePage();
      m_textFileUrl.clear();
      WKWebView *webView = m_webView;
      NavigationDelegate *delegate = m_navigationDelegate;
-@@ -733,7 +718,7 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+@@ -742,7 +727,7 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
          return;
      }
  
@@ -154,7 +167,7 @@ index 40071ea..4f97634 100644
      WKWebView *webView = m_webView;
      runOnMainThread(^{
          if (webView.canGoBack) {
-@@ -748,7 +733,7 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+@@ -757,7 +742,7 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
          return;
      }
  
@@ -163,7 +176,7 @@ index 40071ea..4f97634 100644
      WKWebView *webView = m_webView;
      runOnMainThread(^{
          if (webView.canGoForward) {
-@@ -763,7 +748,7 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+@@ -772,7 +757,7 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
          return;
      }
  
@@ -172,7 +185,7 @@ index 40071ea..4f97634 100644
      WKWebView *webView = m_webView;
      runOnMainThread(^{
          WKBackForwardList *list = webView.backForwardList;
-@@ -848,7 +833,7 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+@@ -857,7 +842,7 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
          return;
      }
  
@@ -181,7 +194,7 @@ index 40071ea..4f97634 100644
      WKWebView *webView = m_webView;
      runOnMainThread(^{
          [webView stopLoading];
-@@ -1005,9 +990,12 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+@@ -1014,9 +999,12 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
  
      const bool shouldBeVisible = shouldShowNativeWebView(visible);
      WKWebView *webView = m_webView;
@@ -194,7 +207,7 @@ index 40071ea..4f97634 100644
      });
  }
  
-@@ -1021,7 +1009,9 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+@@ -1030,7 +1018,9 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
      }
  
      WKWebView *webView = m_webView;
@@ -205,7 +218,7 @@ index 40071ea..4f97634 100644
          [webView removeFromSuperview];
      });
 diff --git a/mobilewebview/src/darwin/navigationdelegate.mm b/mobilewebview/src/darwin/navigationdelegate.mm
-index d044f76..55454da 100644
+index 41dac97..5487481 100644
 --- a/mobilewebview/src/darwin/navigationdelegate.mm
 +++ b/mobilewebview/src/darwin/navigationdelegate.mm
 @@ -6,6 +6,7 @@

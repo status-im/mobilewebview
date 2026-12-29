@@ -6104,10 +6104,10 @@ index 3245986..377d784 100644
      if(NOT IOS)
          list(APPEND apple_tests tst_native_geometry)
 diff --git a/mobilewebview/tests/engine_skips.txt b/mobilewebview/tests/engine_skips.txt
-index c47dc9c..af192e0 100644
+index c47dc9c..a005876 100644
 --- a/mobilewebview/tests/engine_skips.txt
 +++ b/mobilewebview/tests/engine_skips.txt
-@@ -6,14 +6,11 @@
+@@ -6,14 +6,12 @@
  macos | NavigationTest::urlFollowsPushState | url changes only when a load ends, so history.pushState() goes unnoticed
  macos | NavigationTest::clearHistoryLeavesOnlyTheCurrentPage | clearHistory() loads about:blank and the page again, which adds two entries instead
  macos | NavigationTest::zoomFactorStaysForTheNextPage | the zoom is a style of the current page and goes with it
@@ -6122,6 +6122,7 @@ index c47dc9c..af192e0 100644
 -macos | NavigationTest::stopAtOnceKeepsThePage | url stays at the address that was stopped before it started to load
  macos | StorageProfilesE2ETest::storeMayChangeWhenALoadEnds | the page of the view that is gone still reports its end
  macos | NavigationTest::pageGoesOnLoadingAfterADownload | a link that becomes a download stops the load of its page
++macos | NavigationTest::stepsOfTheOldPageDoNotEndALoad | url goes back to the page on show when that page changes its address during a load
 diff --git a/mobilewebview/tests/js/test/bootstrap_bridge_android.test.js b/mobilewebview/tests/js/test/bootstrap_bridge_android.test.js
 new file mode 100644
 index 0000000..e241d27
@@ -6357,6 +6358,24 @@ index f4ca17b..d38767f 100644
      dom.window.close();
    });
  });
+diff --git a/mobilewebview/tests/tst_bridge.cpp b/mobilewebview/tests/tst_bridge.cpp
+index b6f2bf9..03f87d3 100644
+--- a/mobilewebview/tests/tst_bridge.cpp
++++ b/mobilewebview/tests/tst_bridge.cpp
+@@ -122,9 +122,12 @@ void BridgeTest::bridgeStaysWhenHostScriptsChangeTwice()
+         return backend.installMessageBridge(QStringLiteral("qt"), {QStringLiteral("*")}, QStringLiteral("key"));
+     };
+     QVERIFY(install({}));
++    QSignalSpy messages(&backend, &MobileWebViewBackend::webMessageReceived);
+     QVERIFY(loadUrl(backend, site.url("/")));
++    // It may come after the end of the load.
++    QTRY_COMPARE(messages.size(), 1);
++    messages.clear();
+ 
+-    QSignalSpy messages(&backend, &MobileWebViewBackend::webMessageReceived);
+     QVERIFY(install(scripts));
+     QVERIFY(install({}));
+     QVERIFY(load(backend, [&]() { backend.reload(); }));
 diff --git a/mobilewebview/tests/tst_download_files.mm b/mobilewebview/tests/tst_download_files.mm
 new file mode 100644
 index 0000000..6c2fff8
@@ -9403,3 +9422,16 @@ index 8c67f61..201e7a5 100644
 -macos | test_other_site_is_not_heard_after_a_link | the site that a link leads to joins those given to installMessageBridge()
 -windows | test_other_site_is_not_heard_after_the_app_opens_it | loadUrl() puts the site it opens in the place of those given to installMessageBridge()
 -windows | test_other_site_is_not_heard_after_a_link | the site that a link leads to joins those given to installMessageBridge()
+diff --git a/test-app/e2e/test_data.py b/test-app/e2e/test_data.py
+index 3e25a7b..f75f765 100644
+--- a/test-app/e2e/test_data.py
++++ b/test-app/e2e/test_data.py
+@@ -37,6 +37,8 @@ def test_data_outlives_the_app(app: App, launcher: Launcher, screen: str, field:
+         app.open(screen)
+         app.set(value=value)
+         ask(app, "write")
++        # On macOS 15 WebKit saves it a moment later, and not at all once the app has quit.
++        time.sleep(1.5)
+ 
+         quit_at = time.monotonic()
+         app = launcher.restart()

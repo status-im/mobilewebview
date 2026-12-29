@@ -23,9 +23,16 @@ defaults:
 
 jobs:
   red:
-    name: new tests on the old sources
+    name: new tests of ${{ matrix.from }} to ${{ matrix.to }} on the old sources
     runs-on: macos-26
     timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { from: 1, to: 3 }
+          - { from: 4, to: 6 }
+          - { from: 7, to: 9 }
     steps:
       - uses: actions/checkout@v4
         with:
@@ -43,9 +50,9 @@ jobs:
           cache: true
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: command -v ninja || brew install ninja
-      - run: bash trial/trials/chain-red/run.sh library
+      - run: bash trial/trials/chain-red/run.sh library ${{ matrix.from }} ${{ matrix.to }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: chain-red
+          name: chain-red-${{ matrix.from }}
           path: results
