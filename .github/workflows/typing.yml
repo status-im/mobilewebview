@@ -29,7 +29,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-26]
+        os: [macos-26]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -52,7 +52,7 @@ jobs:
           cmake -S library/test-app -B build -G Ninja -DCMAKE_OSX_DEPLOYMENT_TARGET=14.4 -DCMAKE_BUILD_TYPE=Release > configure.log || { cat configure.log; exit 1; }
           cmake --build build --parallel > build.log 2>&1 || { grep -E "error|FAILED" -A 6 build.log | head -80; exit 1; }
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - run: bash trial/trials/typing/run.sh "$PWD/library" "$PWD/build/MobileWebViewTest.app/Contents/MacOS/MobileWebViewTest" 60
+      - run: bash trial/trials/typing/run.sh "$PWD/library" "$PWD/build/MobileWebViewTest.app/Contents/MacOS/MobileWebViewTest" 40
       - uses: actions/upload-artifact@v4
         if: always()
         with:

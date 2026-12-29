@@ -4,7 +4,7 @@ import pytest
 from testapp import wait_until
 
 pytestmark = pytest.mark.desktop
-BUSY = "(addEventListener('mousemove', () => { const end = performance.now() + 100; while (performance.now() < end); }), true)"
+BUSY = "(addEventListener('mousemove', () => { const end = performance.now() + 400; while (performance.now() < end); }), true)"
 
 
 @pytest.mark.parametrize("page", ["quiet", "busy"])
