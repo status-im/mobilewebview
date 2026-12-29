@@ -1,5 +1,6 @@
 #!/bin/bash
 # The tests of the engine in iOS simulators, with the repairs of macOS and without them.
+# Now with the zoom as a style of every page.
 # run.sh build <clone of the library at BASE> <Qt>
 # run.sh ios <versions: ends | newest>
 here=$(cd "$(dirname "$0")" && pwd)

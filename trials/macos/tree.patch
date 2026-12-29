@@ -5833,7 +5833,7 @@ index 6a9d598..b661e5e 100644
      MobileWebViewBackend *owner = self.owner;
 diff --git a/mobilewebview/src/darwin/filegrants.h b/mobilewebview/src/darwin/filegrants.h
 new file mode 100644
-index 0000000..5ef3a0a
+index 0000000..3794f42
 --- /dev/null
 +++ b/mobilewebview/src/darwin/filegrants.h
 @@ -0,0 +1,22 @@
@@ -5849,8 +5849,8 @@ index 0000000..5ef3a0a
 +/// to a grant for its file alone.
 +- (void)grant:(NSURL *)file access:(NSURL *)access then:(void (^)(BOOL ready))then;
 +
-+/// The host has the page of this address itself. It opens once without a grant and gets none.
-+- (void)handOver:(NSURL *)address;
++/// The same for a page that the host has itself and gives this address: it opens once and reads no file.
++- (void)handOver:(NSURL *)address then:(void (^)(BOOL ready))then;
 +
 +/// Whether the view may go there. A link leads to files under the grant of its page.
 +- (BOOL)allow:(WKNavigationAction *)navigation in:(WKWebView *)webView;
@@ -5861,10 +5861,10 @@ index 0000000..5ef3a0a
 +@end
 diff --git a/mobilewebview/src/darwin/filegrants.mm b/mobilewebview/src/darwin/filegrants.mm
 new file mode 100644
-index 0000000..83cbfcf
+index 0000000..26bf753
 --- /dev/null
 +++ b/mobilewebview/src/darwin/filegrants.mm
-@@ -0,0 +1,127 @@
+@@ -0,0 +1,148 @@
 +#include "filegrants.h"
 +
 +#include "../common/readgrant.h"
@@ -5890,6 +5890,25 @@ index 0000000..83cbfcf
 +{
 +    BOOL folder = NO;
 +    return access && !([NSFileManager.defaultManager fileExistsAtPath:access.path isDirectory:&folder] && folder);
++}
++
++// Calls back with NO when WebKit does not take the rules.
++void withRules(void (^then)(BOOL ready))
++{
++    if (s_ownFileOnly) {
++        then(YES);
++        return;
++    }
++    [WKContentRuleListStore.defaultStore
++        compileContentRuleListForIdentifier:@"MobileWebView-own-file-only"
++                     encodedContentRuleList:kOwnFileOnly
++                          completionHandler:^(WKContentRuleList *rules, NSError *error) {
++        if (rules && !s_ownFileOnly)
++            s_ownFileOnly = [rules retain];
++        if (!s_ownFileOnly)
++            qWarning() << "MobileWebViewBackend: no rules for a page of one file:" << error.localizedDescription;
++        then(s_ownFileOnly != nil);
++    }];
 +}
 +
 +void setOwnFileOnly(WKWebView *webView, bool on)
@@ -5930,28 +5949,28 @@ index 0000000..83cbfcf
 +- (void)grant:(NSURL *)file access:(NSURL *)access then:(void (^)(BOOL ready))then
 +{
 +    self.handedOver = nil;
-+    if (!isOneFile(access) || s_ownFileOnly) {
-+        self.grants[file.path] = access;
++    void (^granted)(BOOL) = ^(BOOL ready) {
++        if (ready)
++            self.grants[file.path] = access;
++        then(ready);
++    };
++    if (isOneFile(access))
++        withRules(granted);
++    else
++        granted(YES);
++}
++
++- (void)handOver:(NSURL *)address then:(void (^)(BOOL ready))then
++{
++    self.handedOver = nil;
++    if (!address.fileURL) {
 +        then(YES);
 +        return;
 +    }
-+    [WKContentRuleListStore.defaultStore
-+        compileContentRuleListForIdentifier:@"MobileWebView-own-file-only"
-+                     encodedContentRuleList:kOwnFileOnly
-+                          completionHandler:^(WKContentRuleList *rules, NSError *error) {
-+        if (rules && !s_ownFileOnly)
-+            s_ownFileOnly = [rules retain];
-+        if (s_ownFileOnly)
-+            self.grants[file.path] = access;
-+        else
-+            qWarning() << "MobileWebViewBackend: no rules for a page of one file:" << error.localizedDescription;
-+        then(s_ownFileOnly != nil);
-+    }];
-+}
-+
-+- (void)handOver:(NSURL *)address
-+{
-+    self.handedOver = address;
++    withRules(^(BOOL ready) {
++        self.handedOver = address;
++        then(ready);
++    });
 +}
 +
 +- (BOOL)allow:(WKNavigationAction *)navigation in:(WKWebView *)webView
@@ -5962,6 +5981,7 @@ index 0000000..83cbfcf
 +
 +    if (self.handedOver && [file.path isEqualToString:self.handedOver.path]) {
 +        self.handedOver = nil;
++        setOwnFileOnly(webView, true);
 +        return YES;
 +    }
 +
@@ -5988,12 +6008,13 @@ index 0000000..83cbfcf
 +    // The page that WebKit makes for a sound, a film or a PDF loads the file once more.
 +    NSString *type = answer.MIMEType;
 +    const bool twice = [type hasPrefix:@"audio/"] || [type hasPrefix:@"video/"] || [type isEqualToString:@"application/pdf"];
-+    setOwnFileOnly(webView, isOneFile(self.grants[file.path]) && !twice);
++    NSURL *access = self.grants[file.path];
++    setOwnFileOnly(webView, (!access || isOneFile(access)) && !twice);
 +}
 +
 +@end
 diff --git a/mobilewebview/src/darwin/mobilewebviewbackend_darwin.mm b/mobilewebview/src/darwin/mobilewebviewbackend_darwin.mm
-index 2d8c910..cd99951 100644
+index 2d8c910..f7b51ce 100644
 --- a/mobilewebview/src/darwin/mobilewebviewbackend_darwin.mm
 +++ b/mobilewebview/src/darwin/mobilewebviewbackend_darwin.mm
 @@ -7,6 +7,8 @@
@@ -6304,17 +6325,7 @@ index 2d8c910..cd99951 100644
  namespace {
  
  // WebKit reads a .txt file without a charset as Latin-1. Valid UTF-8 text up
-@@ -558,7 +615,8 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
- void DarwinWebViewPrivate::loadFileUrlImpl(const QString &fileUrlText,
-                                            const QString &readAccessDirText)
- {
--    const QUrl fileUrl(fileUrlText);
-+    // As WebKit writes it, so that the page is found by its address.
-+    const QUrl fileUrl = QUrl(fileUrlText).adjusted(QUrl::NormalizePathSegments);
-     const QUrl readAccessDirUrl(readAccessDirText);
-     if (!m_webView) {
-         qWarning() << "DarwinWebViewPrivate: webView is null";
-@@ -578,38 +636,51 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+@@ -578,38 +635,51 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
                                   ? readAccessDirUrl.toNSURL()
                                   : [nsFileUrl URLByDeletingLastPathComponent];
  
@@ -6387,12 +6398,12 @@ index 2d8c910..cd99951 100644
      if (m_textFileUrl.isEmpty())
          return false;
      NSString *shown = m_webView.URL.URLByResolvingSymlinksInPath.path;
-@@ -629,14 +700,18 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+@@ -629,14 +699,25 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
      if (deferLoadForDefaultUserAgent())
          return;
  
 -    ++*m_navigations;
-+    leavePage();
++    const quint64 navigation = leavePage();
      m_textFileUrl.clear();
      WKWebView *webView = m_webView;
 +    NavigationDelegate *delegate = m_navigationDelegate;
@@ -6401,15 +6412,22 @@ index 2d8c910..cd99951 100644
 +    // With a fragment WebKit may only scroll the page on show.
 +    constexpr auto kPlain = QUrl::RemoveFragment | QUrl::NormalizePathSegments;
 +    NSURL *nsBaseUrl = baseUrl.isValid() ? baseUrl.adjusted(kPlain).toNSURL() : nil;
++    std::shared_ptr<std::atomic<quint64>> navigations = m_navigations;
  
      runOnMainThread(^{
 -        [webView loadHTMLString:htmlString baseURL:nsBaseUrl];
-+        [delegate.fileGrants handOver:nsBaseUrl];
-+        delegate.htmlNavigation = [webView loadHTMLString:htmlString baseURL:nsBaseUrl];
++        [delegate.fileGrants handOver:nsBaseUrl then:^(BOOL ready) {
++            if (navigations->load() != navigation)
++                return;
++            if (ready)
++                delegate.htmlNavigation = [webView loadHTMLString:htmlString baseURL:nsBaseUrl];
++            else
++                refuseLoad(navigation);
++        }];
      });
  }
  
-@@ -646,7 +721,7 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+@@ -646,7 +727,7 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
          return;
      }
  
@@ -6418,7 +6436,7 @@ index 2d8c910..cd99951 100644
      WKWebView *webView = m_webView;
      runOnMainThread(^{
          if (webView.canGoBack) {
-@@ -661,7 +736,7 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+@@ -661,7 +742,7 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
          return;
      }
  
@@ -6427,7 +6445,7 @@ index 2d8c910..cd99951 100644
      WKWebView *webView = m_webView;
      runOnMainThread(^{
          if (webView.canGoForward) {
-@@ -676,7 +751,7 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+@@ -676,7 +757,7 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
          return;
      }
  
@@ -6436,7 +6454,7 @@ index 2d8c910..cd99951 100644
      WKWebView *webView = m_webView;
      runOnMainThread(^{
          WKBackForwardList *list = webView.backForwardList;
-@@ -708,7 +783,7 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+@@ -708,7 +789,7 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
  
  void DarwinWebViewPrivate::reloadImpl()
  {
@@ -6445,7 +6463,7 @@ index 2d8c910..cd99951 100644
          return;
      }
  
-@@ -720,7 +795,7 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+@@ -720,7 +801,7 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
  
  void DarwinWebViewPrivate::reloadAndBypassCacheImpl()
  {
@@ -6454,7 +6472,7 @@ index 2d8c910..cd99951 100644
          return;
      }
  
-@@ -761,37 +836,24 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+@@ -761,37 +842,24 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
          return;
      }
  
@@ -6499,7 +6517,7 @@ index 2d8c910..cd99951 100644
  }
  
  void DarwinWebViewPrivate::evaluateJavaScript(const QString &script)
-@@ -801,19 +863,27 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+@@ -801,19 +869,27 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
          return;
      }
  
@@ -6530,7 +6548,7 @@ index 2d8c910..cd99951 100644
                  } else {
                      qResult = [num doubleValue];
                  }
-@@ -831,7 +901,18 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+@@ -831,7 +907,18 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
              }
          }
  
@@ -6550,7 +6568,7 @@ index 2d8c910..cd99951 100644
      });
  }
  
-@@ -912,9 +993,12 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+@@ -912,9 +999,12 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
  
      const bool shouldBeVisible = shouldShowNativeWebView(visible);
      WKWebView *webView = m_webView;
@@ -6563,7 +6581,7 @@ index 2d8c910..cd99951 100644
      });
  }
  
-@@ -928,7 +1012,9 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+@@ -928,7 +1018,9 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
      }
  
      WKWebView *webView = m_webView;
@@ -6573,7 +6591,7 @@ index 2d8c910..cd99951 100644
          [webView setHidden:YES];
          [webView removeFromSuperview];
      });
-@@ -955,7 +1041,7 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+@@ -955,7 +1047,7 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
          return;
      }
  
@@ -6582,7 +6600,7 @@ index 2d8c910..cd99951 100644
  }
  
  void DarwinWebViewPrivate::updateAllowedOriginsImpl(const QStringList &origins)
-@@ -972,12 +1058,17 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
+@@ -972,12 +1064,17 @@ void startDownloadImpl(quint64 downloadId, const QUrl &url,
      }
  
      WKWebView *webView = m_webView;
@@ -9048,10 +9066,10 @@ index 0000000..b826c81
 +QTEST_MAIN(DownloadFilesTest)
 +#include "tst_download_files.moc"
 diff --git a/mobilewebview/tests/tst_local_files.cpp b/mobilewebview/tests/tst_local_files.cpp
-index 5e87ea8..2a039e9 100644
+index 5e87ea8..34352e6 100644
 --- a/mobilewebview/tests/tst_local_files.cpp
 +++ b/mobilewebview/tests/tst_local_files.cpp
-@@ -12,11 +12,20 @@ class LocalFilesTest : public EngineTest
+@@ -12,10 +12,18 @@ class LocalFilesTest : public EngineTest
      Q_OBJECT
  
  private slots:
@@ -9068,11 +9086,9 @@ index 5e87ea8..2a039e9 100644
      void plainUrlOpensNoFile();
 +    void htmlMayHaveAFileAddress();
      void fileNameMayHoldAnything();
-+    void pathMayTakeADetour();
      void pdfShowsInTheView();
  };
- 
-@@ -46,39 +55,179 @@ QString shownText(MobileWebViewBackend &backend)
+@@ -46,39 +54,179 @@ QString shownText(MobileWebViewBackend &backend)
      return runJs(backend, QStringLiteral("document.body.innerText.trim()"));
  }
  
@@ -9262,7 +9278,7 @@ index 5e87ea8..2a039e9 100644
  }
  
  void LocalFilesTest::linkOutOfTheGrantIsNotFollowed()
-@@ -123,6 +272,23 @@ void LocalFilesTest::plainUrlOpensNoFile()
+@@ -123,6 +271,24 @@ void LocalFilesTest::plainUrlOpensNoFile()
      QCOMPARE(runJs(backend, QStringLiteral("document.body.innerText")), QStringLiteral("page"));
  }
  
@@ -9271,7 +9287,8 @@ index 5e87ea8..2a039e9 100644
 +{
 +    QTemporaryDir dir(folderTemplate());
 +    writeFile(dir, QStringLiteral("sibling.js"), "document.body.innerText = 'read'");
-+    const QUrl address = writeFile(dir, QStringLiteral("page.html"), "of the file");
++    writeFile(dir, QStringLiteral("page.html"), "of the file");
++    const QUrl address = QUrl::fromLocalFile(dir.filePath(QStringLiteral("site/../page.html")));
 +    QQuickWindow window;
 +    MobileWebViewBackend backend;
 +    attachToWindow(backend, window);
@@ -9284,27 +9301,6 @@ index 5e87ea8..2a039e9 100644
 +}
 +
  void LocalFilesTest::fileNameMayHoldAnything()
- {
-     QTemporaryDir dir(folderTemplate());
-@@ -139,6 +305,20 @@ void LocalFilesTest::fileNameMayHoldAnything()
-     QCOMPARE(shownText(backend), QStringLiteral("shown"));
- }
- 
-+void LocalFilesTest::pathMayTakeADetour()
-+{
-+    QTemporaryDir dir(folderTemplate());
-+    const QUrl page = writeFile(dir, QStringLiteral("site/page.html"), "page");
-+    const QUrl detour = QUrl::fromLocalFile(dir.filePath(QStringLiteral("site/../site/page.html")));
-+    QQuickWindow window;
-+    MobileWebViewBackend backend;
-+    attachToWindow(backend, window);
-+
-+    QVERIFY(load(backend, [&]() { backend.loadFileUrl(detour, detour); }));
-+    QCOMPARE(shownText(backend), QStringLiteral("page"));
-+    QCOMPARE(backend.url(), page);
-+}
-+
- void LocalFilesTest::pdfShowsInTheView()
  {
      QTemporaryDir dir(folderTemplate());
 diff --git a/mobilewebview/tests/tst_mobilewebviewbackend_common.cpp b/mobilewebview/tests/tst_mobilewebviewbackend_common.cpp
@@ -12021,6 +12017,19 @@ index 8c67f61..c7cc8ea 100644
 -macos | test_other_site_is_not_heard_after_a_link | the site that a link leads to joins those given to installMessageBridge()
 -windows | test_other_site_is_not_heard_after_the_app_opens_it | loadUrl() puts the site it opens in the place of those given to installMessageBridge()
 -windows | test_other_site_is_not_heard_after_a_link | the site that a link leads to joins those given to installMessageBridge()
+diff --git a/test-app/e2e/test_data.py b/test-app/e2e/test_data.py
+index 3e25a7b..f75f765 100644
+--- a/test-app/e2e/test_data.py
++++ b/test-app/e2e/test_data.py
+@@ -37,6 +37,8 @@ def test_data_outlives_the_app(app: App, launcher: Launcher, screen: str, field:
+         app.open(screen)
+         app.set(value=value)
+         ask(app, "write")
++        # On macOS 15 WebKit saves it a moment later, and not at all once the app has quit.
++        time.sleep(1.5)
+ 
+         quit_at = time.monotonic()
+         app = launcher.restart()
 diff --git a/test-app/e2e/test_desktop.py b/test-app/e2e/test_desktop.py
 index 1b99ef0..4444459 100644
 --- a/test-app/e2e/test_desktop.py
